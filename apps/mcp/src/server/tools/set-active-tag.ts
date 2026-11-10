@@ -10,6 +10,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"set-active-tag",
 		{
+			title: "Set Active Space",
 			description: "Set the active Supermemory space for this account",
 			inputSchema: z.object({
 				namespace: namespaceSchema.optional(),
