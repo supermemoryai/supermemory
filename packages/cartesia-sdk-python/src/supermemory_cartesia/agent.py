@@ -41,6 +41,7 @@ class SupermemoryCartesiaAgent:
 
     This wrapper intercepts UserTurnEnded events, retrieves relevant memories
     from Supermemory, and passes them as per-turn context to the wrapped agent.
+    It also stores the final assistant reply when the call ends.
 
     Example:
         ```python
@@ -477,7 +478,22 @@ class SupermemoryCartesiaAgent:
         Yields:
             Output events from the wrapped agent.
         """
-        if type(event).__name__ == "UserTurnEnded":
+        if type(event).__name__ == "CallEnded":
+            history = getattr(event, "history", None)
+            if history:
+                try:
+                    new_messages = self._new_history_messages(history)
+                    if new_messages:
+                        logger.info(
+                            f"[Supermemory] Storing {len(new_messages)} final messages on call end"
+                        )
+                        await self._store_messages(new_messages)
+                except Exception as e:
+                    logger.error(f"[Supermemory] Failed to store final call history: {e}")
+
+            async for output in self.agent.process(env, event):
+                yield output
+        elif type(event).__name__ == "UserTurnEnded":
             memory_context = None
             try:
                 logger.info("[Supermemory] Processing UserTurnEnded event")
