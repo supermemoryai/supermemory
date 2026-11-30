@@ -77,7 +77,7 @@ const model = new ${v.mock}({
 	},
 })
 
-const tools = supermemoryTools("sm_test", { baseUrl })
+const tools = supermemoryTools("sm_test", { namespace: "user_1", baseUrl })
 const withTools = await generateText({ model, tools, prompt: "what theme?", stopWhen: stepCountIs(3) })
 if (withTools.text !== "ok" || searchCalls !== 1) throw new Error(\`tools: text=\${withTools.text} searchCalls=\${searchCalls}\`)
 
