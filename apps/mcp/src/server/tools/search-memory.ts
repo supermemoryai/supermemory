@@ -26,6 +26,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"search_memory",
 		{
+			title: "Search Memories",
 			description:
 				"Search memories in one space with a natural-language query. Returns matching memories only — not the space profile. Each result has a memory ID (for forget_memory) and, when it has one, the ID of its source document (for get_document). If you need who-the-user-is, preferences, or recent context after searching, call get_profile. When the user names a space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,

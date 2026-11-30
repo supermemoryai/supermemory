@@ -30,6 +30,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"add_memory",
 		{
+			title: "Add Memory",
 			description:
 				"Save content as a document in the user's ACTIVE space. Memories are extracted from it in the background, so they may not be searchable right away. The target space is the one the user selected via select-space; pass namespace only to override it. To remove outdated information, use the separately exposed forget_memory tool. Legacy action='forget' remains supported for existing clients.",
 			inputSchema,

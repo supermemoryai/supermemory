@@ -123,6 +123,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"forget_memory",
 		{
+			title: "Forget Memory",
 			description:
 				"Forget memories by ID in the user's ACTIVE space. Find the IDs with search_memory first, then pass them in ids. If you pass only content, an exact text match is forgotten; otherwise nothing is forgotten and the closest memories are returned with their IDs so you can choose. Use when information is outdated or the user asks to remove it. Pass namespace only to override the active space.",
 			inputSchema: z.object({
