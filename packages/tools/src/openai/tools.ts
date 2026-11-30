@@ -195,7 +195,7 @@ export const memoryToolSchemas = {
 	} satisfies OpenAI.FunctionDefinition,
 } as const
 
-function createClient(apiKey: string, config?: SupermemoryToolsConfig) {
+function createClient(apiKey: string, config: SupermemoryToolsConfig) {
 	return {
 		client: createToolsClient(apiKey, config, "tools-openai"),
 		namespace: getNamespace(config),
@@ -211,7 +211,7 @@ function toolError(error: unknown) {
 
 export function createSearchMemoriesFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -244,7 +244,7 @@ export function createSearchMemoriesFunction(
 
 export function createAddMemoryFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -271,7 +271,7 @@ export function createAddMemoryFunction(
 
 export function createGetProfileFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -293,7 +293,7 @@ export function createGetProfileFunction(
 
 export function createDocumentListFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -323,7 +323,7 @@ export function createDocumentListFunction(
 
 export function createDocumentDeleteFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -350,7 +350,7 @@ export function createDocumentDeleteFunction(
 
 export function createDocumentAddFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -385,7 +385,7 @@ export function createDocumentAddFunction(
 
 export function createMemoryForgetFunction(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const { client, namespace } = createClient(apiKey, config)
 
@@ -424,7 +424,7 @@ export function createMemoryForgetFunction(
  */
 export function supermemoryTools(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const searchMemories = createSearchMemoriesFunction(apiKey, config)
 	const addMemory = createAddMemoryFunction(apiKey, config)
@@ -483,7 +483,7 @@ function parseToolArguments(argumentsJson: string) {
  */
 export function createToolCallExecutor(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const tools = supermemoryTools(apiKey, config)
 
@@ -545,7 +545,7 @@ export function createToolCallExecutor(
  */
 export function createToolCallsExecutor(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const executeToolCall = createToolCallExecutor(apiKey, config)
 
@@ -572,7 +572,7 @@ export function createToolCallsExecutor(
  */
 export function createSearchMemoriesTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const searchMemories = createSearchMemoriesFunction(apiKey, config)
 
@@ -587,7 +587,7 @@ export function createSearchMemoriesTool(
 
 export function createAddMemoryTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const addMemory = createAddMemoryFunction(apiKey, config)
 
@@ -602,7 +602,7 @@ export function createAddMemoryTool(
 
 export function createGetProfileTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const getProfile = createGetProfileFunction(apiKey, config)
 
@@ -617,7 +617,7 @@ export function createGetProfileTool(
 
 export function createDocumentListTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const documentList = createDocumentListFunction(apiKey, config)
 
@@ -632,7 +632,7 @@ export function createDocumentListTool(
 
 export function createDocumentDeleteTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const documentDelete = createDocumentDeleteFunction(apiKey, config)
 
@@ -647,7 +647,7 @@ export function createDocumentDeleteTool(
 
 export function createDocumentAddTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const documentAdd = createDocumentAddFunction(apiKey, config)
 
@@ -662,7 +662,7 @@ export function createDocumentAddTool(
 
 export function createMemoryForgetTool(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	const memoryForget = createMemoryForgetFunction(apiKey, config)
 

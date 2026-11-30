@@ -55,7 +55,7 @@ interface AgentConfig {
  *     instructions: "You are a helpful assistant.",
  *   },
  *   {
- *     namespace: "user-123",
+ *     namespace: `user_${userId}`,
  *     id: "conv-456",
  *     mode: "full",
  *     addMemory: "always",
@@ -72,12 +72,7 @@ export function withSupermemory<T extends AgentConfig>(
 	options: SupermemoryMastraOptions,
 ): T {
 	// Runtime guard for breaking API change - catch old 3-arg signature usage
-	if (
-		typeof options !== "object" ||
-		options === null ||
-		!options.namespace ||
-		!options.id
-	) {
+	if (typeof options !== "object" || options === null || !options.id) {
 		throw new Error(
 			"withSupermemory: options must be an object with required namespace and id fields. " +
 				"The API changed in v2.0.0 — see https://docs.supermemory.ai/integrations/mastra for the new signature.",

@@ -47,7 +47,7 @@ describe("ClaudeMemoryTool rename", () => {
 		vi.clearAllMocks()
 		sdk.update.mockResolvedValue({ id: "doc", status: "queued" })
 		sdk.delete.mockResolvedValue({ count: 1 })
-		tool = createClaudeMemoryTool("test-api-key")
+		tool = createClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it("handles the old_path/new_path shape Claude actually sends", async () => {

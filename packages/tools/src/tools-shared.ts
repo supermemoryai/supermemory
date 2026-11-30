@@ -29,12 +29,11 @@ export const CLIENT_OPTIONS = {
 	maxRetries: 2,
 } as const
 
-export const DEFAULT_NAMESPACE = "sm_project_default"
-
 export function getNamespace(config?: { namespace?: string }): string {
-	if (config?.namespace === undefined) return DEFAULT_NAMESPACE
-	if (config.namespace.trim() === "") {
-		throw new Error("Supermemory tools config requires a non-empty namespace.")
+	if (typeof config?.namespace !== "string" || config.namespace.trim() === "") {
+		throw new Error(
+			'Supermemory requires a non-empty namespace. Use one namespace per end user, such as "user_" plus your own user ID. To keep reading data that @supermemory/tools 3.x wrote without a namespace, pass namespace: "sm_project_default".',
+		)
 	}
 	return config.namespace
 }

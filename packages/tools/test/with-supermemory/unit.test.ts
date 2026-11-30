@@ -73,6 +73,22 @@ describe("Unit: withSupermemory", () => {
 			}).toThrow("SUPERMEMORY_API_KEY is not set")
 		})
 
+		it("should throw error if namespace is missing or empty", () => {
+			process.env.SUPERMEMORY_API_KEY = "test-key"
+
+			const mockModel = createMockLanguageModel()
+
+			expect(() => {
+				withSupermemory(mockModel, {
+					id: "test-id",
+				} as unknown as Parameters<typeof withSupermemory>[1])
+			}).toThrow("non-empty namespace")
+
+			expect(() => {
+				withSupermemory(mockModel, { namespace: " ", id: "test-id" })
+			}).toThrow("non-empty namespace")
+		})
+
 		it("should throw error if id is missing or empty", () => {
 			process.env.SUPERMEMORY_API_KEY = "test-key"
 

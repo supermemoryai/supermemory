@@ -32,7 +32,7 @@ npm install @supermemory/tools
 
 ## User profiles with middleware
 
-Load the user profile once and reuse the same snapshot throughout the conversation.
+By default (`full` mode), the middleware loads the user profile once, reuses that snapshot for the whole conversation, and searches memories for each user message. In these examples, `userId` is your app's ID for the signed-in end user, so each user gets their own namespace.
 
 ```typescript
 import { generateText } from "ai"
@@ -40,7 +40,7 @@ import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
 const modelWithMemory = withSupermemory(openai("gpt-5"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
 })
 
@@ -72,7 +72,7 @@ minimum token counts still apply, so cache-hit savings are not guaranteed.
 
 Both `namespace` and `id` are required.
 
-- **`namespace`** — *who* the memories belong to. Use a stable identifier per user, workspace, or tenant (e.g. `"user-123"`, `"acme-workspace"`). Memory search and writes are scoped to this tag.
+- **`namespace`** — *who* the memories belong to. Use one per end user, derived from your own user ID (e.g. `user_${userId}`). Memory search and writes are scoped to this namespace. Since 4.0 the memory tools require it too; 3.x fell back to a shared `sm_project_default`.
 - **`id`** — *which conversation* this turn belongs to. Use it to group messages from the same chat session into a single document (e.g. `"chat-2026-04-25"`, a thread ID, or a UUID per session).
 
 <Note>
@@ -80,7 +80,7 @@ Both `namespace` and `id` are required.
 
   ```typescript
   const modelWithMemory = withSupermemory(openai("gpt-5"), {
-    namespace: "user-123",
+    namespace: `user_${userId}`,
     id: "conversation-456",
     addMemory: "never",
   })
@@ -89,22 +89,22 @@ Both `namespace` and `id` are required.
 
 ### Memory search modes
 
-**Profile Mode (Default)** - Retrieves the user's complete profile:
+**Full Mode (Default)** - Combines profile AND query-based search:
 
 ```typescript
-const model = withSupermemory(openai("gpt-4"), { namespace: "user-123", id: "conv-1", mode: "profile" })
+const model = withSupermemory(openai("gpt-4"), { namespace: `user_${userId}`, id: "conv-1" })
+```
+
+**Profile Mode** - Retrieves the user's complete profile, with no per-message search (the 3.x default):
+
+```typescript
+const model = withSupermemory(openai("gpt-4"), { namespace: `user_${userId}`, id: "conv-1", mode: "profile" })
 ```
 
 **Query Mode** - Searches memories based on the user's message:
 
 ```typescript
-const model = withSupermemory(openai("gpt-4"), { namespace: "user-123", id: "conv-1", mode: "query" })
-```
-
-**Full Mode** - Combines profile AND query-based search:
-
-```typescript
-const model = withSupermemory(openai("gpt-4"), { namespace: "user-123", id: "conv-1", mode: "full" })
+const model = withSupermemory(openai("gpt-4"), { namespace: `user_${userId}`, id: "conv-1", mode: "query" })
 ```
 
 ### Custom prompt templates
@@ -126,7 +126,7 @@ const claudePrompt = (data: MemoryPromptData) => `
 `.trim()
 
 const model = withSupermemory(anthropic("claude-3-sonnet"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-1",
   mode: "full",
   promptTemplate: claudePrompt,
@@ -137,7 +137,7 @@ const model = withSupermemory(anthropic("claude-3-sonnet"), {
 
 ```typescript
 const model = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-1",
   verbose: true,
 })
@@ -152,7 +152,7 @@ To **fail the call** when memory retrieval fails instead, set `skipMemoryOnError
 
 ```typescript
 const model = withSupermemory(openai("gpt-5"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-1",
   skipMemoryOnError: false,
 })
@@ -164,7 +164,7 @@ By default, saved conversations include only user and assistant text — tool ca
 
 ```typescript
 const model = withSupermemory(openai("gpt-5"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-1",
   includeToolCalls: true,
 })
@@ -186,7 +186,7 @@ const anthropic = createAnthropic({ apiKey: "YOUR_ANTHROPIC_KEY" })
 const result = await streamText({
   model: anthropic("claude-3-sonnet"),
   prompt: "Remember that my name is Alice",
-  tools: supermemoryTools("YOUR_SUPERMEMORY_KEY")
+  tools: supermemoryTools("YOUR_SUPERMEMORY_KEY", { namespace: `user_${userId}` })
 })
 ```
 
@@ -198,7 +198,7 @@ const result = await streamText({
 const result = await streamText({
   model: openai("gpt-5"),
   prompt: "What are my dietary preferences?",
-  tools: supermemoryTools("API_KEY")
+  tools: supermemoryTools("API_KEY", { namespace: `user_${userId}` })
 })
 // AI will call: searchMemories({ informationToGet: "dietary preferences" })
 ```
@@ -209,7 +209,7 @@ const result = await streamText({
 const result = await streamText({
   model: anthropic("claude-3-sonnet"),
   prompt: "Remember that I'm allergic to peanuts",
-  tools: supermemoryTools("API_KEY")
+  tools: supermemoryTools("API_KEY", { namespace: `user_${userId}` })
 })
 // AI will call: addMemory({ memory: "User is allergic to peanuts" })
 ```
@@ -228,7 +228,7 @@ const result = await streamText({
   model: openai("gpt-5"),
   prompt: "What do you know about me?",
   tools: {
-    searchMemories: searchMemoriesTool("API_KEY", { namespace: "personal" }),
+    searchMemories: searchMemoriesTool("API_KEY", { namespace: `user_${userId}` }),
     createEvent: yourCustomTool,
   }
 })
