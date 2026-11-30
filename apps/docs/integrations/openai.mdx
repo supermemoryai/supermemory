@@ -31,7 +31,7 @@ Add memory capabilities to the official OpenAI SDKs using Supermemory. Two appro
 
 ## withSupermemory wrapper
 
-The simplest way to add memory to your OpenAI client. Wraps your client to automatically add relevant memories to each user turn, leaving your system prompt untouched so provider prompt caching keeps working.
+The simplest way to add memory to your OpenAI client. Wraps your client to automatically add relevant memories to each user turn, leaving your system prompt untouched so provider prompt caching keeps working. In these examples, `userId` is your app's ID for the signed-in end user, so each user gets their own namespace.
 
 ### Installation
 
@@ -49,9 +49,9 @@ const openai = new OpenAI()
 
 // Wrap client with memory - memories are added to each user turn
 const client = withSupermemory(openai, {
-  namespace: "user-123",     // Required: identifies the user/container
+  namespace: `user_${userId}`,  // Required: one namespace per end user
   id: "conversation-456", // Required: groups messages into the same document 
-  mode: "full",                 // "profile" | "query" | "full"
+  mode: "full",                 // "full" (default) | "profile" | "query"
   addMemory: "always",          // "always" (default) | "never"
 })
 
@@ -69,13 +69,13 @@ const response = await client.chat.completions.create({
 
 ```typescript
 const client = withSupermemory(openai, {
-  // Required: identifies the user/container
-  namespace: "user-123",
+  // Required: one namespace per end user
+  namespace: `user_${userId}`,
 
   // Required: Group messages into the same document
   id: "conv-456",
 
-  // Memory search mode
+  // Memory search mode (default: "full")
   mode: "full",  // "profile" (user profile only), "query" (search only), "full" (both)
 
   // Auto-save conversations as memories (default: "always")
@@ -101,12 +101,12 @@ Recall has a 3 second budget with no retries. If it fails or runs out, the model
 |------|-------------|----------|
 | `profile` | Injects user profile (static + dynamic facts) | General personalization |
 | `query` | Searches memories based on user message | Question answering |
-| `full` | Both profile and query-based search | Best for chatbots |
+| `full` (default) | Both profile and query-based search | Best for chatbots |
 
 ### Works with Responses API too
 
 ```typescript
-const client = withSupermemory(openai, { namespace: "user-123", id: "conv-456", mode: "full" })
+const client = withSupermemory(openai, { namespace: `user_${userId}`, id: "conv-456" })
 
 // Memories are added to the user input; instructions are left untouched
 const response = await client.responses.create({
@@ -209,7 +209,7 @@ const toolDefinitions = getToolDefinitions()
 
 // Create tool executor
 const executeToolCall = createToolCallExecutor(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-project-id",
+  namespace: `user_${userId}`,
 })
 
 // Use with OpenAI Chat Completions
@@ -257,7 +257,7 @@ tools = SupermemoryTools(
 import { supermemoryTools } from "@supermemory/tools/openai"
 
 const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
   baseUrl: "https://custom-endpoint.com", // optional
 })
 ```
@@ -428,7 +428,7 @@ import readline from 'readline'
 
 const client = new OpenAI()
 const executeToolCall = createToolCallExecutor(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "chat-example",
+  namespace: "user_alex", // one namespace per end user
 })
 
 const rl = readline.createInterface({
@@ -615,7 +615,7 @@ Recall has a 3 second budget with no retries. If it fails or runs out, the model
 ```typescript
 supermemoryTools(
   apiKey: string,
-  config?: { namespace?: string; baseUrl?: string }
+  config: { namespace: string; baseUrl?: string } // namespace is required
 )
 ```
 
@@ -624,7 +624,7 @@ supermemoryTools(
 ```typescript
 createToolCallExecutor(
   apiKey: string,
-  config?: { namespace?: string; baseUrl?: string }
+  config: { namespace: string; baseUrl?: string } // namespace is required
 ) -> (toolCall: OpenAI.Chat.ChatCompletionMessageToolCall) => Promise<string> // JSON-encoded result
 ```
 

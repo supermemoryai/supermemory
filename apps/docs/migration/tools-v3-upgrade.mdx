@@ -29,7 +29,7 @@ supermemoryTools(apiKey, { namespace: "user_123" })
 supermemoryTools(apiKey, { namespace: "sm_project_personal" }) // projectId "x" lived at sm_project_x
 ```
 
-With no config, tools still use `sm_project_default`, so existing data is where it was. If you passed several tags, pick one: a v5 document lives in exactly one namespace.
+In 3.x, tools with no config fall back to `sm_project_default`, so existing data is where it was. 4.0 removes that fallback and requires a namespace; pass `namespace: "sm_project_default"` to keep reading that data. If you passed several tags, pick one: a v5 document lives in exactly one namespace.
 
 ## v5 option names in `withSupermemory`
 
