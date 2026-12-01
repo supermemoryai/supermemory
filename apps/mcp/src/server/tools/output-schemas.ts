@@ -86,6 +86,15 @@ export const listMemoriesOutputSchema = memoriesListSchema
 
 export type ListMemoriesOutput = z.infer<typeof listMemoriesOutputSchema>
 
+const relatedMemoryItemSchema = z.object({
+	id: z.string(),
+	relation: z.enum(["updates", "extends", "derives"]),
+	version: z.number().nullable().optional(),
+	memory: z.string(),
+	eventDate: z.string().optional(),
+	updatedAt: z.string(),
+})
+
 export const searchMemoryOutputSchema = z.object({
 	query: z.string(),
 	namespace: z.string(),
@@ -103,10 +112,27 @@ export const searchMemoryOutputSchema = z.object({
 			similarity: z.number(),
 			documentId: z.string().optional(),
 			title: z.string().optional(),
+			isLatest: z.boolean().optional(),
+			eventDate: z.string().optional(),
+			createdAt: z.string().optional(),
+			updatedAt: z.string().optional(),
+			related: z
+				.object({
+					parents: z.array(relatedMemoryItemSchema),
+					children: z.array(relatedMemoryItemSchema),
+					siblings: z.array(relatedMemoryItemSchema),
+				})
+				.optional(),
 		}),
 	),
 	total: z.number(),
 	timing: z.number(),
+	historySummary: z
+		.object({
+			supersededCount: z.number(),
+			hitResultCap: z.boolean(),
+		})
+		.optional(),
 })
 
 export type SearchMemoryOutput = z.infer<typeof searchMemoryOutputSchema>

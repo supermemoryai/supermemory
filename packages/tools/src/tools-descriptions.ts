@@ -1,6 +1,6 @@
 export const TOOL_DESCRIPTIONS = {
 	searchMemories:
-		"Search the configured namespace for relevant facts, preferences, history, and source context. Use when explicitly asked to search or recall, or when past context could materially improve the response; do not invoke reflexively on every turn. Hybrid results mix learned memories (memory field) and source chunks (chunk field). Only an ID on a result containing a memory field is a memory ID that can be passed to memoryForget; chunk-result IDs cannot be forgotten.",
+		"Search the configured namespace for relevant facts, preferences, history, and source context. Use when explicitly asked to search or recall, or when past context could materially improve the response; do not invoke reflexively on every turn. Pass includeHistory: true when asked what changed, what was true earlier, or whether past decisions conflicted to include superseded versions and related memory chains. Hybrid results mix learned memories (memory field) and source chunks (chunk field). Only an ID on a result containing a memory field is a memory ID that can be passed to memoryForget; chunk-result IDs cannot be forgotten.",
 	addMemory:
 		"Add (remember) memories/details/information about the user or other facts or entities. Run when explicitly asked or when the user mentions any information generalizable beyond the context of the current conversation.",
 	getProfile:
@@ -20,6 +20,8 @@ export const PARAMETER_DESCRIPTIONS = {
 		"What to look up in stored context — keywords from the user's message, topic, entity names, or question phrasing.",
 	includeFullDocs:
 		"Deprecated compatibility input. It is ignored because hybrid search returns learned memories and matching chunks, not full source documents.",
+	includeHistory:
+		"Include superseded versions and related memory chains (updates/extends/derives). Use when asked what changed, what was true earlier, or whether past decisions conflicted.",
 	limit: "Maximum number of results to return",
 	searchLimit: "Maximum number of results to return (1-50)",
 	memory:

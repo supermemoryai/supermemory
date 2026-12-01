@@ -121,6 +121,34 @@ describe("searchMemories", () => {
 		).toBe(true)
 	})
 
+	it("ai-sdk variant omits include by default and sends include: { documents, related, forgotten } on a single call when includeHistory is true", async () => {
+		const tool = aiSdk.searchMemoriesTool(API_KEY)
+		await executeTool(tool, {
+			informationToGet: "auth database",
+			includeHistory: false,
+		})
+		expect(sdk.search).toHaveBeenCalledTimes(1)
+		expect(sdk.search).toHaveBeenLastCalledWith(DEFAULT_NS, {
+			query: "auth database",
+			limit: 10,
+			threshold: 0.6,
+			searchMode: "hybrid",
+		})
+
+		await executeTool(tool, {
+			informationToGet: "auth database",
+			includeHistory: true,
+		})
+		expect(sdk.search).toHaveBeenCalledTimes(2)
+		expect(sdk.search).toHaveBeenLastCalledWith(DEFAULT_NS, {
+			query: "auth database",
+			limit: 10,
+			threshold: 0.3,
+			searchMode: "hybrid",
+			include: { documents: true, related: true, forgotten: true },
+		})
+	})
+
 	it("openai variant clamps a non-positive limit and uses the configured namespace", async () => {
 		const search = openAi.createSearchMemoriesFunction(API_KEY, {
 			namespace: "user_1",

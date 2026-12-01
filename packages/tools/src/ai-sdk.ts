@@ -45,6 +45,16 @@ export const searchMemoriesTool = (
 						.optional()
 						.default(DEFAULT_VALUES.includeFullDocs)
 						.describe(PARAMETER_DESCRIPTIONS.includeFullDocs),
+			includeHistory: strict
+				? z
+						.boolean()
+						.default(false)
+						.describe(PARAMETER_DESCRIPTIONS.includeHistory)
+				: z
+						.boolean()
+						.optional()
+						.default(false)
+						.describe(PARAMETER_DESCRIPTIONS.includeHistory),
 			limit: strict
 				? z.coerce
 						.number()
@@ -62,13 +72,20 @@ export const searchMemoriesTool = (
 						.default(DEFAULT_VALUES.limit)
 						.describe(PARAMETER_DESCRIPTIONS.searchLimit),
 		}),
-		execute: async ({ informationToGet, limit = DEFAULT_VALUES.limit }) => {
+		execute: async ({
+			informationToGet,
+			includeHistory = false,
+			limit = DEFAULT_VALUES.limit,
+		}) => {
 			try {
 				const response = await client.search(namespace, {
 					query: informationToGet,
 					limit: clampSearchLimit(limit),
-					threshold: DEFAULT_VALUES.searchThreshold,
+					threshold: includeHistory ? 0.3 : DEFAULT_VALUES.searchThreshold,
 					searchMode: "hybrid",
+					...(includeHistory && {
+						include: { documents: true, related: true, forgotten: true },
+					}),
 				})
 
 				return {

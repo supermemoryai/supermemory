@@ -17,6 +17,10 @@ import {
 	type MemoryEntryHistory,
 	type NamespaceInfo,
 } from "../../shared/types"
+import {
+	resolveEventDate,
+	resolveRelatedEventDate,
+} from "../tools/fold-history"
 
 const MAX_CHARS = 200000
 export const DEFAULT_NAMESPACE = "sm_project_default"
@@ -26,6 +30,7 @@ const NAMESPACE_PAGE_LIMIT = 100
 export const GRAPH_PAGE_LIMIT = 100
 // v4 defaults; v5 lowered the threshold to 0.3.
 const SEARCH_THRESHOLD = 0.6
+const HISTORY_SEARCH_THRESHOLD = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
 	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
@@ -63,9 +68,45 @@ export interface DocumentsListResponse {
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
+export interface RelatedMemory {
+	id: string
+	relation: "updates" | "extends" | "derives"
+	version?: number | null
+	memory: string
+	eventDate?: string
+	updatedAt: string
+}
+
+export interface SearchOptions {
+	includeHistory?: boolean
+}
+
+type MemoryHistoryFields = {
+	documentTitle?: string | null
+	isLatest?: boolean
+	createdAt?: string
+	updatedAt?: string
+	eventDate?: string
+	related?: {
+		parents: RelatedMemory[]
+		children: RelatedMemory[]
+		siblings: RelatedMemory[]
+	}
+}
+
 export type Memory =
-	| { id: string; memory: string; similarity: number; documentId?: string }
-	| { id: string; chunk: string; similarity: number; documentId?: string }
+	| ({
+			id: string
+			memory: string
+			similarity: number
+			documentId?: string
+	  } & MemoryHistoryFields)
+	| ({
+			id: string
+			chunk: string
+			similarity: number
+			documentId?: string
+	  } & MemoryHistoryFields)
 
 export interface SearchResult {
 	results: Memory[]
@@ -90,15 +131,62 @@ function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
 }
 
-function mapSearchResults(results: SearchResponseResultsItem[]): Memory[] {
+function mapRelatedItems(
+	items: NonNullable<
+		NonNullable<SearchResponseResultsItem["included"]>["related"]
+	>["parents"],
+): RelatedMemory[] {
+	return items.map((item) => {
+		const eventDate = resolveRelatedEventDate(item)
+		return {
+			id: item.id,
+			relation: item.relation,
+			...(item.version !== undefined && { version: item.version }),
+			memory: limitByChars(item.memory),
+			...(eventDate && { eventDate }),
+			updatedAt: item.system.updatedAt,
+		}
+	})
+}
+
+function mapSearchResults(
+	results: SearchResponseResultsItem[],
+	includeHistory = false,
+): Memory[] {
 	return results.map((result) => {
 		const documentId = result.included?.document?.id
+		const historyFields: MemoryHistoryFields = includeHistory
+			? (() => {
+					const eventDate = resolveEventDate(result)
+					const rel = result.included?.related
+					return {
+						...(result.included?.document !== undefined && {
+							documentTitle: result.included.document.title,
+						}),
+						isLatest: result.isLatest,
+						...(result.system.createdAt && {
+							createdAt: result.system.createdAt,
+						}),
+						updatedAt: result.system.updatedAt,
+						...(eventDate && { eventDate }),
+						...(rel && {
+							related: {
+								parents: mapRelatedItems(rel.parents),
+								children: mapRelatedItems(rel.children),
+								siblings: mapRelatedItems(rel.siblings),
+							},
+						}),
+					}
+				})()
+			: {}
+
 		if (result.chunk && !result.memory) {
 			return {
 				id: result.id,
 				similarity: result.similarity,
 				chunk: limitByChars(result.chunk),
 				...(documentId && { documentId }),
+				...historyFields,
 			}
 		}
 		return {
@@ -106,6 +194,7 @@ function mapSearchResults(results: SearchResponseResultsItem[]): Memory[] {
 			similarity: result.similarity,
 			memory: limitByChars(result.memory ?? ""),
 			...(documentId && { documentId }),
+			...historyFields,
 		}
 	})
 }
@@ -305,16 +394,23 @@ export class SupermemoryClient {
 		}
 	}
 
-	async search(query: string, limit = 10): Promise<SearchResult> {
+	async search(
+		query: string,
+		limit = 10,
+		options?: SearchOptions,
+	): Promise<SearchResult> {
+		const includeHistory = options?.includeHistory === true
 		try {
 			const result = await this.client.search(this.namespace, {
 				query,
 				limit,
 				searchMode: "memories",
-				threshold: SEARCH_THRESHOLD,
-				include: { documents: true },
+				threshold: includeHistory ? HISTORY_SEARCH_THRESHOLD : SEARCH_THRESHOLD,
+				include: includeHistory
+					? { documents: true, related: true, forgotten: true }
+					: { documents: true },
 			})
-			const results = mapSearchResults(result.results)
+			const results = mapSearchResults(result.results, includeHistory)
 			return {
 				results,
 				total: results.length,
