@@ -9,7 +9,7 @@ import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
-// Loose input so a pre-v5 action: "forget" fails loudly instead of being stripped and saved.
+// Loose input so a pre-v5 action such as "forget" fails loudly instead of being stripped and saved.
 export function register(deps: ToolDeps) {
 	const inputSchema = z.looseObject({
 		content: z
@@ -33,7 +33,7 @@ export function register(deps: ToolDeps) {
 			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
 		},
 		async (args) => {
-			if (args.action === "forget") {
+			if (args.action !== undefined && args.action !== "save") {
 				return deps.errorResult(
 					new Error(
 						"add_memory only saves, so nothing was forgotten. To forget, find the memory IDs with search_memory and pass them to forget_memory.",

@@ -77,7 +77,7 @@ describe("containerTag compatibility", () => {
 		expect(namespaceArg({})).toBeUndefined()
 	})
 
-	it("accepts containerTag input and ignores unknown keys", () => {
+	it("accepts containerTag input alongside unknown keys", () => {
 		const { deps, tools } = fakeDeps()
 		addMemory.register(deps)
 		const tool = tools.get("add_memory")
