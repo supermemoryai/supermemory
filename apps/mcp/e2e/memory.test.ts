@@ -18,9 +18,8 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 	})
 	afterAll(async () => {
 		for (const { content, namespace } of created) {
-			await callTool(s.client, "add_memory", {
+			await callTool(s.client, "forget_memory", {
 				content,
-				action: "forget",
 				...(namespace ? { namespace } : {}),
 			}).catch(() => {})
 		}
@@ -82,10 +81,7 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 		const found = await recallUntil(s.client, "secret animal axolotl", marker)
 		expect(found, "memory should exist before forget").not.toBeNull()
 
-		const forgotten = await callTool(s.client, "add_memory", {
-			content,
-			action: "forget",
-		})
+		const forgotten = await callTool(s.client, "forget_memory", { content })
 		expect(forgotten.isError).toBeFalsy()
 		expect(textOf(forgotten)).toMatch(/forgot|No matching memory found/i)
 	}, 120_000)

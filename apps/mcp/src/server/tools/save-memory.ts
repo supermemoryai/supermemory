@@ -10,7 +10,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"save-memory",
 		{
-			title: "Save Memory",
+			title: "Submit Guided Save",
 			description: "Save content to memory",
 			inputSchema: z.object({
 				content: z.string().min(1),
