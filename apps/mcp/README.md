@@ -55,8 +55,8 @@ The client discovers the OAuth authorization server through
 | `list_memories` | List extracted memory entries and their source document IDs |
 | `list_spaces` | List spaces visible to the authenticated account |
 | `who_am_i` | Return identity, access, and active-space context |
-| `add_memory` | Accept a document for asynchronous memory extraction (legacy `action: "forget"` remains supported) |
-| `forget_memory` | Forget a memory matching the supplied content |
+| `add_memory` | Save a document for asynchronous memory extraction; never deletes |
+| `forget_memory` | Forget memories by ID, or by exact content match |
 
 ### Document status
 

@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { getMemoryText } from "../client"
 import { optionalNamespaceSchema } from "../namespace"
-import { MEMORY_TOOL_ANNOTATIONS } from "./annotations"
+import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
 	legacyNamespaceInput,
 	namespaceArg,
@@ -144,7 +144,7 @@ export function register(deps: ToolDeps) {
 				...legacyNamespaceInput,
 			}),
 			outputSchema: forgetMemoryOutputSchema,
-			annotations: MEMORY_TOOL_ANNOTATIONS,
+			annotations: DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS,
 		},
 		async (args) => forgetMemory(deps, args),
 	)

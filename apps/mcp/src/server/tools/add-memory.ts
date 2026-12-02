@@ -5,23 +5,18 @@ import {
 	namespaceArg,
 	withLegacyNamespace,
 } from "./compat"
-import { MEMORY_TOOL_ANNOTATIONS } from "./annotations"
-import { forgetMemory } from "./forget-memory"
+import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
+// Loose input so a pre-v5 action such as "forget" fails loudly instead of being stripped and saved.
 export function register(deps: ToolDeps) {
-	const inputSchema = z.object({
+	const inputSchema = z.looseObject({
 		content: z
 			.string()
 			.max(200000, "Content exceeds maximum length")
-			.describe("The memory content to save"),
-		action: z
-			.enum(["save", "forget"])
-			.optional()
-			.default("save")
 			.describe(
-				"Deprecated compatibility input. Use forget_memory to forget content; omit action to save.",
+				"The information to save, written as plain statements of fact about the user or their work",
 			),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
@@ -30,15 +25,21 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"add_memory",
 		{
-			title: "Add Memory",
+			title: "Save Memory",
 			description:
-				"Save content as a document in the user's ACTIVE space. Memories are extracted from it in the background, so they may not be searchable right away. The target space is the one the user selected via select-space; pass namespace only to override it. To remove outdated information, use the separately exposed forget_memory tool. Legacy action='forget' remains supported for existing clients.",
+				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space and never changes or deletes existing memories. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove outdated information, use forget_memory.",
 			inputSchema,
 			outputSchema: addMemoryOutputSchema,
-			annotations: MEMORY_TOOL_ANNOTATIONS,
+			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
 		},
 		async (args) => {
-			if (args.action === "forget") return forgetMemory(deps, args)
+			if (args.action !== undefined && args.action !== "save") {
+				return deps.errorResult(
+					new Error(
+						"add_memory only saves, so nothing was forgotten. To forget, find the memory IDs with search_memory and pass them to forget_memory.",
+					),
+				)
+			}
 			try {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
