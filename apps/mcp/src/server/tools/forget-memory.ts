@@ -1,5 +1,4 @@
 import { z } from "zod"
-import { getMemoryText } from "../client"
 import { optionalNamespaceSchema } from "../namespace"
 import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
@@ -80,16 +79,14 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 			)
 		}
 
-		const search = await deps
+		const { results } = await deps
 			.getClient(namespace)
-			.search(content, CANDIDATE_LIMIT)
-		const candidates = search.results
-			.filter((r) => "memory" in r)
-			.map((r) => ({
-				id: r.id,
-				text: getMemoryText(r),
-				similarity: r.similarity,
-			}))
+			.search(content, "memories", CANDIDATE_LIMIT)
+		const candidates = results.map(({ id, text, similarity }) => ({
+			id,
+			text,
+			similarity,
+		}))
 		const exact = candidates.find((c) => c.text === content)
 		if (exact) return await forgetIds(deps, namespace, [exact.id])
 

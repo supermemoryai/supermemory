@@ -4,7 +4,6 @@ import type {
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
 	ListResponsePagination,
-	SearchResponseResultsItem,
 } from "supermemory"
 import {
 	type DocumentMemoryEntry,
@@ -26,6 +25,10 @@ const NAMESPACE_PAGE_LIMIT = 100
 export const GRAPH_PAGE_LIMIT = 100
 // v4 defaults; v5 lowered the threshold to 0.3.
 const SEARCH_THRESHOLD = 0.6
+const MEMORY_LIMIT = 10
+const PASSAGE_LIMIT = 5
+const PASSAGE_CHARS = 2000
+const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
 	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
@@ -63,13 +66,19 @@ export interface DocumentsListResponse {
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
-export type Memory =
-	| { id: string; memory: string; similarity: number; documentId?: string }
-	| { id: string; chunk: string; similarity: number; documentId?: string }
-
-export interface SearchResult {
-	results: Memory[]
-	total: number
+interface SearchResult {
+	results: {
+		id: string
+		text: string
+		similarity: number
+		documentId?: string
+	}[]
+	passages: {
+		text: string
+		similarity: number
+		documentId: string | null
+		title: string | null
+	}[]
 	timing: number
 }
 
@@ -82,32 +91,8 @@ export interface ProfileResponse {
 	profile: Profile
 }
 
-export function getMemoryText(m: Memory): string {
-	return "memory" in m ? m.memory : m.chunk
-}
-
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
-}
-
-function mapSearchResults(results: SearchResponseResultsItem[]): Memory[] {
-	return results.map((result) => {
-		const documentId = result.included?.document?.id
-		if (result.chunk && !result.memory) {
-			return {
-				id: result.id,
-				similarity: result.similarity,
-				chunk: limitByChars(result.chunk),
-				...(documentId && { documentId }),
-			}
-		}
-		return {
-			id: result.id,
-			similarity: result.similarity,
-			memory: limitByChars(result.memory ?? ""),
-			...(documentId && { documentId }),
-		}
-	})
 }
 
 function mapDocumentSummary(
@@ -305,21 +290,41 @@ export class SupermemoryClient {
 		}
 	}
 
-	async search(query: string, limit = 10): Promise<SearchResult> {
+	async search(
+		query: string,
+		searchMode: "hybrid" | "memories" = "hybrid",
+		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
+	): Promise<SearchResult> {
 		try {
 			const result = await this.client.search(this.namespace, {
 				query,
 				limit,
-				searchMode: "memories",
+				searchMode,
 				threshold: SEARCH_THRESHOLD,
 				include: { documents: true },
 			})
-			const results = mapSearchResults(result.results)
-			return {
-				results,
-				total: results.length,
-				timing: result.searchTime,
+			const results: SearchResult["results"] = []
+			const passages: SearchResult["passages"] = []
+			for (const hit of result.results) {
+				const document = hit.included?.document
+				if (hit.memory) {
+					if (results.length >= MEMORY_LIMIT) continue
+					results.push({
+						id: hit.id,
+						text: limitByChars(hit.memory),
+						similarity: hit.similarity,
+						...(document?.id && { documentId: document.id }),
+					})
+				} else if (hit.chunk && passages.length < PASSAGE_LIMIT) {
+					passages.push({
+						text: limitByChars(hit.chunk, PASSAGE_CHARS),
+						similarity: hit.similarity,
+						documentId: document?.id ?? null,
+						title: document?.title ? limitByChars(document.title, 200) : null,
+					})
+				}
 			}
+			return { results, passages, timing: result.searchTime }
 		} catch (error) {
 			this.handleOperationError("Search request", error)
 		}
