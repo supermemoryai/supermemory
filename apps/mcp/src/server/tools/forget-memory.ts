@@ -81,7 +81,7 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 
 		const { results } = await deps
 			.getClient(namespace)
-			.search(content, "memories", CANDIDATE_LIMIT)
+			.searchMemories(content, CANDIDATE_LIMIT)
 		const candidates = results.map(({ id, text, similarity }) => ({
 			id,
 			text,

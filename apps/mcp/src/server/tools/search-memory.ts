@@ -63,7 +63,10 @@ export function register(
 						)
 					}
 				}
-				if (passages.length > 0) {
+				if (passages === null) {
+					if (!results.length) parts.push("No matching memories found.")
+					parts.push("Document passages were unavailable for this search.")
+				} else if (passages.length > 0) {
 					parts.push("## Matching document passages")
 					for (const passage of passages) {
 						const source = [
@@ -84,7 +87,8 @@ export function register(
 					query: args.query,
 					namespace,
 					results,
-					...(args.includeStructuredPassages && { passages }),
+					...(args.includeStructuredPassages &&
+						passages !== null && { passages }),
 					total: results.length,
 					timing,
 				})

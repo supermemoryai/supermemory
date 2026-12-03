@@ -60,7 +60,11 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 `search_memory` searches both extracted memories and document passages, including uploads indexed as SuperRAG. Ask one question; you don't need to know how the source was ingested. The text response separates matching memories from passages and shows their sources when available.
 
-For structured responses, `results` and `total` still refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. This option changes the output format, not the search. Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document` to read the source.
+Each tool call runs two [metered searches](/overview/billing) in parallel: one for memories and one for passages. If passage search is unavailable, the tool says so and still returns matching memories.
+
+For structured responses, `results` and `total` refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. An empty array means no passages matched or all repeated a returned memory; the field is omitted if passage search was unavailable. This option changes the output format, not the search.
+
+Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document`. Forgetting a memory does not delete the original document: its text can still appear as a passage.
 
 Use the retrieval tools for different questions:
 

@@ -28,7 +28,6 @@ const SEARCH_THRESHOLD = 0.6
 const MEMORY_LIMIT = 10
 const PASSAGE_LIMIT = 5
 const PASSAGE_CHARS = 2000
-const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
 	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
@@ -66,22 +65,6 @@ export interface DocumentsListResponse {
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
-interface SearchResult {
-	results: {
-		id: string
-		text: string
-		similarity: number
-		documentId?: string
-	}[]
-	passages: {
-		text: string
-		similarity: number
-		documentId: string | null
-		title: string | null
-	}[]
-	timing: number
-}
-
 export interface Profile {
 	static: string[]
 	dynamic: string[]
@@ -93,6 +76,13 @@ export interface ProfileResponse {
 
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
+}
+
+function comparisonText(text: string): string {
+	return text
+		.replace(/(^|\s)["“]([^"“”]+)["”](?=$|[\s.,;:!?])/g, "$1$2")
+		.replace(/\s+/g, " ")
+		.trim()
 }
 
 function mapDocumentSummary(
@@ -290,43 +280,75 @@ export class SupermemoryClient {
 		}
 	}
 
-	async search(
+	private searchIndex(
 		query: string,
-		searchMode: "hybrid" | "memories" = "hybrid",
-		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
-	): Promise<SearchResult> {
-		try {
-			const result = await this.client.search(this.namespace, {
+		searchMode: "memories" | "chunks",
+		limit: number,
+	) {
+		return this.client.search(
+			this.namespace,
+			{
 				query,
-				limit,
 				searchMode,
+				limit,
 				threshold: SEARCH_THRESHOLD,
 				include: { documents: true },
+			},
+			searchMode === "chunks" ? { maxRetries: 0 } : undefined,
+		)
+	}
+
+	async searchMemories(query: string, limit = MEMORY_LIMIT) {
+		try {
+			const response = await this.searchIndex(query, "memories", limit)
+			const results = response.results.slice(0, limit).flatMap((hit) => {
+				const documentId = hit.included?.document?.id
+				return hit.memory
+					? [
+							{
+								id: hit.id,
+								text: limitByChars(hit.memory),
+								similarity: hit.similarity,
+								...(documentId && { documentId }),
+							},
+						]
+					: []
 			})
-			const results: SearchResult["results"] = []
-			const passages: SearchResult["passages"] = []
-			for (const hit of result.results) {
+			return { results, timing: response.searchTime }
+		} catch (error) {
+			this.handleOperationError("Search request", error)
+		}
+	}
+
+	async search(query: string) {
+		const [memories, chunks] = await Promise.all([
+			this.searchMemories(query),
+			this.searchIndex(query, "chunks", MEMORY_LIMIT + PASSAGE_LIMIT).catch(
+				() => null,
+			),
+		])
+		if (!chunks) return { ...memories, passages: null }
+		const memoryTexts = new Set(
+			memories.results.map((hit) => comparisonText(hit.text)),
+		)
+		const passages = chunks.results
+			.flatMap((hit) => {
+				if (!hit.chunk || memoryTexts.has(comparisonText(hit.chunk))) return []
 				const document = hit.included?.document
-				if (hit.memory) {
-					if (results.length >= MEMORY_LIMIT) continue
-					results.push({
-						id: hit.id,
-						text: limitByChars(hit.memory),
-						similarity: hit.similarity,
-						...(document?.id && { documentId: document.id }),
-					})
-				} else if (hit.chunk && passages.length < PASSAGE_LIMIT) {
-					passages.push({
+				return [
+					{
 						text: limitByChars(hit.chunk, PASSAGE_CHARS),
 						similarity: hit.similarity,
 						documentId: document?.id ?? null,
 						title: document?.title ? limitByChars(document.title, 200) : null,
-					})
-				}
-			}
-			return { results, passages, timing: result.searchTime }
-		} catch (error) {
-			this.handleOperationError("Search request", error)
+					},
+				]
+			})
+			.slice(0, PASSAGE_LIMIT)
+		return {
+			results: memories.results,
+			passages,
+			timing: Math.max(memories.timing, chunks.searchTime),
 		}
 	}
 
