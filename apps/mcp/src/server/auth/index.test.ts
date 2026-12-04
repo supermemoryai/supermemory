@@ -472,7 +472,7 @@ describe("MCP authentication", () => {
 	it.each([
 		["the original check refuses first", 0, "revoked", ["refuse", "refuse"]],
 		["the takeover refuses first", 1, "revoked", ["refuse", "refuse"]],
-		["the original check confirms first", 0, 200, ["admit", "refuse"]],
+		["the original check confirms first", 0, 200, ["refuse", "refuse"]],
 		["the takeover confirms first", 1, 200, ["refuse", "admit"]],
 	] as const)("never lets an active answer undo a refusal when %s", async (_name, firstToSettle, firstAnswer, outcomes) => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -480,8 +480,12 @@ describe("MCP authentication", () => {
 		const { checks, fetchSpy } = pendingGrantChecks(2)
 		const token = await signToken()
 		const at = startClock()
-		const outcome = (request: Promise<unknown>) =>
-			request.then((user) => (user ? "admit" : "refuse"))
+		const done = [false, false]
+		const outcome = (index: number, request: Promise<unknown>) =>
+			request.then((user) => {
+				done[index] = true
+				return user ? "admit" : "refuse"
+			})
 		const settle = (index: number, answer: 200 | "revoked") =>
 			checks[index]?.resolve(
 				answer === 200
@@ -490,22 +494,26 @@ describe("MCP authentication", () => {
 			)
 
 		const original = outcome(
+			0,
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		)
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
 		const takeover = outcome(
+			1,
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		)
 		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
 		at(4_000)
-		polling.release()
+		polling.tickFirst()
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
 
-		const requests = [original, takeover]
 		settle(firstToSettle, firstAnswer)
-		await expect(requests[firstToSettle]).resolves.toBe(outcomes[firstToSettle])
+		await vi.waitFor(() =>
+			expect(done[firstToSettle] || polling.waiting() === 1).toBe(true),
+		)
 		settle(1 - firstToSettle, firstAnswer === 200 ? "revoked" : 200)
-		await expect(Promise.all(requests)).resolves.toEqual(outcomes)
+		polling.release()
+		await expect(Promise.all([original, takeover])).resolves.toEqual(outcomes)
 
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
@@ -533,7 +541,33 @@ describe("MCP authentication", () => {
 		await expect(waiter).rejects.toThrow(TransientAuthError)
 	})
 
-	it("gives a waiting request its check's own decision, not the API's raw answer", async () => {
+	it("keeps a displaced check's refusal even if the cache evicts it before the takeover answers active", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const polling = controlPolling()
+		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const token = await signToken()
+		const at = startClock()
+
+		const original = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		const takeover = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
+		at(4_000)
+		polling.tickFirst()
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+
+		checks[0]?.resolve(revokedGrantResponse())
+		await expect(original).resolves.toBeNull()
+		fetchSpy.mockImplementation(async () => new Response(null, { status: 200 }))
+		for (let other = 0; other < 1000; other++) {
+			await validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet)
+		}
+
+		checks[1]?.resolve(new Response(null, { status: 200 }))
+		await expect(takeover).resolves.toBeNull()
+	})
+
+	it("asks the API again, and admits nobody, when a takeover's refusal is evicted before displaced and waiting requests resume", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
 		const polling = controlPolling()
 		const { checks, fetchSpy } = pendingGrantChecks(2)
@@ -550,46 +584,56 @@ describe("MCP authentication", () => {
 		at(4_000)
 		polling.tickFirst()
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		checks[0]?.resolve(new Response(null, { status: 200 }))
+		await vi.waitFor(() => expect(polling.waiting()).toBe(2))
 		checks[1]?.resolve(revokedGrantResponse())
 		await expect(takeover).resolves.toBeNull()
-		checks[0]?.resolve(new Response(null, { status: 200 }))
-		await expect(original).resolves.toBeNull()
 
 		fetchSpy.mockImplementation(async () => new Response(null, { status: 200 }))
 		for (let other = 0; other < 1000; other++) {
 			await validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet)
 		}
-		expect(polling.waiting()).toBe(1)
+		const asked = fetchSpy.mock.calls.length
+		fetchSpy.mockImplementation(async () => revokedGrantResponse())
 		polling.release()
 
+		await expect(original).resolves.toBeNull()
 		await expect(waiter).resolves.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(asked + 1)
 	})
 
-	it("gives a waiting request a newer refusal over its own check's active answer", async () => {
+	it("does not fall back to an old confirmation after a takeover's refusal was evicted", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const polling = controlPolling()
-		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const fetchSpy = grantCheck(200)
 		const token = await signToken()
 		const at = startClock()
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
 
+		at(60_000)
+		const polling = controlPolling()
+		const stuck = Promise.withResolvers<Response>()
+		fetchSpy.mockReturnValueOnce(stuck.promise)
 		const original = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
 		const takeover = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
 		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
-		const waiter = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(polling.waiting()).toBe(2))
 
-		at(4_000)
-		polling.tickFirst()
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
-		checks[0]?.resolve(new Response(null, { status: 200 }))
-		await expect(original).resolves.not.toBeNull()
-		checks[1]?.resolve(revokedGrantResponse())
+		at(64_000)
+		fetchSpy.mockResolvedValueOnce(revokedGrantResponse())
+		polling.release()
 		await expect(takeover).resolves.toBeNull()
 
-		expect(polling.waiting()).toBe(1)
-		polling.release()
-		await expect(waiter).resolves.toBeNull()
+		fetchSpy.mockImplementation(async () => new Response(null, { status: 200 }))
+		for (let other = 0; other < 1000; other++) {
+			await validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet)
+		}
+		fetchSpy.mockImplementation(async () => new Response(null, { status: 503 }))
+		stuck.resolve(new Response(null, { status: 503 }))
+
+		await expect(original).rejects.toThrow(TransientAuthError)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).rejects.toThrow(TransientAuthError)
 	})
 
 	it("does not let a waiting request push back the retry after a failed check", async () => {
