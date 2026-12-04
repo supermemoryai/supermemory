@@ -105,7 +105,21 @@ export const searchMemoryOutputSchema = z.object({
 			title: z.string().optional(),
 		}),
 	),
-	total: z.number(),
+	passages: z
+		.array(
+			z.object({
+				text: z.string(),
+				similarity: z.number(),
+				documentId: z.string().nullable(),
+				title: z.string().nullable(),
+			}),
+		)
+		.optional(),
+	total: z
+		.number()
+		.describe(
+			"Number of matching memories in results; excludes document passages.",
+		),
 	timing: z.number(),
 })
 

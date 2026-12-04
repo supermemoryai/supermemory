@@ -48,7 +48,7 @@ The client discovers the OAuth authorization server through
 
 | Tool | Purpose |
 | --- | --- |
-| `search_memory` | Search memories in a space |
+| `search_memory` | Search memories and document passages together in a space |
 | `get_profile` | Get stable and recent profile context for a space |
 | `list_documents` | List document metadata and summaries in a space |
 | `get_document` | Read one document's available content by ID |
