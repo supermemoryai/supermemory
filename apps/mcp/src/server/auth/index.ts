@@ -159,7 +159,7 @@ const GRANT_REVOKED_CODE = "grant_revoked"
 type GrantAnswer =
 	| { active: false }
 	| { active: true; verifiedAt: number; recheckAt: number }
-type GrantCheck = { askedAt: number; answer?: boolean | null }
+type GrantCheck = { askedAt: number; outcome?: GrantAnswer | null }
 
 const grantCache = new Map<string, GrantAnswer>()
 const grantChecks = new Map<string, GrantCheck>()
@@ -203,13 +203,24 @@ async function askGrantState(
 	return null
 }
 
-// A refusal is final for its token; "active" admits only within five minutes of the check that confirmed it.
-function applyGrantAnswer(
+// "Active" admits only within five minutes of the check that confirmed it; with no usable answer the door says retry.
+function grantVerdict(answer: GrantAnswer | null | undefined): boolean {
+	if (
+		!answer ||
+		(answer.active && Date.now() >= answer.verifiedAt + GRANT_STALE_LIMIT_MS)
+	) {
+		throw new TransientAuthError("Grant check unanswered")
+	}
+	return answer.active
+}
+
+// A refusal is final for its token, and an unanswered check can only keep what was known, never add to it.
+function settleGrantCheck(
 	key: string,
 	cached: GrantAnswer | undefined,
 	askedAt: number,
 	answer: boolean | null,
-): boolean {
+): GrantAnswer | null {
 	const known = grantCache.get(key) ?? cached
 	let entry = known
 	if (answer === false) {
@@ -225,19 +236,14 @@ function applyGrantAnswer(
 		entry = { active: true, verifiedAt: askedAt, recheckAt }
 	}
 
+	if (!entry) return null
 	grantCache.delete(key)
-	if (
-		!entry ||
-		(entry.active && Date.now() >= entry.verifiedAt + GRANT_STALE_LIMIT_MS)
-	) {
-		throw new TransientAuthError("Grant check unanswered")
-	}
 	const oldest = grantCache.keys().next()
 	if (grantCache.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
 		grantCache.delete(oldest.value)
 	}
 	grantCache.set(key, entry)
-	return entry.active
+	return entry
 }
 
 // A live check is never evicted, so two requests cannot both lead one token's check before it is abandoned.
@@ -275,18 +281,16 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 		const running = grantChecks.get(key)
 		if (running && now < running.askedAt + GRANT_CHECK_ABANDONED_MS) {
 			await new Promise((resolve) => setTimeout(resolve, GRANT_CHECK_POLL_MS))
-			if (running.answer === undefined) continue
-			return applyGrantAnswer(key, cached, running.askedAt, running.answer)
+			if (running.outcome === undefined) continue
+			const latest = grantCache.get(key)
+			return grantVerdict(latest?.active === false ? latest : running.outcome)
 		}
 
 		const check = claimGrantCheck(key)
 		const answer = await askGrantState(token, apiUrl)
-		try {
-			return applyGrantAnswer(key, cached, check.askedAt, answer)
-		} finally {
-			check.answer = answer
-			if (grantChecks.get(key) === check) grantChecks.delete(key)
-		}
+		check.outcome = settleGrantCheck(key, cached, check.askedAt, answer)
+		if (grantChecks.get(key) === check) grantChecks.delete(key)
+		return grantVerdict(check.outcome)
 	}
 }
 

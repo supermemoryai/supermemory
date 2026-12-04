@@ -103,6 +103,7 @@ describe("MCP authentication", () => {
 		return {
 			waiting: () => parked.length,
 			tick,
+			tickFirst: () => parked.shift()?.(),
 			release: () => {
 				held = false
 				tick()
@@ -532,7 +533,101 @@ describe("MCP authentication", () => {
 		await expect(waiter).rejects.toThrow(TransientAuthError)
 	})
 
+	it("gives a waiting request its check's own decision, not the API's raw answer", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const polling = controlPolling()
+		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const token = await signToken()
+		const at = startClock()
+
+		const original = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		const takeover = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
+		const waiter = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(2))
+
+		at(4_000)
+		polling.tickFirst()
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		checks[1]?.resolve(revokedGrantResponse())
+		await expect(takeover).resolves.toBeNull()
+		checks[0]?.resolve(new Response(null, { status: 200 }))
+		await expect(original).resolves.toBeNull()
+
+		fetchSpy.mockImplementation(async () => new Response(null, { status: 200 }))
+		for (let other = 0; other < 1000; other++) {
+			await validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet)
+		}
+		expect(polling.waiting()).toBe(1)
+		polling.release()
+
+		await expect(waiter).resolves.toBeNull()
+	})
+
+	it("gives a waiting request a newer refusal over its own check's active answer", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const polling = controlPolling()
+		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const token = await signToken()
+		const at = startClock()
+
+		const original = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		const takeover = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
+		const waiter = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(2))
+
+		at(4_000)
+		polling.tickFirst()
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		checks[0]?.resolve(new Response(null, { status: 200 }))
+		await expect(original).resolves.not.toBeNull()
+		checks[1]?.resolve(revokedGrantResponse())
+		await expect(takeover).resolves.toBeNull()
+
+		expect(polling.waiting()).toBe(1)
+		polling.release()
+		await expect(waiter).resolves.toBeNull()
+	})
+
+	it("does not let a waiting request push back the retry after a failed check", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const fetchSpy = grantCheck(200)
+		const token = await signToken()
+		const at = startClock()
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+
+		at(60_000)
+		const polling = controlPolling()
+		const failing = Promise.withResolvers<Response>()
+		fetchSpy.mockReturnValueOnce(failing.promise)
+		const leader = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		const waiter = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(polling.waiting()).toBe(1))
+
+		failing.resolve(new Response(null, { status: 503 }))
+		await expect(leader).resolves.not.toBeNull()
+		at(67_000)
+		polling.release()
+		await expect(waiter).resolves.not.toBeNull()
+
+		at(74_999)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+		at(75_000)
+		fetchSpy.mockResolvedValueOnce(revokedGrantResponse())
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
+	})
+
 	it("answers with a transient error rather than dropping a live check when 1,000 are in flight", async () => {
+		startClock()
 		const pending: Array<PromiseWithResolvers<Response>> = []
 		const fetchSpy = vi.fn(() => {
 			const check = Promise.withResolvers<Response>()
