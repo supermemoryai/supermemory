@@ -15,7 +15,7 @@ Use `POST /ns/{namespace}/document/batch` to backfill exports, emails, messages,
 
 Backfill dated content by setting `date` on each document, sorting the source records oldest to newest, and sending them in batches. Each request can contain up to 600 documents.
 
-**Endpoint:** [`POST /ns/{namespace}/document/batch`](/api-reference/ingest/batch-add-documents)
+**Endpoint:** [`POST /ns/{namespace}/document/batch`](/v5/api-reference/ingest)
 
 <CodeGroup>
 
@@ -106,7 +106,7 @@ curl -X POST "https://api.supermemory.ai/ns/historical_import/document/batch" \
 
 ## Optional: wait for processing to finish
 
-**Endpoint:** [`GET /ns/{namespace}/document/{id}`](/api-reference/documents/get-document)
+**Endpoint:** [`GET /ns/{namespace}/document/{id}`](/v5/api-reference/content-management)
 
 The batch endpoint returns after accepting the documents. If a later step depends on the documents being indexed, poll the returned document IDs until `system.status` is `done`. If that later step also needs the extracted memories, send the batch with `dreaming: "instant"`; under the default `dynamic` mode memory extraction is batched and can lag `done` by minutes. Each document reports `system.dreamingStatus: "done"` once its memories are ready.
 
