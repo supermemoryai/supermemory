@@ -200,7 +200,7 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 	const entry =
 		answer === null
 			? {
-					active: latest?.active ?? true,
+					active: latest?.active ?? cached?.active ?? true,
 					expiresAt: Date.now() + GRANT_CHECK_RETRY_MS,
 				}
 			: { active: answer, expiresAt: askedAt + GRANT_CACHE_TTL_MS }

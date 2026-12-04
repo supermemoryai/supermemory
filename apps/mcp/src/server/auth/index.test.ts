@@ -330,6 +330,7 @@ describe("MCP authentication", () => {
 		const token = await signToken()
 
 		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
 		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
 
@@ -350,6 +351,7 @@ describe("MCP authentication", () => {
 		const token = await signToken()
 
 		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
 		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
 
@@ -370,6 +372,7 @@ describe("MCP authentication", () => {
 		const token = await signToken()
 
 		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
 		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
 		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
 
@@ -382,6 +385,27 @@ describe("MCP authentication", () => {
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		).resolves.toBeNull()
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
+	it("keeps a refusal whose cache entry is evicted while it is being rechecked", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const token = await signToken()
+		const at = startClock()
+		grantCheck("revoked")
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+
+		at(60_000)
+		const { checks, fetchSpy } = pendingGrantChecks(1)
+		const recheck = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+
+		fetchSpy.mockImplementation(async () => new Response(null, { status: 200 }))
+		for (let other = 0; other < 1000; other++) {
+			await validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet)
+		}
+
+		checks[0]?.resolve(new Response(null, { status: 401 }))
+		await expect(recheck).resolves.toBeNull()
 	})
 
 	it("rejects a token without an organization boundary", async () => {
