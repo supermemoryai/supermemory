@@ -194,7 +194,7 @@ A Bun + Turbo monorepo. The `supermemory` SDKs on npm and PyPI are built in sepa
 | `packages/cartesia-sdk-python/` | `supermemory-cartesia`: Cartesia Line integration |
 | `packages/livekit-sdk-python/` | `supermemory-livekit` (not on PyPI yet): LiveKit Agents integration |
 | `packages/docs-test/` | Runs the code samples from the docs |
-| `skills/` | Older copy of the supermemory skill, still on the v3/v4 API. The current skill is [supermemoryai/skills](https://github.com/supermemoryai/skills) |
+| `skills/` | Copy of the supermemory skill (v5 API). The source is [supermemoryai/skills](https://github.com/supermemoryai/skills); change it there first |
 
 `CLAUDE.md` in this repo predates the v5 API. Where it differs from this file, follow this file.
 

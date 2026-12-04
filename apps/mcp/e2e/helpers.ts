@@ -220,6 +220,7 @@ export async function recallUntil(
 		tries = 18,
 		delayMs = 5000,
 		namespace = undefined as string | undefined,
+		memoriesOnly = false,
 	} = {},
 ): Promise<string | null> {
 	for (let i = 0; i < tries; i++) {
@@ -227,7 +228,12 @@ export async function recallUntil(
 			query,
 			...(namespace ? { namespace } : {}),
 		})
-		const txt = textOf(res)
+		const structured = res.structuredContent as
+			| { results?: { text: string }[] }
+			| undefined
+		const txt = memoriesOnly
+			? (structured?.results ?? []).map((memory) => memory.text).join("\n")
+			: textOf(res)
 		if (txt.includes(needle)) return txt
 		await sleep(delayMs)
 	}

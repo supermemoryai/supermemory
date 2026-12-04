@@ -54,9 +54,8 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)(
 
 		afterAll(async () => {
 			for (const memory of createdMemories) {
-				await callTool(session.client, "add_memory", {
+				await callTool(session.client, "forget_memory", {
 					content: memory.content,
-					action: "forget",
 					namespace: memory.namespace,
 				}).catch(() => {})
 			}
