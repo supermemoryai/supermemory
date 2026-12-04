@@ -156,7 +156,9 @@ const GRANT_CHECK_POLL_MS = 20
 const GRANT_CACHE_MAX_ENTRIES = 1000
 const GRANT_REVOKED_CODE = "grant_revoked"
 
-type GrantAnswer = { active: boolean; verifiedAt: number; recheckAt: number }
+type GrantAnswer =
+	| { active: false }
+	| { active: true; verifiedAt: number; recheckAt: number }
 type GrantCheck = { askedAt: number; answer?: boolean | null }
 
 const grantCache = new Map<string, GrantAnswer>()
@@ -168,15 +170,6 @@ async function tokenDigest(token: string): Promise<string> {
 		new TextEncoder().encode(token),
 	)
 	return btoa(String.fromCharCode(...new Uint8Array(digest)))
-}
-
-function setBounded<Value>(map: Map<string, Value>, key: string, value: Value) {
-	map.delete(key)
-	const oldest = map.keys().next()
-	if (map.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
-		map.delete(oldest.value)
-	}
-	map.set(key, value)
 }
 
 // The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; null means unknown.
@@ -210,65 +203,91 @@ async function askGrantState(
 	return null
 }
 
-// Requests share one check per token by polling its plain result; awaiting another request's promise can hang a Worker.
-async function sharedGrantCheck(
+// A refusal is final for its token; "active" admits only within five minutes of the check that confirmed it.
+function applyGrantAnswer(
 	key: string,
-	token: string,
-	apiUrl: string,
-): Promise<{ askedAt: number; answer: boolean | null }> {
-	for (;;) {
-		const running = grantChecks.get(key)
-		const abandonedAt = (running?.askedAt ?? 0) + GRANT_CHECK_ABANDONED_MS
-		if (!running || Date.now() >= abandonedAt) {
-			const check: GrantCheck = { askedAt: Date.now() }
-			setBounded(grantChecks, key, check)
-			const answer = await askGrantState(token, apiUrl)
-			check.answer = answer
-			if (grantChecks.get(key) === check) grantChecks.delete(key)
-			return { askedAt: check.askedAt, answer }
-		}
-		while (running.answer === undefined && Date.now() < abandonedAt) {
-			await new Promise((resolve) => setTimeout(resolve, GRANT_CHECK_POLL_MS))
-		}
-		if (running.answer !== undefined) {
-			return { askedAt: running.askedAt, answer: running.answer }
-		}
+	cached: GrantAnswer | undefined,
+	askedAt: number,
+	answer: boolean | null,
+): boolean {
+	const known = grantCache.get(key) ?? cached
+	let entry = known
+	if (answer === false) {
+		entry = { active: false }
+	} else if (known?.active && answer === null) {
+		const retryAt = Date.now() + GRANT_CHECK_RETRY_MS
+		entry = { ...known, recheckAt: Math.max(known.recheckAt, retryAt) }
+	} else if (
+		answer &&
+		(!known || (known.active && known.verifiedAt <= askedAt))
+	) {
+		const recheckAt = askedAt + GRANT_CACHE_TTL_MS
+		entry = { active: true, verifiedAt: askedAt, recheckAt }
 	}
+
+	grantCache.delete(key)
+	if (
+		!entry ||
+		(entry.active && Date.now() >= entry.verifiedAt + GRANT_STALE_LIMIT_MS)
+	) {
+		throw new TransientAuthError("Grant check unanswered")
+	}
+	const oldest = grantCache.keys().next()
+	if (grantCache.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
+		grantCache.delete(oldest.value)
+	}
+	grantCache.set(key, entry)
+	return entry.active
 }
 
-// Unknown never admits on its own: a refusal stands, and "active" is trusted only briefly after the API last confirmed it.
+// A live check is never evicted, so two requests cannot both lead one token's check before it is abandoned.
+function claimGrantCheck(key: string): GrantCheck {
+	const check: GrantCheck = { askedAt: Date.now() }
+	grantChecks.delete(key)
+	for (const [other, { askedAt }] of grantChecks) {
+		if (check.askedAt < askedAt + GRANT_CHECK_ABANDONED_MS) break
+		grantChecks.delete(other)
+	}
+	if (grantChecks.size >= GRANT_CACHE_MAX_ENTRIES) {
+		throw new TransientAuthError("Too many grant checks in flight")
+	}
+	grantChecks.set(key, check)
+	return check
+}
+
+// Requests for one token share a check by polling its plain record; awaiting another request's promise can hang a Worker.
 async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 	const key = await tokenDigest(token)
-	const usable = (known: GrantAnswer) =>
-		!known.active || Date.now() < known.verifiedAt + GRANT_STALE_LIMIT_MS
-	const cached = grantCache.get(key)
-	if (cached && Date.now() < cached.recheckAt && usable(cached)) {
-		return cached.active
-	}
-
-	const { askedAt, answer } = await sharedGrantCheck(key, token, apiUrl)
-	const latest = grantCache.get(key) ?? cached
-	if (answer === null) {
-		if (!latest || !usable(latest)) {
-			grantCache.delete(key)
-			throw new TransientAuthError("Grant check unanswered")
+	const giveUpAt = Date.now() + 2 * GRANT_CHECK_ABANDONED_MS
+	for (;;) {
+		const now = Date.now()
+		const cached = grantCache.get(key)
+		if (cached && !cached.active) return false
+		if (
+			cached &&
+			now < cached.recheckAt &&
+			now < cached.verifiedAt + GRANT_STALE_LIMIT_MS
+		) {
+			return true
 		}
-		const recheckAt = Math.max(
-			latest.recheckAt,
-			Date.now() + GRANT_CHECK_RETRY_MS,
-		)
-		setBounded(grantCache, key, { ...latest, recheckAt })
-		return latest.active
-	}
+		if (now >= giveUpAt) throw new TransientAuthError("Grant check unanswered")
 
-	const newer = latest && latest.verifiedAt > askedAt ? latest : undefined
-	if (newer && (answer || !newer.active)) return newer.active
-	setBounded(grantCache, key, {
-		active: answer,
-		verifiedAt: askedAt,
-		recheckAt: askedAt + GRANT_CACHE_TTL_MS,
-	})
-	return answer
+		const running = grantChecks.get(key)
+		if (running && now < running.askedAt + GRANT_CHECK_ABANDONED_MS) {
+			await new Promise((resolve) => setTimeout(resolve, GRANT_CHECK_POLL_MS))
+			if (running.answer === undefined) continue
+			return applyGrantAnswer(key, cached, running.askedAt, running.answer)
+		}
+
+		const check = claimGrantCheck(key)
+		const answer = await askGrantState(token, apiUrl)
+		try {
+			return applyGrantAnswer(key, cached, check.askedAt, answer)
+		} finally {
+			check.answer = answer
+			if (grantChecks.get(key) === check) grantChecks.delete(key)
+		}
+	}
 }
 
 export async function validateOAuthToken(
