@@ -30,36 +30,19 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		similarity: 0.9,
 		included: { document: { id: "book", title: "Handbook" } },
 	}))
-	const started = new Set<string>()
-	const gate = Promise.withResolvers<void>()
 	const fetchSpy = vi
 		.spyOn(globalThis, "fetch")
 		.mockImplementation(async (input, init) => {
 			const req = new Request(input, init)
 			expect(req.url).toBe(`${baseUrl}/ns/test-space/search`)
-			const body = (await req.json()) as {
-				query: string
-				searchMode: string
-				limit: number
-			}
+			const body = (await req.json()) as { query: string }
 			expect(body).toMatchObject({
-				query: expect.any(String),
-				threshold: 0.6,
+				searchMode: "hybrid",
 				include: { documents: true },
 			})
-			started.add(body.searchMode)
-			await gate.promise
-			const isMemory = body.searchMode === "memories"
-			expect(body.limit).toBe(isMemory ? 10 : 15)
-			if (!isMemory && body.query.endsWith("down"))
-				return Response.json({ error: "unavailable" }, { status: 503 })
-			const duplicate = { ...chunks[0], chunk: 'Fact "0"' }
-			const hits = isMemory ? memories : [duplicate, ...chunks]
 			return Response.json({
-				results: body.query.startsWith("absent")
-					? []
-					: hits.slice(0, body.limit),
-				searchTime: isMemory ? 5 : 8,
+				results: body.query === "absent" ? [] : [...chunks, ...memories],
+				searchTime: 5,
 			})
 		})
 	try {
@@ -69,12 +52,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		const args = { namespace: "test-space", query: "handbook" }
 		const call = (args: Record<string, unknown>) =>
 			client.callTool({ name: "search_memory", arguments: args })
-		const pending = call({ ...args, includeStructuredPassages: true })
-		await vi.waitFor(() =>
-			expect(started).toEqual(new Set(["memories", "chunks"])),
-		)
-		gate.resolve()
-		const current = await pending
+		const current = await call({ ...args, includeStructuredPassages: true })
 		const structured = searchMemoryOutputSchema.parse(current.structuredContent)
 		expect(structured.results.map((r) => r.id)).toEqual(
 			memories.slice(0, 10).map((m) => m.id),
@@ -96,7 +74,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 			containerTag: "test-space",
 			results: structured.results,
 			total: 10,
-			timing: 8,
+			timing: 5,
 		})
 		expect(legacy.content).toEqual(current.content)
 		expect(legacy.content[0]).toMatchObject({
@@ -117,27 +95,8 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		expect(empty.content[0]).toMatchObject({
 			text: "No matching memories or document passages found.",
 		})
-		const partial = await call({
-			...args,
-			query: "chunks-down",
-			includeStructuredPassages: true,
-		})
-		expect(partial.isError).not.toBe(true)
-		expect(partial.structuredContent).toMatchObject({
-			results: structured.results,
-			total: 10,
-		})
-		expect(partial.structuredContent).not.toHaveProperty("passages")
-		expect(partial.content[0]).toMatchObject({
-			text: expect.stringContaining("Document passages were unavailable"),
-		})
-		const unavailable = await call({ ...args, query: "absent-down" })
-		expect(unavailable.content[0]).toMatchObject({
-			text: "No matching memories found.\nDocument passages were unavailable for this search.",
-		})
-		expect(fetchSpy).toHaveBeenCalledTimes(10)
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
 	} finally {
-		gate.resolve()
 		fetchSpy.mockRestore()
 		await client.close()
 		await server.close()

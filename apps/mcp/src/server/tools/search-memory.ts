@@ -38,7 +38,7 @@ export function register(
 		{
 			title: "Search Memories and Documents",
 			description:
-				"Search everything saved in one space: extracted memories and passages from uploaded documents, including SuperRAG sources. Use only memory IDs from results with forget_memory; use source document IDs with get_document. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space.",
+				"Search extracted memories and document passages together in one space, including SuperRAG sources. Only results contain memory IDs for forget_memory. If a passage has no matching memory ID and the user wants to forget a fact, use list_memories in the same space to look for it. Document IDs are for get_document, not forget_memory. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,
 			outputSchema: searchMemoryOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -63,10 +63,7 @@ export function register(
 						)
 					}
 				}
-				if (passages === null) {
-					if (!results.length) parts.push("No matching memories found.")
-					parts.push("Document passages were unavailable for this search.")
-				} else if (passages.length > 0) {
+				if (passages.length > 0) {
 					parts.push("## Matching document passages")
 					for (const passage of passages) {
 						const source = [
@@ -87,8 +84,7 @@ export function register(
 					query: args.query,
 					namespace,
 					results,
-					...(args.includeStructuredPassages &&
-						passages !== null && { passages }),
+					...(args.includeStructuredPassages && { passages }),
 					total: results.length,
 					timing,
 				})
