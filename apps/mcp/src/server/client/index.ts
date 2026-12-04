@@ -296,13 +296,17 @@ export class SupermemoryClient {
 		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
 	): Promise<SearchResult> {
 		try {
-			const result = await this.client.search(this.namespace, {
-				query,
-				limit,
-				searchMode,
-				threshold: SEARCH_THRESHOLD,
-				include: { documents: true },
-			})
+			const result = await this.client.search(
+				this.namespace,
+				{
+					query,
+					limit,
+					searchMode,
+					threshold: SEARCH_THRESHOLD,
+					include: { documents: true },
+				},
+				searchMode === "hybrid" ? { maxRetries: 0 } : undefined,
+			)
 			const results: SearchResult["results"] = []
 			const passages: SearchResult["passages"] = []
 			for (const hit of result.results) {

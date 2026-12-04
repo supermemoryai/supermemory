@@ -6,6 +6,26 @@ import { searchMemoryOutputSchema } from "./output-schemas"
 import { register } from "./search-memory"
 import { errorResult } from "./types"
 
+it("returns a retryable search error without issuing another metered request", async () => {
+	const fetchSpy = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(Response.json({}, { status: 503 }))
+		.mockResolvedValue(Response.json({ results: [], searchTime: 0 }))
+	try {
+		const api = new SupermemoryClient(
+			"fixture",
+			"test-space",
+			"http://api.example.test",
+		)
+		await expect(api.search("handbook")).rejects.toThrow(
+			"Search request failed",
+		)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+	} finally {
+		fetchSpy.mockRestore()
+	}
+})
+
 it("keeps passage IDs out of memory results and passages visible to cached clients", async () => {
 	const server = new McpServer({ name: "test", version: "1" })
 	const client = new Client({ name: "test", version: "1" })
