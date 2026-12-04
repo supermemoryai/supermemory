@@ -7,6 +7,10 @@ icon: "/images/cartesia.svg"
 
 Supermemory integrates with [Cartesia](https://cartesia.ai/agents), providing long-term memory capabilities for voice AI agents. Your Cartesia applications will remember past conversations and provide personalized responses based on user history.
 
+<Warning>
+`supermemory-cartesia` still calls the legacy v3/v4 API, which shuts down on December 31, 2026, and names the namespace `container_tag`. For new code, call the [Supermemory SDK](/integrations/supermemory-sdk) 5.x directly: every turn, pull the profile and search the user's namespace before replying, then add the turn after.
+</Warning>
+
 ## Installation
 
 To use Supermemory with Cartesia, install the required dependencies:

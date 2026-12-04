@@ -9,6 +9,10 @@ Supermemory integrates with [LiveKit Agents](https://docs.livekit.io/agents/), s
 
 A Supermemory timeout or outage is skipped. It does not end the call.
 
+<Warning>
+`supermemory-livekit` still calls the legacy v3/v4 API, which shuts down on December 31, 2026, and names the namespace `container_tag`. For new code, call the [Supermemory SDK](/integrations/supermemory-sdk) 5.x directly: every turn, pull the profile and search the user's namespace before replying, then add the turn after.
+</Warning>
+
 ## Installation
 
 ```bash

@@ -129,6 +129,10 @@ OPENAI_API_KEY=your_openai_key
 
 For explicit control over memory operations, use function calling tools. The model decides when to search or add memories.
 
+<Warning>
+`supermemory-openai-sdk` still calls the legacy v3/v4 API, which shuts down on December 31, 2026, and names the namespace `container_tag`. The TypeScript tools in `@supermemory/tools` are on v5. In Python, call the [Supermemory SDK](/integrations/supermemory-sdk) 5.x directly for new code.
+</Warning>
+
 ## Installation
 
 <CodeGroup>
