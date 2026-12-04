@@ -151,10 +151,11 @@ const GRANT_CACHE_TTL_MS = 60_000
 const GRANT_CHECK_TIMEOUT_MS = 3_000
 const GRANT_CHECK_RETRY_MS = 15_000
 const GRANT_CACHE_MAX_ENTRIES = 1000
+const GRANT_REVOKED_CODE = "grant_revoked"
 
 const grantCache = new Map<string, { active: boolean; expiresAt: number }>()
 
-// Null means the API gave no answer: unreachable, slow, or a status that says nothing about the grant.
+// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; null means unknown.
 async function askGrantState(
 	token: string,
 	apiUrl: string,
@@ -166,9 +167,14 @@ async function askGrantState(
 			redirect: "manual",
 			signal: AbortSignal.timeout(GRANT_CHECK_TIMEOUT_MS),
 		})
-		await response.body?.cancel().catch(() => undefined)
-		if (response.ok) return true
-		if (response.status === 401) return false
+		if (response.status === 401) {
+			const body: unknown = await response.json().catch(() => null)
+			const code = (body as { code?: unknown } | null)?.code
+			if (code === GRANT_REVOKED_CODE) return false
+		} else {
+			await response.body?.cancel().catch(() => undefined)
+			if (response.ok) return true
+		}
 		console.warn(
 			`Grant check unanswered: session endpoint returned ${response.status}`,
 		)
