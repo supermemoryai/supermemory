@@ -147,7 +147,61 @@ export async function validateApiKey(
 	}
 }
 
+const GRANT_CACHE_TTL_MS = 60_000
+const GRANT_CHECK_TIMEOUT_MS = 3_000
+const GRANT_CHECK_RETRY_MS = 15_000
+const GRANT_CACHE_MAX_ENTRIES = 1000
+
+const grantCache = new Map<string, { active: boolean; expiresAt: number }>()
+
+// Only the API's 401 revokes; an unanswered check keeps the last answer, so an API blip cannot lock MCP out or readmit a revoked grant.
+async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
+	const cached = grantCache.get(token)
+	if (cached && cached.expiresAt > Date.now()) return cached.active
+
+	let active = cached?.active ?? true
+	let ttl = GRANT_CHECK_RETRY_MS
+	try {
+		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
+			method: "GET",
+			headers: { Authorization: `Bearer ${token}` },
+			signal: AbortSignal.timeout(GRANT_CHECK_TIMEOUT_MS),
+		})
+		await response.body?.cancel().catch(() => undefined)
+		if (response.ok || response.status === 401) {
+			active = response.ok
+			ttl = GRANT_CACHE_TTL_MS
+		} else {
+			console.warn(
+				`Grant check unanswered: session endpoint returned ${response.status}`,
+			)
+		}
+	} catch (error) {
+		console.warn(
+			`Grant check unanswered: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
+
+	if (!cached && grantCache.size >= GRANT_CACHE_MAX_ENTRIES) grantCache.clear()
+	grantCache.set(token, { active, expiresAt: Date.now() + ttl })
+	return active
+}
+
 export async function validateOAuthToken(
+	token: string,
+	apiUrl: string,
+	audience: string,
+	keySet?: JWTVerifyGetKey,
+): Promise<AuthUser | null> {
+	const user = await verifyOAuthClaims(token, apiUrl, audience, keySet)
+	if (!user) return null
+	if (await isGrantActive(token, apiUrl)) return user
+
+	console.warn("OAuth token rejected: grant is no longer active")
+	return null
+}
+
+async function verifyOAuthClaims(
 	token: string,
 	apiUrl: string,
 	audience: string,
