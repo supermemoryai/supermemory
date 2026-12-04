@@ -148,12 +148,36 @@ export async function validateApiKey(
 }
 
 const GRANT_CACHE_TTL_MS = 60_000
+const GRANT_STALE_LIMIT_MS = 5 * 60_000
 const GRANT_CHECK_TIMEOUT_MS = 3_000
 const GRANT_CHECK_RETRY_MS = 15_000
+const GRANT_CHECK_ABANDONED_MS = GRANT_CHECK_TIMEOUT_MS + 1_000
+const GRANT_CHECK_POLL_MS = 20
 const GRANT_CACHE_MAX_ENTRIES = 1000
 const GRANT_REVOKED_CODE = "grant_revoked"
 
-const grantCache = new Map<string, { active: boolean; expiresAt: number }>()
+type GrantAnswer = { active: boolean; verifiedAt: number; recheckAt: number }
+type GrantCheck = { askedAt: number; answer?: boolean | null }
+
+const grantCache = new Map<string, GrantAnswer>()
+const grantChecks = new Map<string, GrantCheck>()
+
+async function tokenDigest(token: string): Promise<string> {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(token),
+	)
+	return btoa(String.fromCharCode(...new Uint8Array(digest)))
+}
+
+function setBounded<Value>(map: Map<string, Value>, key: string, value: Value) {
+	map.delete(key)
+	const oldest = map.keys().next()
+	if (map.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
+		map.delete(oldest.value)
+	}
+	map.set(key, value)
+}
 
 // The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; null means unknown.
 async function askGrantState(
@@ -186,31 +210,65 @@ async function askGrantState(
 	return null
 }
 
-// Checks can overlap, so a refusal another request just cached outranks a missing or older "active" answer.
-async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
-	const cached = grantCache.get(token)
-	if (cached && cached.expiresAt > Date.now()) return cached.active
-
-	const askedAt = Date.now()
-	const answer = await askGrantState(token, apiUrl)
-	const latest = grantCache.get(token)
-	const settled = latest && latest.expiresAt > Date.now() ? latest : undefined
-	if (settled && (answer === null || !settled.active)) return settled.active
-
-	const entry =
-		answer === null
-			? {
-					active: latest?.active ?? cached?.active ?? true,
-					expiresAt: Date.now() + GRANT_CHECK_RETRY_MS,
-				}
-			: { active: answer, expiresAt: askedAt + GRANT_CACHE_TTL_MS }
-	grantCache.delete(token)
-	const oldest = grantCache.keys().next()
-	if (grantCache.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
-		grantCache.delete(oldest.value)
+// Requests share one check per token by polling its plain result; awaiting another request's promise can hang a Worker.
+async function sharedGrantCheck(
+	key: string,
+	token: string,
+	apiUrl: string,
+): Promise<{ askedAt: number; answer: boolean | null }> {
+	for (;;) {
+		const running = grantChecks.get(key)
+		const abandonedAt = (running?.askedAt ?? 0) + GRANT_CHECK_ABANDONED_MS
+		if (!running || Date.now() >= abandonedAt) {
+			const check: GrantCheck = { askedAt: Date.now() }
+			setBounded(grantChecks, key, check)
+			const answer = await askGrantState(token, apiUrl)
+			check.answer = answer
+			if (grantChecks.get(key) === check) grantChecks.delete(key)
+			return { askedAt: check.askedAt, answer }
+		}
+		while (running.answer === undefined && Date.now() < abandonedAt) {
+			await new Promise((resolve) => setTimeout(resolve, GRANT_CHECK_POLL_MS))
+		}
+		if (running.answer !== undefined) {
+			return { askedAt: running.askedAt, answer: running.answer }
+		}
 	}
-	grantCache.set(token, entry)
-	return entry.active
+}
+
+// Unknown never admits on its own: a refusal stands, and "active" is trusted only briefly after the API last confirmed it.
+async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
+	const key = await tokenDigest(token)
+	const usable = (known: GrantAnswer) =>
+		!known.active || Date.now() < known.verifiedAt + GRANT_STALE_LIMIT_MS
+	const cached = grantCache.get(key)
+	if (cached && Date.now() < cached.recheckAt && usable(cached)) {
+		return cached.active
+	}
+
+	const { askedAt, answer } = await sharedGrantCheck(key, token, apiUrl)
+	const latest = grantCache.get(key) ?? cached
+	if (answer === null) {
+		if (!latest || !usable(latest)) {
+			grantCache.delete(key)
+			throw new TransientAuthError("Grant check unanswered")
+		}
+		const recheckAt = Math.max(
+			latest.recheckAt,
+			Date.now() + GRANT_CHECK_RETRY_MS,
+		)
+		setBounded(grantCache, key, { ...latest, recheckAt })
+		return latest.active
+	}
+
+	const newer = latest && latest.verifiedAt > askedAt ? latest : undefined
+	if (newer && (answer || !newer.active)) return newer.active
+	setBounded(grantCache, key, {
+		active: answer,
+		verifiedAt: askedAt,
+		recheckAt: askedAt + GRANT_CACHE_TTL_MS,
+	})
+	return answer
 }
 
 export async function validateOAuthToken(

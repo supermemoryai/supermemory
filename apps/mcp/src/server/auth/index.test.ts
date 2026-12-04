@@ -131,6 +131,23 @@ describe("MCP authentication", () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
+	it("counts the minute from when the API was asked, not from when it answered", async () => {
+		const { checks, fetchSpy } = pendingGrantChecks(1)
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 200 }))
+		const token = await signToken()
+		const at = startClock()
+
+		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		at(2_000)
+		checks[0]?.resolve(new Response(null, { status: 200 }))
+		await first
+
+		at(60_000)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
 	it("refuses a correctly signed token whose grant the API reports revoked", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		grantCheck("revoked")
@@ -142,65 +159,6 @@ describe("MCP authentication", () => {
 		expect(warn).toHaveBeenCalledWith(
 			"OAuth token rejected: grant is no longer active",
 		)
-	})
-
-	it("treats a 401 without the revoked-grant code as unknown, not revoked", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-		const fetchSpy = vi
-			.fn()
-			.mockResolvedValueOnce(new Response(null, { status: 401 }))
-			.mockResolvedValueOnce(
-				Response.json({ error: "Unauthorized" }, { status: 401 }),
-			)
-			.mockResolvedValueOnce(
-				Response.json(
-					{ error: "Unauthorized", code: "user_banned" },
-					{ status: 401 },
-				),
-			)
-			.mockResolvedValueOnce(new Response("grant_revoked", { status: 401 }))
-			.mockResolvedValueOnce(
-				Response.json({ code: "grant_revoked" }, { status: 403 }),
-			)
-		vi.stubGlobal("fetch", fetchSpy)
-
-		for (let check = 0; check < 5; check++) {
-			await expect(
-				validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
-			).resolves.toMatchObject({ userId: "user_test" })
-		}
-		expect(fetchSpy).toHaveBeenCalledTimes(5)
-		expect(warn.mock.calls.map(([message]) => message)).toEqual([
-			"Grant check unanswered: session endpoint returned 401",
-			"Grant check unanswered: session endpoint returned 401",
-			"Grant check unanswered: session endpoint returned 401",
-			"Grant check unanswered: session endpoint returned 401",
-			"Grant check unanswered: session endpoint returned 403",
-		])
-	})
-
-	it("keeps the last answer when a later check gets a 401 without the code", async () => {
-		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const fetchSpy = grantCheck(200, 401, "revoked", 401)
-		const token = await signToken()
-		const at = startClock()
-
-		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		at(60_000)
-		await expect(
-			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.not.toBeNull()
-
-		at(75_000)
-		await expect(
-			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
-
-		at(135_000)
-		await expect(
-			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
-		expect(fetchSpy).toHaveBeenCalledTimes(4)
 	})
 
 	it("refuses an admitted token within a minute of its grant being revoked", async () => {
@@ -226,23 +184,6 @@ describe("MCP authentication", () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
-	it("counts the minute from when the API was asked, not from when it answered", async () => {
-		const { checks, fetchSpy } = pendingGrantChecks(1)
-		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 200 }))
-		const token = await signToken()
-		const at = startClock()
-
-		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
-		at(2_000)
-		checks[0]?.resolve(new Response(null, { status: 200 }))
-		await first
-
-		at(60_000)
-		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		expect(fetchSpy).toHaveBeenCalledTimes(2)
-	})
-
 	it("keeps refusing a revoked grant without asking the API on every request", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
 		const fetchSpy = grantCheck("revoked")
@@ -255,7 +196,7 @@ describe("MCP authentication", () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(1)
 	})
 
-	it("admits on the signed claims when the grant check cannot be answered", async () => {
+	it("answers a never-verified token with a transient error, not admission, when the check goes unanswered", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		const fetchSpy = vi
 			.fn()
@@ -275,7 +216,7 @@ describe("MCP authentication", () => {
 		for (let check = 0; check < 5; check++) {
 			await expect(
 				validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
-			).resolves.toMatchObject({ userId: "user_test" })
+			).rejects.toThrow(TransientAuthError)
 		}
 		expect(warn.mock.calls.map(([message]) => message)).toEqual([
 			"Grant check unanswered: session endpoint returned 503",
@@ -290,29 +231,51 @@ describe("MCP authentication", () => {
 		)
 	})
 
-	it("retries an unanswered grant check after 15 seconds, not on every request", async () => {
+	it("treats a 401 without the revoked-grant code as unknown, never as revoked", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const fetchSpy = grantCheck(503, "revoked")
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 401 }))
+			.mockResolvedValueOnce(
+				Response.json({ error: "Unauthorized" }, { status: 401 }),
+			)
+			.mockResolvedValueOnce(
+				Response.json(
+					{ error: "Unauthorized", code: "user_banned" },
+					{ status: 401 },
+				),
+			)
+			.mockResolvedValueOnce(new Response("grant_revoked", { status: 401 }))
+			.mockResolvedValueOnce(
+				Response.json({ code: "grant_revoked" }, { status: 403 }),
+			)
+		vi.stubGlobal("fetch", fetchSpy)
+
+		for (let check = 0; check < 5; check++) {
+			await expect(
+				validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+			).rejects.toThrow(TransientAuthError)
+		}
+		expect(fetchSpy).toHaveBeenCalledTimes(5)
+	})
+
+	it("asks again on the next request after a never-verified token's check went unanswered", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const fetchSpy = grantCheck(503, 200)
 		const token = await signToken()
-		const at = startClock()
 
-		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		at(14_999)
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.not.toBeNull()
-		expect(fetchSpy).toHaveBeenCalledTimes(1)
-
-		at(15_000)
+		).rejects.toThrow(TransientAuthError)
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
+		).resolves.toMatchObject({ userId: "user_test" })
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
-	it("keeps a revoked grant refused while the API cannot be reached", async () => {
+	it("keeps a recently confirmed grant admitted through a failed check and retries after 15 seconds", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const fetchSpy = grantCheck("revoked", 503)
+		const fetchSpy = grantCheck(200, 401, "revoked")
 		const token = await signToken()
 		const at = startClock()
 
@@ -320,71 +283,70 @@ describe("MCP authentication", () => {
 		at(60_000)
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
+		).resolves.not.toBeNull()
+
+		at(74_999)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
 		expect(fetchSpy).toHaveBeenCalledTimes(2)
-	})
 
-	it("keeps a refusal when an overlapping check goes unanswered afterwards", async () => {
-		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const { checks, fetchSpy } = pendingGrantChecks(2)
-		const token = await signToken()
-
-		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
-		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
-
-		checks[0]?.resolve(revokedGrantResponse())
-		await expect(first).resolves.toBeNull()
-		checks[1]?.reject(new TypeError("fetch failed"))
-		await expect(second).resolves.toBeNull()
-
+		at(75_000)
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		).resolves.toBeNull()
-		expect(fetchSpy).toHaveBeenCalledTimes(2)
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
 	})
 
-	it("keeps a refusal when an overlapping check answers active afterwards", async () => {
+	it("stops admitting five minutes after the last successful check, however often checks fail", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockImplementation(async () => new Response(null, { status: 503 }))
+		vi.stubGlobal("fetch", fetchSpy)
 		const token = await signToken()
+		const at = startClock()
 
-		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
-		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		for (const ms of [60_000, 120_000, 180_000, 240_000, 299_999]) {
+			at(ms)
+			await expect(
+				validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+			).resolves.not.toBeNull()
+		}
+		expect(fetchSpy).toHaveBeenCalledTimes(6)
 
-		checks[1]?.resolve(revokedGrantResponse())
-		await expect(second).resolves.toBeNull()
-		checks[0]?.resolve(new Response(null, { status: 200 }))
-		await expect(first).resolves.toBeNull()
-
+		at(300_000)
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
-		expect(fetchSpy).toHaveBeenCalledTimes(2)
+		).rejects.toThrow(TransientAuthError)
+		expect(fetchSpy).toHaveBeenCalledTimes(7)
+
+		fetchSpy.mockResolvedValueOnce(new Response(null, { status: 200 }))
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
 	})
 
-	it("lets a refusal replace an overlapping check that answered active first", async () => {
+	it("keeps a revoked grant refused however long the API cannot be reached", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(revokedGrantResponse())
+			.mockImplementation(async () => new Response(null, { status: 503 }))
+		vi.stubGlobal("fetch", fetchSpy)
 		const token = await signToken()
+		const at = startClock()
 
-		const first = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
-		const second = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
-		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
-
-		checks[0]?.resolve(new Response(null, { status: 200 }))
-		await expect(first).resolves.not.toBeNull()
-		checks[1]?.resolve(revokedGrantResponse())
-		await expect(second).resolves.toBeNull()
-
-		await expect(
-			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
-		).resolves.toBeNull()
-		expect(fetchSpy).toHaveBeenCalledTimes(2)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		for (const ms of [60_000, 300_000, 3_000_000]) {
+			at(ms)
+			await expect(
+				validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+			).resolves.toBeNull()
+		}
+		expect(fetchSpy).toHaveBeenCalledTimes(4)
 	})
 
 	it("keeps a refusal whose cache entry is evicted while it is being rechecked", async () => {
@@ -406,6 +368,85 @@ describe("MCP authentication", () => {
 
 		checks[0]?.resolve(new Response(null, { status: 401 }))
 		await expect(recheck).resolves.toBeNull()
+	})
+
+	it.each([
+		["active", 200, "admit"],
+		["revoked", "revoked", "refuse"],
+		["unanswered", 503, "fail"],
+	] as const)("shares one API check between concurrent requests when it comes back %s", async (_name, answer, outcome) => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const { checks, fetchSpy } = pendingGrantChecks(1)
+		const token = await signToken()
+
+		const requests = [1, 2, 3].map(() =>
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet).then(
+				(user) => (user ? "admit" : "refuse"),
+				(error) => (error instanceof TransientAuthError ? "fail" : "throw"),
+			),
+		)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		checks[0]?.resolve(
+			answer === "revoked"
+				? revokedGrantResponse()
+				: new Response(null, { status: answer }),
+		)
+
+		await expect(Promise.all(requests)).resolves.toEqual([
+			outcome,
+			outcome,
+			outcome,
+		])
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+	})
+
+	it("takes over a check whose request died, and a refusal still beats its late active answer", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const token = await signToken()
+		const at = startClock()
+
+		const stuck = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		const waiting = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+		at(4_000)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		checks[1]?.resolve(revokedGrantResponse())
+		await expect(waiting).resolves.toBeNull()
+
+		checks[0]?.resolve(new Response(null, { status: 200 }))
+		await expect(stuck).resolves.toBeNull()
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
+	it("lets a late refusal from an older check replace a newer active answer", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const { checks, fetchSpy } = pendingGrantChecks(2)
+		const token = await signToken()
+		const at = startClock()
+
+		const stuck = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+		const waiting = validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+
+		at(4_000)
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+		checks[1]?.resolve(new Response(null, { status: 200 }))
+		await expect(waiting).resolves.not.toBeNull()
+
+		checks[0]?.resolve(revokedGrantResponse())
+		await expect(stuck).resolves.toBeNull()
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
 	it("rejects a token without an organization boundary", async () => {
