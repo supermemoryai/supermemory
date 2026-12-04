@@ -154,37 +154,57 @@ const GRANT_CACHE_MAX_ENTRIES = 1000
 
 const grantCache = new Map<string, { active: boolean; expiresAt: number }>()
 
-// Only the API's 401 revokes; an unanswered check keeps the last answer, so an API blip cannot lock MCP out or readmit a revoked grant.
-async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
-	const cached = grantCache.get(token)
-	if (cached && cached.expiresAt > Date.now()) return cached.active
-
-	let active = cached?.active ?? true
-	let ttl = GRANT_CHECK_RETRY_MS
+// Null means the API gave no answer: unreachable, slow, or a status that says nothing about the grant.
+async function askGrantState(
+	token: string,
+	apiUrl: string,
+): Promise<boolean | null> {
 	try {
 		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
 			method: "GET",
 			headers: { Authorization: `Bearer ${token}` },
+			redirect: "manual",
 			signal: AbortSignal.timeout(GRANT_CHECK_TIMEOUT_MS),
 		})
 		await response.body?.cancel().catch(() => undefined)
-		if (response.ok || response.status === 401) {
-			active = response.ok
-			ttl = GRANT_CACHE_TTL_MS
-		} else {
-			console.warn(
-				`Grant check unanswered: session endpoint returned ${response.status}`,
-			)
-		}
+		if (response.ok) return true
+		if (response.status === 401) return false
+		console.warn(
+			`Grant check unanswered: session endpoint returned ${response.status}`,
+		)
 	} catch (error) {
 		console.warn(
 			`Grant check unanswered: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
+	return null
+}
 
-	if (!cached && grantCache.size >= GRANT_CACHE_MAX_ENTRIES) grantCache.clear()
-	grantCache.set(token, { active, expiresAt: Date.now() + ttl })
-	return active
+// Checks can overlap, so a refusal another request just cached outranks a missing or older "active" answer.
+async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
+	const cached = grantCache.get(token)
+	if (cached && cached.expiresAt > Date.now()) return cached.active
+
+	const askedAt = Date.now()
+	const answer = await askGrantState(token, apiUrl)
+	const latest = grantCache.get(token)
+	const settled = latest && latest.expiresAt > Date.now() ? latest : undefined
+	if (settled && (answer === null || !settled.active)) return settled.active
+
+	const entry =
+		answer === null
+			? {
+					active: latest?.active ?? true,
+					expiresAt: Date.now() + GRANT_CHECK_RETRY_MS,
+				}
+			: { active: answer, expiresAt: askedAt + GRANT_CACHE_TTL_MS }
+	grantCache.delete(token)
+	const oldest = grantCache.keys().next()
+	if (grantCache.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
+		grantCache.delete(oldest.value)
+	}
+	grantCache.set(token, entry)
+	return entry.active
 }
 
 export async function validateOAuthToken(
