@@ -153,11 +153,11 @@ jobs:
         include:
           - python-version: "3.10"
             dependency-lane: minimum-dependencies
-            supermemory-version: "3.16.0"
+            supermemory-version: "5.0.0"
             cartesia-line-version: "0.2.0"
           - python-version: "3.12"
             dependency-lane: current-dependencies
-            supermemory-version: "3.59.0"
+            supermemory-version: "5.0.0"
             cartesia-line-version: "0.2.17"
     defaults:
       run:
