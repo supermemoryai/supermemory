@@ -77,6 +77,30 @@ describe("MCP authentication", () => {
 		return fetchSpy
 	}
 
+	function trackedBody(chunks: string[], breakAfter = chunks.length) {
+		const state = { chunksRead: 0, finished: false, cancelled: false }
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (state.chunksRead >= breakAfter && breakAfter < chunks.length) {
+					controller.error(new Error("connection reset"))
+					return
+				}
+				const chunk = chunks[state.chunksRead]
+				if (chunk === undefined) {
+					state.finished = true
+					controller.close()
+					return
+				}
+				state.chunksRead++
+				controller.enqueue(new TextEncoder().encode(chunk))
+			},
+			cancel() {
+				state.cancelled = true
+			},
+		})
+		return { body, state }
+	}
+
 	function startClock() {
 		const origin = Date.now()
 		const clock = vi.spyOn(Date, "now").mockReturnValue(origin)
@@ -222,6 +246,48 @@ describe("MCP authentication", () => {
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		).resolves.toBeNull()
 		expect(fetchSpy).toHaveBeenCalledTimes(1)
+	})
+
+	it("reads an active grant's answer to the end instead of dropping the connection", async () => {
+		const { body, state } = trackedBody(['{"user":{"id":', '"user_test"}}'])
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status: 200 })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).resolves.toMatchObject({ userId: "user_test" })
+		expect(state).toEqual({ chunksRead: 2, finished: true, cancelled: false })
+	})
+
+	it.each([
+		503, 403, 302,
+	])("reads an unanswered check's %i answer to the end before giving up", async (status) => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const { body, state } = trackedBody(["<html>", "upstream error", "</html>"])
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).rejects.toThrow(TransientAuthError)
+		expect(state).toEqual({ chunksRead: 3, finished: true, cancelled: false })
+	})
+
+	it("still admits on a 2xx whose body breaks off after the status", async () => {
+		const { body, state } = trackedBody(['{"user":{"id":', '"user_test"}}'], 1)
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status: 200 })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).resolves.toMatchObject({ userId: "user_test" })
+		expect(state).toMatchObject({ chunksRead: 1, finished: false })
 	})
 
 	it("answers a never-verified token with a transient error, not admission, when the check goes unanswered", async () => {

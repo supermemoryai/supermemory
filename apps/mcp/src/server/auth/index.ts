@@ -189,7 +189,7 @@ async function askGrantState(
 			const code = (body as { code?: unknown } | null)?.code
 			if (code === GRANT_REVOKED_CODE) return false
 		} else {
-			await response.body?.cancel().catch(() => undefined)
+			await response.arrayBuffer().catch(() => undefined)
 			if (response.ok) return true
 		}
 		console.warn(
