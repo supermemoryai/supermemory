@@ -419,6 +419,20 @@ Your app / AI tool
 
 ---
 
+## Agent skills
+
+This repo ships an agent-agnostic skills marketplace so coding agents can learn the Supermemory v5 API, SDKs, hosted MCP server, and framework packages without copying docs by hand.
+
+Primary entry: [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) → plugin at [`plugins/supermemory`](plugins/supermemory) (skills, `.mcp.json`, Claude/Codex manifests).
+
+**Agents that support `.agents/plugins`:** add this repository as a marketplace, then install `supermemory@supermemory-agent-marketplace`.
+
+**Codex:** `codex plugin marketplace add <owner>/supermemory` then `codex plugin add supermemory@supermemory-agent-marketplace`.
+
+**Claude Code:** `claude plugin marketplace add <owner>/supermemory` then `claude plugin install supermemory@supermemory-agent-marketplace`.
+
+These skills teach **product integration**. End-user memory plugins for Claude Code, Cursor, Codex, OpenCode, and others remain in their dedicated repos (see [Supermemory Plugins](#supermemory-plugins) above) and are consolidating into [`supermemoryai/plugins`](https://github.com/supermemoryai/plugins) ([PR #1918](https://github.com/supermemoryai/supermemory/pull/1918)). Prefer those installs when you want persistent memory inside the coding agent itself.
+
 ## Links
 
 - 📖 [Documentation](https://supermemory.ai/docs)
