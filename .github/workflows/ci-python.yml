@@ -85,12 +85,12 @@ jobs:
         include:
           - python-version: "3.10"
             dependency-lane: minimum-supermemory
-            supermemory-version: "3.50.0"
-            expected-supermemory-version: "3.50.0"
+            supermemory-version: "5.0.0"
+            expected-supermemory-version: "5.0.0"
           - python-version: "3.12"
             dependency-lane: locked
             supermemory-version: ""
-            expected-supermemory-version: "3.59.0"
+            expected-supermemory-version: "5.0.1"
     defaults:
       run:
         working-directory: packages/openai-sdk-python
