@@ -24,7 +24,7 @@ Example:
     memory_agent = SupermemoryCartesiaAgent(
         agent=base_agent,
         api_key=os.getenv("SUPERMEMORY_API_KEY"),
-        container_tag="user-123",
+        namespace="user-123",
         custom_id="conversation-456",
     )
     ```
@@ -56,7 +56,7 @@ try:
     __version__ = version("supermemory-cartesia")
 except PackageNotFoundError:
     # Source checkouts do not have installed distribution metadata.
-    __version__ = "0.1.5"
+    __version__ = "0.2.0"
 
 __all__ = [
     # Main agent

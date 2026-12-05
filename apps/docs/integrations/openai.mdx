@@ -129,10 +129,6 @@ OPENAI_API_KEY=your_openai_key
 
 For explicit control over memory operations, use function calling tools. The model decides when to search or add memories.
 
-<Warning>
-`supermemory-openai-sdk` still calls the legacy v3/v4 API, which shuts down on December 31, 2026, and names the namespace `container_tag`. The TypeScript tools in `@supermemory/tools` are on v5. In Python, call the [Supermemory SDK](/integrations/supermemory-sdk) 5.x directly for new code.
-</Warning>
-
 ## Installation
 
 <CodeGroup>
@@ -167,7 +163,7 @@ async def main():
     # Initialize Supermemory tools
     tools = SupermemoryTools(
         api_key="your-supermemory-api-key",
-        config={"project_id": "my-project"}
+        config={"namespace": "user-123"}
     )
 
     # Chat with memory tools
@@ -191,7 +187,7 @@ async def main():
         tool_results = await execute_memory_tool_calls(
             api_key="your-supermemory-api-key",
             tool_calls=response.choices[0].message.tool_calls,
-            config={"project_id": "my-project"}
+            config={"namespace": "user-123"}
         )
         print("Tool results:", tool_results)
 
@@ -251,7 +247,7 @@ from supermemory_openai import SupermemoryTools
 tools = SupermemoryTools(
     api_key="your-supermemory-api-key",
     config={
-        "project_id": "my-project",  # or use container_tags
+        "namespace": "user-123",
         "base_url": "https://custom-endpoint.com",  # optional
     }
 )
@@ -267,6 +263,8 @@ const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
 ```
 
 </CodeGroup>
+
+In Python, `container_tag` (middleware) and `container_tags` / `project_id` (tools) still work but are deprecated aliases for `namespace`.
 
 ## Available tools
 
@@ -370,7 +368,7 @@ async def chat_with_memory():
     client = openai.AsyncOpenAI()
     tools = SupermemoryTools(
         api_key="your-supermemory-api-key",
-        config={"project_id": "chat-example"}
+        config={"namespace": "chat-example"}
     )
 
     messages = [
@@ -403,7 +401,7 @@ async def chat_with_memory():
             tool_results = await execute_memory_tool_calls(
                 api_key="your-supermemory-api-key",
                 tool_calls=response.choices[0].message.tool_calls,
-                config={"project_id": "chat-example"}
+                config={"namespace": "chat-example"}
             )
 
             messages.extend(tool_results)
@@ -600,7 +598,7 @@ from supermemory_openai import with_supermemory, OpenAIMiddlewareOptions
 client = with_supermemory(
     OpenAI(),
     OpenAIMiddlewareOptions(
-        container_tag="user-123",  # identifies the user
+        namespace="user-123",  # identifies the user
         custom_id="conversation-456",  # one wrapper per conversation
         mode="full",  # "profile" (default) | "query" | "full"
         add_memory="always",  # "always" (default) | "never"
