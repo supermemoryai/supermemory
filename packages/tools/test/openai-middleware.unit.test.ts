@@ -96,6 +96,49 @@ describe("OpenAI middleware memory context", () => {
 		})
 	})
 
+	it("requires a namespace at construction", () => {
+		const { client } = fakeChatClient(() => answer("done"))
+		for (const namespace of [undefined, "", "  "]) {
+			expect(() =>
+				withSupermemory(client, {
+					namespace,
+					id: "conversation-a",
+				} as unknown as Parameters<typeof withSupermemory>[1]),
+			).toThrow("non-empty namespace")
+		}
+	})
+
+	it("defaults to full mode: the profile plus a search for the user turn", async () => {
+		const fetchMock = vi.fn(
+			v5Router({
+				profile: () => profileBody(["Profile fact"]),
+				search: () => searchBody(["Search fact"]),
+			}),
+		)
+		vi.stubGlobal("fetch", fetchMock)
+		const { client, create } = fakeChatClient(() => answer("done"))
+		const wrapped = withSupermemory(client, {
+			namespace: "user-a",
+			id: "conversation-a",
+			addMemory: "never",
+		})
+
+		await wrapped.chat.completions.create({
+			model: "m",
+			messages: [
+				{ role: "system", content: "Be helpful." },
+				{ role: "user", content: "First question" },
+			],
+		})
+
+		const paths = fetchMock.mock.calls.map((call) => requestPath(call[0]))
+		expect(paths.filter((path) => path.endsWith("/profile"))).toHaveLength(1)
+		expect(paths.filter((path) => path.endsWith("/search"))).toHaveLength(1)
+		const sent = (create.mock.calls[0]?.[0] as ChatParams).messages
+		expect(String(sent[0]?.content)).toContain("Profile fact")
+		expect(String(sent[1]?.content)).toContain("Search fact")
+	})
+
 	it("recalls once per user turn and re-sends earlier turns byte for byte", async () => {
 		let searches = 0
 		const fetchMock = vi.fn(

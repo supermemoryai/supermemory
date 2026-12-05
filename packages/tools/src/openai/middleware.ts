@@ -116,7 +116,7 @@ export interface OpenAIMiddlewareOptions {
 	/** Enable detailed logging of memory search and injection (default: false). */
 	verbose?: boolean
 	/**
-	 * Memory retrieval mode (default: "profile"):
+	 * Memory retrieval mode (default: "full"):
 	 * - "profile": The user profile, fetched once per conversation, in the system message or `instructions`
 	 * - "query": Search results for each user message, appended to that message
 	 * - "full": Both: the profile once in the system message or `instructions`, plus per-message search results
@@ -406,7 +406,7 @@ const addMemoryTool = async (
  * @param options - Optional configuration options for the middleware
  * @param options.id - Conversation ID; one wrapper should serve one conversation
  * @param options.verbose - Enable detailed logging of memory operations (default: false)
- * @param options.mode - Memory search mode: "profile" (all memories), "query" (search-based), or "full" (both) (default: "profile")
+ * @param options.mode - Memory search mode: "profile" (all memories), "query" (search-based), or "full" (both) (default: "full")
  * @param options.addMemory - Automatic memory storage mode: "always" or "never" (default: "always")
  * @param options.apiKey - Supermemory API key (falls back to SUPERMEMORY_API_KEY)
  * @param options.baseUrl - Custom Supermemory API base URL (default: "https://api.supermemory.ai")
@@ -415,7 +415,7 @@ const addMemoryTool = async (
  *
  * @example
  * ```typescript
- * const openaiWithSupermemory = createOpenAIMiddleware(openai, "user-123", {
+ * const openaiWithSupermemory = createOpenAIMiddleware(openai, `user_${userId}`, {
  *   id: "conversation-456",
  *   mode: "full",
  *   addMemory: "always",
@@ -450,7 +450,7 @@ export function createOpenAIMiddleware(
 	})
 
 	const id = options?.id
-	const mode = options?.mode ?? "profile"
+	const mode = options?.mode ?? "full"
 	const addMemory = options?.addMemory ?? "always"
 	const documentId = id ? `conversation:${id}` : undefined
 

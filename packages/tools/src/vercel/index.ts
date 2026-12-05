@@ -12,6 +12,7 @@ import {
 	saveMemoryAfterResponse,
 } from "./middleware"
 import type { PromptTemplate, MemoryPromptData } from "./memory-prompt"
+import { getNamespace } from "../tools-shared"
 
 const DEFAULT_MEMORY_RETRIEVAL_TIMEOUT_MS = 5000
 
@@ -23,7 +24,7 @@ interface WrapVercelLanguageModelOptions {
 	/** Enable detailed logging of memory search and injection */
 	verbose?: boolean
 	/**
-	 * Memory retrieval mode (default: "profile"):
+	 * Memory retrieval mode (default: "full"):
 	 * - "profile": Fetches the user profile (static + dynamic) once and adds it to the system prompt
 	 * - "query": Searches memories for each user message and appends the results to that message
 	 * - "full": Both: the profile once in the system prompt, plus per-message search results
@@ -101,7 +102,7 @@ interface WrapVercelLanguageModelOptions {
  * @param options.namespace - Required. The namespace for memory search (e.g., user ID, project ID)
  * @param options.id - Required. Conversation ID that groups messages into a single document for contextual memory generation
  * @param options.verbose - Optional flag to enable detailed logging of memory search and injection process (default: false)
- * @param options.mode - Optional memory retrieval mode: "profile", "query", or "full" (default: "profile")
+ * @param options.mode - Optional memory retrieval mode: "profile", "query", or "full" (default: "full")
  * @param options.addMemory - Optional memory persistence mode: "always" or "never" (default: "always")
  * @param options.apiKey - Optional Supermemory API key to use instead of the environment variable
  * @param options.baseUrl - Optional base URL for the Supermemory API (default: "https://api.supermemory.ai")
@@ -117,7 +118,7 @@ interface WrapVercelLanguageModelOptions {
  * import { openai } from "@ai-sdk/openai"
  *
  * const modelWithMemory = withSupermemory(openai("gpt-4"), {
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conversation-456",
  *   mode: "full",
  *   addMemory: "always"
@@ -145,6 +146,8 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 		)
 	}
 
+	const namespace = getNamespace(options)
+
 	if (!options.id) {
 		throw new Error(
 			"id is required — provide a non-empty string to group messages into a single document",
@@ -152,11 +155,11 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 	}
 
 	const ctx = createSupermemoryContext({
-		namespace: options.namespace,
+		namespace,
 		apiKey: providedApiKey,
 		id: options.id,
 		verbose: options.verbose ?? false,
-		mode: options.mode ?? "profile",
+		mode: options.mode ?? "full",
 		addMemory: options.addMemory ?? "always",
 		baseUrl: options.baseUrl,
 		includeToolCalls: options.includeToolCalls ?? false,

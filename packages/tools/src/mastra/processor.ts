@@ -34,6 +34,7 @@ import {
 	type ConversationMessage,
 } from "../conversations-client"
 import { MASTRA_THREAD_ID_KEY } from "@mastra/core/request-context"
+import { getNamespace } from "../tools-shared"
 import type {
 	SupermemoryMastraOptions,
 	Processor,
@@ -69,11 +70,11 @@ function createProcessorContext(
 	const logger = createLogger(options.verbose ?? false)
 
 	return {
-		namespace: options.namespace,
+		namespace: getNamespace(options),
 		id: options.id,
 		apiKey,
 		baseUrl,
-		mode: options.mode ?? "profile",
+		mode: options.mode ?? "full",
 		addMemory: options.addMemory ?? "always",
 		logger,
 		promptTemplate: options.promptTemplate,
@@ -161,7 +162,7 @@ const withMessageMemory = (
  *   model: openai("gpt-4o"),
  *   inputProcessors: [
  *     new SupermemoryInputProcessor({
- *       namespace: "user-123",
+ *       namespace: `user_${userId}`,
  *       id: "conv-456",
  *       mode: "full",
  *       verbose: true,
@@ -264,7 +265,7 @@ export class SupermemoryInputProcessor implements Processor {
  *   model: openai("gpt-4o"),
  *   outputProcessors: [
  *     new SupermemoryOutputProcessor({
- *       namespace: "user-123",
+ *       namespace: `user_${userId}`,
  *       id: "conv-456",
  *       addMemory: "always",
  *     }),
@@ -380,7 +381,7 @@ export class SupermemoryOutputProcessor implements Processor {
  * import { openai } from "@ai-sdk/openai"
  *
  * const processor = createSupermemoryProcessor({
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conv-456",
  *   mode: "full",
  *   verbose: true,
@@ -413,7 +414,7 @@ export function createSupermemoryProcessor(
  * import { openai } from "@ai-sdk/openai"
  *
  * const processor = createSupermemoryOutputProcessor({
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conv-456",
  *   addMemory: "always",
  * })
@@ -448,7 +449,7 @@ export function createSupermemoryOutputProcessor(
  * import { openai } from "@ai-sdk/openai"
  *
  * const { input, output } = createSupermemoryProcessors({
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conv-456",
  *   mode: "full",
  *   addMemory: "always",

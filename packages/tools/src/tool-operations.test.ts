@@ -49,7 +49,7 @@ import { ClaudeMemoryTool } from "./claude-memory"
 import * as openAi from "./openai/tools"
 
 const API_KEY = "sm_test_key"
-const DEFAULT_NS = "sm_project_default"
+const NAMESPACE = "user_test"
 
 type ToolWithExecute = { execute: (args: Record<string, unknown>) => unknown }
 
@@ -91,14 +91,14 @@ beforeEach(() => {
 
 describe("searchMemories", () => {
 	it("ai-sdk variant clamps an oversized limit and keeps v4 search defaults", async () => {
-		const tool = aiSdk.searchMemoriesTool(API_KEY)
+		const tool = aiSdk.searchMemoriesTool(API_KEY, { namespace: NAMESPACE })
 		const result = (await executeTool(tool, {
 			informationToGet: "coffee order",
 			limit: 999,
 		})) as { success: boolean }
 
 		expect(result.success).toBe(true)
-		expect(sdk.search).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.search).toHaveBeenCalledWith(NAMESPACE, {
 			query: "coffee order",
 			limit: 50,
 			threshold: 0.6,
@@ -107,7 +107,9 @@ describe("searchMemories", () => {
 	})
 
 	it("ai-sdk schema rejects out-of-range limits", () => {
-		const tool = aiSdk.searchMemoriesTool(API_KEY) as unknown as {
+		const tool = aiSdk.searchMemoriesTool(API_KEY, {
+			namespace: NAMESPACE,
+		}) as unknown as {
 			inputSchema: { safeParse: (v: unknown) => { success: boolean } }
 		}
 		expect(
@@ -134,8 +136,11 @@ describe("searchMemories", () => {
 	})
 
 	it("creates SDK clients with a bounded timeout and retry budget", () => {
-		aiSdk.searchMemoriesTool(API_KEY, { baseUrl: "https://example.test" })
-		openAi.createSearchMemoriesFunction(API_KEY)
+		aiSdk.searchMemoriesTool(API_KEY, {
+			namespace: NAMESPACE,
+			baseUrl: "https://example.test",
+		})
+		openAi.createSearchMemoriesFunction(API_KEY, { namespace: NAMESPACE })
 
 		expect(sdk.clientOptions).toHaveLength(2)
 		expect(sdk.clientOptions[0]).toEqual(
@@ -163,10 +168,12 @@ describe("addMemory and documentAdd", () => {
 	})
 
 	it("documentAdd forwards title and description as metadata", async () => {
-		const documentAdd = openAi.createDocumentAddFunction(API_KEY)
+		const documentAdd = openAi.createDocumentAddFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		await documentAdd({ content: "notes", title: "T", description: "D" })
 
-		expect(sdk.add).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.add).toHaveBeenCalledWith(NAMESPACE, {
 			content: "notes",
 			metadata: { title: "T", description: "D" },
 		})
@@ -175,22 +182,24 @@ describe("addMemory and documentAdd", () => {
 
 describe("getProfile", () => {
 	it("returns the profile without searching when no query is given", async () => {
-		const tool = aiSdk.getProfileTool(API_KEY)
+		const tool = aiSdk.getProfileTool(API_KEY, { namespace: NAMESPACE })
 		const result = (await executeTool(tool, {})) as Record<string, unknown>
 
 		expect(result.success).toBe(true)
 		expect(result.searchResults).toBeUndefined()
-		expect(sdk.profile).toHaveBeenCalledWith(DEFAULT_NS)
+		expect(sdk.profile).toHaveBeenCalledWith(NAMESPACE)
 		expect(sdk.search).not.toHaveBeenCalled()
 	})
 
 	it("runs a separate memories search for a query", async () => {
-		const getProfile = openAi.createGetProfileFunction(API_KEY)
+		const getProfile = openAi.createGetProfileFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await getProfile({ query: "drinks" })
 
 		expect(result.success).toBe(true)
 		expect(result.searchResults).toEqual([])
-		expect(sdk.search).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.search).toHaveBeenCalledWith(NAMESPACE, {
 			query: "drinks",
 			searchMode: "memories",
 			threshold: 0.6,
@@ -200,14 +209,14 @@ describe("getProfile", () => {
 
 describe("documentDelete", () => {
 	it("checks the document in the namespace, then deletes it", async () => {
-		const tool = aiSdk.documentDeleteTool(API_KEY)
+		const tool = aiSdk.documentDeleteTool(API_KEY, { namespace: NAMESPACE })
 		const result = (await executeTool(tool, { documentId: "doc_123" })) as {
 			success: boolean
 		}
 
 		expect(result.success).toBe(true)
-		expect(sdk.documentsGet).toHaveBeenCalledWith(DEFAULT_NS, "doc_123")
-		expect(sdk.documentsDelete).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.documentsGet).toHaveBeenCalledWith(NAMESPACE, "doc_123")
+		expect(sdk.documentsDelete).toHaveBeenCalledWith(NAMESPACE, {
 			ids: ["doc_123"],
 		})
 	})
@@ -218,7 +227,9 @@ describe("documentDelete", () => {
 			metadata: {},
 			system: { status: "embedding" },
 		})
-		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY)
+		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await documentDelete({ documentId: "doc_123" })
 
 		expect(result.success).toBe(false)
@@ -228,7 +239,9 @@ describe("documentDelete", () => {
 
 	it("reports not-found documents", async () => {
 		sdk.documentsGet.mockRejectedValue(new sdk.NotFoundError("missing"))
-		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY)
+		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await documentDelete({ documentId: "nope" })
 
 		expect(result.success).toBe(false)
@@ -240,7 +253,9 @@ describe("documentDelete", () => {
 			count: 0,
 			errors: [{ id: "doc_123", error: "locked" }],
 		})
-		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY)
+		const documentDelete = openAi.createDocumentDeleteFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await documentDelete({ documentId: "doc_123" })
 
 		expect(result.success).toBe(false)
@@ -250,7 +265,7 @@ describe("documentDelete", () => {
 
 describe("documentList", () => {
 	it("ai-sdk variant returns the v5 documents array", async () => {
-		const tool = aiSdk.documentListTool(API_KEY)
+		const tool = aiSdk.documentListTool(API_KEY, { namespace: NAMESPACE })
 		const result = (await executeTool(tool, {})) as {
 			success: boolean
 			documents?: Array<{ id: string }>
@@ -261,11 +276,13 @@ describe("documentList", () => {
 	})
 
 	it("openai variant forwards page-based pagination to the SDK", async () => {
-		const documentList = openAi.createDocumentListFunction(API_KEY)
+		const documentList = openAi.createDocumentListFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await documentList({ limit: 5, page: 3 })
 
 		expect(result.success).toBe(true)
-		expect(sdk.list).toHaveBeenCalledWith(DEFAULT_NS, "documents", {
+		expect(sdk.list).toHaveBeenCalledWith(NAMESPACE, "documents", {
 			limit: 5,
 			page: 3,
 		})
@@ -312,7 +329,9 @@ describe("memoryForget", () => {
 			matches: [{ id: "mem_close", memory: "Something else" }],
 			errors: [],
 		})
-		const memoryForget = openAi.createMemoryForgetFunction(API_KEY)
+		const memoryForget = openAi.createMemoryForgetFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await memoryForget({ memoryContent: "stale fact" })
 
 		expect(result.success).toBe(false)
@@ -325,7 +344,9 @@ describe("memoryForget", () => {
 			matches: [],
 			errors: [{ id: "mem_9", error: "Memory not found" }],
 		})
-		const memoryForget = openAi.createMemoryForgetFunction(API_KEY)
+		const memoryForget = openAi.createMemoryForgetFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await memoryForget({ memoryId: "mem_9" })
 
 		expect(result.success).toBe(false)
@@ -333,7 +354,9 @@ describe("memoryForget", () => {
 	})
 
 	it("still requires an id or content", async () => {
-		const memoryForget = openAi.createMemoryForgetFunction(API_KEY)
+		const memoryForget = openAi.createMemoryForgetFunction(API_KEY, {
+			namespace: NAMESPACE,
+		})
 		const result = await memoryForget({})
 
 		expect(result.success).toBe(false)
@@ -379,7 +402,9 @@ describe("openai executeToolCall argument parsing", () => {
 		"[]",
 		'"text"',
 	])("rejects non-object arguments %p as a tool result rather than throwing", async (args) => {
-		const execute = openAi.createToolCallExecutor(API_KEY)
+		const execute = openAi.createToolCallExecutor(API_KEY, {
+			namespace: NAMESPACE,
+		})
 
 		const result = JSON.parse(await execute(toolCall("getProfile", args)))
 
@@ -393,7 +418,9 @@ describe("openai executeToolCall argument parsing", () => {
 		["searchMemories", "informationToGet"],
 		["addMemory", "memory"],
 	])("rejects blank arguments for %s, which requires %s", async (name, field) => {
-		const execute = openAi.createToolCallExecutor(API_KEY)
+		const execute = openAi.createToolCallExecutor(API_KEY, {
+			namespace: NAMESPACE,
+		})
 
 		const result = JSON.parse(await execute(toolCall(name, "")))
 
@@ -409,7 +436,9 @@ describe("openai executeToolCall argument parsing", () => {
 		"toString",
 		"__proto__",
 	])("reports inherited name %p as an unknown function", async (name) => {
-		const execute = openAi.createToolCallExecutor(API_KEY)
+		const execute = openAi.createToolCallExecutor(API_KEY, {
+			namespace: NAMESPACE,
+		})
 
 		const result = JSON.parse(await execute(toolCall(name, "{}")))
 
@@ -420,7 +449,9 @@ describe("openai executeToolCall argument parsing", () => {
 	})
 
 	it("still reports malformed JSON as a tool error", async () => {
-		const execute = openAi.createToolCallExecutor(API_KEY)
+		const execute = openAi.createToolCallExecutor(API_KEY, {
+			namespace: NAMESPACE,
+		})
 
 		const result = JSON.parse(
 			await execute(toolCall("searchMemories", "{not json")),
@@ -502,7 +533,7 @@ describe("ClaudeMemoryTool", () => {
 	})
 
 	it("create overwrites an existing file via update, not append", async () => {
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		await tool.handleCommand({
 			command: "create",
@@ -511,7 +542,7 @@ describe("ClaudeMemoryTool", () => {
 		})
 
 		expect(sdk.documentsUpdate).toHaveBeenCalledWith(
-			DEFAULT_NS,
+			NAMESPACE,
 			FILE_ID,
 			expect.objectContaining({ content: "replaced" }),
 		)
@@ -520,7 +551,7 @@ describe("ClaudeMemoryTool", () => {
 
 	it("str_replace accepts an empty new_str to delete text", async () => {
 		mockFileDocument("keep this\nremove this\n")
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "str_replace",
@@ -531,14 +562,14 @@ describe("ClaudeMemoryTool", () => {
 
 		expect(result.success).toBe(true)
 		expect(sdk.documentsUpdate).toHaveBeenCalledWith(
-			DEFAULT_NS,
+			NAMESPACE,
 			FILE_ID,
 			expect.objectContaining({ content: "keep this\n" }),
 		)
 	})
 
 	it("str_replace still rejects a missing new_str", async () => {
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "str_replace",
@@ -552,7 +583,7 @@ describe("ClaudeMemoryTool", () => {
 
 	it("insert accepts an empty insert_text for blank lines", async () => {
 		mockFileDocument("line1\nline2")
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "insert",
@@ -563,7 +594,7 @@ describe("ClaudeMemoryTool", () => {
 
 		expect(result.success).toBe(true)
 		expect(sdk.documentsUpdate).toHaveBeenCalledWith(
-			DEFAULT_NS,
+			NAMESPACE,
 			FILE_ID,
 			expect.objectContaining({ content: "line1\n\nline2" }),
 		)
@@ -576,7 +607,7 @@ describe("ClaudeMemoryTool", () => {
 			metadata: { file_path: FILE_PATH },
 			system: { status: "done" },
 		})
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "view",
@@ -589,7 +620,7 @@ describe("ClaudeMemoryTool", () => {
 
 	it("delete actually deletes the backing document", async () => {
 		mockFileDocument("contents")
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "delete",
@@ -597,7 +628,7 @@ describe("ClaudeMemoryTool", () => {
 		})
 
 		expect(result.success).toBe(true)
-		expect(sdk.documentsDelete).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.documentsDelete).toHaveBeenCalledWith(NAMESPACE, {
 			ids: [FILE_ID],
 		})
 	})
@@ -605,7 +636,7 @@ describe("ClaudeMemoryTool", () => {
 	it("rename removes the old document after creating the new one", async () => {
 		mockFileDocument("contents")
 		sdk.documentsUpdate.mockRejectedValue(new sdk.NotFoundError("missing"))
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "rename",
@@ -615,10 +646,10 @@ describe("ClaudeMemoryTool", () => {
 
 		expect(result.success).toBe(true)
 		expect(sdk.add).toHaveBeenCalledWith(
-			DEFAULT_NS,
+			NAMESPACE,
 			expect.objectContaining({ id: "cm_memories_s_renamed_d_txt" }),
 		)
-		expect(sdk.documentsDelete).toHaveBeenCalledWith(DEFAULT_NS, {
+		expect(sdk.documentsDelete).toHaveBeenCalledWith(NAMESPACE, {
 			ids: [FILE_ID],
 		})
 	})
@@ -633,7 +664,7 @@ describe("ClaudeMemoryTool", () => {
 			memories: [],
 			pagination: { currentPage: 1, totalItems: 2, totalPages: 1 },
 		})
-		const tool = new ClaudeMemoryTool(API_KEY)
+		const tool = new ClaudeMemoryTool(API_KEY, { namespace: NAMESPACE })
 
 		const result = await tool.handleCommand({
 			command: "view",
@@ -642,7 +673,7 @@ describe("ClaudeMemoryTool", () => {
 
 		expect(result.content).toBe("Directory: /memories/\n- sub/\n- a.txt")
 		expect(sdk.list).toHaveBeenCalledWith(
-			DEFAULT_NS,
+			NAMESPACE,
 			"documents",
 			expect.objectContaining({
 				filter: expect.objectContaining({ operator: "and" }),

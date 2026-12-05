@@ -130,6 +130,16 @@ describe("SupermemoryInputProcessor", () => {
 			expect(processor.name).toBe("Supermemory Memory Injection")
 		})
 
+		it("should throw error if namespace is missing", () => {
+			expect(() => {
+				new SupermemoryInputProcessor({
+					id: TEST_CONFIG.id,
+				} as unknown as ConstructorParameters<
+					typeof SupermemoryInputProcessor
+				>[0])
+			}).toThrow("non-empty namespace")
+		})
+
 		it("should throw error if API key is not set", () => {
 			delete process.env.SUPERMEMORY_API_KEY
 
@@ -837,6 +847,16 @@ describe("withSupermemory", () => {
 	})
 
 	describe("API key validation", () => {
+		it("should throw error if namespace is missing", () => {
+			const config: MockAgentConfig = { id: "test-agent", name: "Test Agent" }
+
+			expect(() => {
+				withSupermemory(config, {
+					id: TEST_CONFIG.id,
+				} as unknown as Parameters<typeof withSupermemory>[1])
+			}).toThrow("non-empty namespace")
+		})
+
 		it("should throw error if API key is not set", () => {
 			delete process.env.SUPERMEMORY_API_KEY
 

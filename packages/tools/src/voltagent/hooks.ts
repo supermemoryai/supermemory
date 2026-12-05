@@ -58,7 +58,7 @@ const getOutputText = (output: unknown): string => {
  * ```typescript
  * import { createSupermemoryHooks } from "@supermemory/tools/voltagent"
  *
- * const hooks = createSupermemoryHooks("user-123", {
+ * const hooks = createSupermemoryHooks(`user_${userId}`, {
  *   mode: "full",
  *   addMemory: "always",
  *   id: "conv-456",

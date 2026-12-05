@@ -21,7 +21,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
 	agentConfig: T
 
 	/**
-	 * Required. The namespace (e.g. user ID) for scoping memories (e.g., "user-123")
+	 * Required. The namespace (e.g. user ID) for scoping memories (e.g., `user_${userId}`)
 	 */
 	namespace: string
 }
@@ -40,8 +40,8 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *
  * @param options - Configuration object containing agent config and Supermemory options
  * @param options.agentConfig - The VoltAgent agent configuration to enhance
- * @param options.namespace - Required. The namespace (e.g. user ID) for scoping memories (e.g., "user-123")
- * @param options.mode - Memory retrieval mode: "profile" (default), "query", or "full"
+ * @param options.namespace - Required. The namespace (e.g. user ID) for scoping memories (e.g., `user_${userId}`)
+ * @param options.mode - Memory retrieval mode: "profile", "query", or "full" (default)
  * @param options.addMemory - Memory persistence: "always" (default for VoltAgent) or "never"
  * @param options.id - Required. ID that groups messages into a single document
  * @param options.apiKey - Supermemory API key (falls back to SUPERMEMORY_API_KEY env var)
@@ -71,7 +71,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *     instructions: "You are a helpful assistant",
  *     model: openai("gpt-4o"),
  *   },
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conversation-123"
  * })
  *
@@ -87,7 +87,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *     instructions: "You are a helpful assistant",
  *     model: openai("gpt-4o"),
  *   },
- *   namespace: "user-123",      // Required: user/project ID
+ *   namespace: `user_${userId}`,      // Required: user/project ID
  *   mode: "full",                   // "profile" | "query" | "full"
  *   addMemory: "always",            // "always" | "never"
  *   id: "conv-456",           // Group messages by conversation
@@ -118,7 +118,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *     instructions: "...",
  *     model: openai("gpt-4o"),
  *   },
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conversation-123",
  *   mode: "full",
  *   promptTemplate: (data) => `
