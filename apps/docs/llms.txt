@@ -196,7 +196,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [OpenAI SDK](https://supermemory.ai/docs/integrations/openai.md): Memory tools for OpenAI function calling with Supermemory integration. The TypeScript path (@supermemory/tools/openai) is v5. The Python supermemory-openai-sdk package still calls the legacy API.
 - [LangGraph](https://supermemory.ai/docs/integrations/langgraph.md): Give LangGraph agents long-term memory with Supermemory: load user profiles, store and search memories at each node, and mix session and long-term memory.
 - [OpenAI Agents SDK](https://supermemory.ai/docs/integrations/openai-agents-sdk.md): Add persistent memory to OpenAI agents with Supermemory
-- [Microsoft Agent Framework](https://supermemory.ai/docs/integrations/agent-framework.md): Add persistent memory to Microsoft Agent Framework agents with Supermemory. supermemory-agent-framework 2.x is on v5; its container_tag argument is the v5 namespace.
+- [Microsoft Agent Framework](https://supermemory.ai/docs/integrations/agent-framework.md): Add persistent memory to Microsoft Agent Framework agents with Supermemory. supermemory-agent-framework 2.1+ is on v5 and takes `namespace`; `container_tag` is a deprecated alias.
 - [Mastra](https://supermemory.ai/docs/integrations/mastra.md): Add persistent memory to Mastra AI agents with Supermemory processors
 - [VoltAgent](https://supermemory.ai/docs/integrations/voltagent.md): Integrate Supermemory with VoltAgent for long-term memory in AI agents
 - [Convex](https://supermemory.ai/docs/integrations/convex.md): Add persistent memory to Convex apps with Supermemory

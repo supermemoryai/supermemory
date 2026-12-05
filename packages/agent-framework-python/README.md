@@ -6,20 +6,20 @@ This package provides both **automatic memory injection middleware** and **manua
 
 ## Installation
 
-Adapter version `>=2.0.0,<3` supports the Supermemory Python SDK `>=5.0.0,<6`.
+Adapter version `>=2.1.0,<3` supports the Supermemory Python SDK `>=5.0.0,<6`.
 
 The OpenAI client is a separate Agent Framework package. Include `agent-framework-openai` when using the OpenAI examples below, which target its current `OpenAIChatClient` Responses API client. The adapter also supports older framework cores, but their OpenAI client names and model arguments can differ.
 
 Install using uv (recommended):
 
 ```bash
-uv add "supermemory-agent-framework>=2.0.0,<3" agent-framework-openai
+uv add "supermemory-agent-framework>=2.1.0,<3" agent-framework-openai
 ```
 
 Or with pip:
 
 ```bash
-pip install "supermemory-agent-framework>=2.0.0,<3" agent-framework-openai
+pip install "supermemory-agent-framework>=2.1.0,<3" agent-framework-openai
 ```
 
 ## Quick Start
@@ -40,7 +40,7 @@ from supermemory_agent_framework import (
 async def main():
     connection = AgentSupermemory(
         api_key="your-supermemory-api-key",
-        container_tag="user-123",
+        namespace="user-123",
     )
 
     middleware = SupermemoryChatMiddleware(
@@ -82,7 +82,7 @@ from supermemory_agent_framework import AgentSupermemory, SupermemoryContextProv
 async def main():
     connection = AgentSupermemory(
         api_key="your-supermemory-api-key",
-        container_tag="user-123",
+        namespace="user-123",
     )
 
     provider = SupermemoryContextProvider(
@@ -121,7 +121,7 @@ from supermemory_agent_framework import AgentSupermemory, SupermemoryTools
 async def main():
     connection = AgentSupermemory(
         api_key="your-supermemory-api-key",
-        container_tag="user-123",
+        namespace="user-123",
     )
     tools = SupermemoryTools(connection)
 
@@ -159,7 +159,7 @@ async def main():
     api_key = "your-supermemory-api-key"
     connection = AgentSupermemory(
         api_key=api_key,
-        container_tag="user-123",
+        namespace="user-123",
     )
 
     middleware = SupermemoryChatMiddleware(
@@ -226,7 +226,7 @@ SupermemoryMiddlewareOptions(add_memory="never")
 ```python
 connection = AgentSupermemory(
     api_key="your-supermemory-api-key",
-    container_tag="user-123",               # Memory scope
+    namespace="user-123",                  # Memory scope
     conversation_id="chat-session-456",     # Groups stored conversations
     entity_context="User is on the pro plan", # Optional fixed context
 )
@@ -250,7 +250,7 @@ Memory tools that integrate with Agent Framework's tool system.
 ```python
 connection = AgentSupermemory(
     api_key="your-api-key",
-    container_tag="user-123",
+    namespace="user-123",
 )
 tools = SupermemoryTools(connection)
 
@@ -270,12 +270,12 @@ source documents, and the argument is not exposed to the model.
 
 ### V5 compatibility
 
-- Keep passing `container_tag` and `conversation_id`. The adapter passes the container tag as the v5 namespace and uses the unchanged `conversation_<conversation_id>` value as the document `id`. Choose a separate container tag for each tenant; the default `msft_agent_chat` is shared, not tenant-specific.
+- Pass `namespace` and `conversation_id`. The adapter calls the v5 `/ns/{namespace}/...` routes and uses the unchanged `conversation_<conversation_id>` value as the document `id`. Choose a separate namespace for each tenant; the default `msft_agent_chat` is shared, not tenant-specific. `container_tag` still works but is deprecated; it is the same string, so existing memories stay visible.
 - All writes still use add/append, including tool writes and automatic conversation storage. Reusing a conversation ID adds or diffs new content into its document; it does not replace earlier turns. No document update or replacement operation is used.
 - `entity_context` remains display context prepended to retrieved memories; this migration does not start sending it as ingestion `supporting_context`.
 - Profile mode makes one profile request, query mode makes one search request, and full mode makes both when there is a user query. V5 profiles no longer accept a query. Profile-associated search keeps the legacy memory-only mode and `0.6` threshold rather than adopting v5's broader defaults; the explicit search tool keeps its hybrid mode and `0.6` threshold. Provider and middleware context still contains fact text rather than `{id, memory}` objects and deduplicates facts across profile/search results.
 - Tool JSON envelopes remain unchanged: search returns `success`, `results`, and `count`; add returns `success` and `memory`; profile returns `success`, `profile`, and `search_results`. Profile static/dynamic/bucket values remain strings. Profile search results retain `results`, `timing`, and `total` (the number returned). Search results retain a top-level `updated_at` mapped from v5 `system.updated_at`, along with v5 fields. Legacy optional fields that v5 does not return, such as version numbers and file paths, remain present as `null`; their values cannot be reconstructed.
-- The provider has no adapter-owned persisted state schema and leaves its scoped session state unchanged. Existing framework session exports remain loadable; keep using the same container tag and conversation ID when reconstructing the connection. The API client's credentials are not serialized into session state.
+- The provider has no adapter-owned persisted state schema and leaves its scoped session state unchanged. Existing framework session exports remain loadable; keep using the same namespace and conversation ID when reconstructing the connection. The API client's credentials are not serialized into session state.
 
 This maps requests but does not move server-side data. If existing v3/v4 data has not been migrated into the corresponding v5 namespace, follow the [v5 migration guide](https://supermemory.ai/docs/migration/api-v5) before relying on historical recall. The adapter does not delete or rewrite the old data.
 
@@ -318,7 +318,7 @@ from supermemory_agent_framework import (
 )
 
 try:
-    connection = AgentSupermemory(container_tag="user-123")
+    connection = AgentSupermemory(namespace="user-123")
 except SupermemoryConfigurationError as e:
     print(f"Configuration issue: {e}")
 ```
