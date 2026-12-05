@@ -193,7 +193,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Supermemory SDK](https://supermemory.ai/docs/integrations/supermemory-sdk.md): Install the official Supermemory SDKs for TypeScript and Python with npm or pip, then add content and search it, with error handling, timeouts and retries.
 - [Vercel AI SDK](https://supermemory.ai/docs/integrations/ai-sdk.md): Use Supermemory with Vercel AI SDK for seamless memory management
 - [Eve](https://supermemory.ai/docs/integrations/eve.md): Give your Eve agent memory across conversations with Supermemory.
-- [OpenAI SDK](https://supermemory.ai/docs/integrations/openai.md): Memory tools for OpenAI function calling with Supermemory integration. The TypeScript path (@supermemory/tools/openai) is v5. The Python supermemory-openai-sdk package still calls the legacy API.
+- [OpenAI SDK](https://supermemory.ai/docs/integrations/openai.md): Memory tools for OpenAI function calling with Supermemory integration. The TypeScript path (@supermemory/tools/openai) and the Python supermemory-openai-sdk 1.2+ are v5 and take `namespace`.
 - [LangGraph](https://supermemory.ai/docs/integrations/langgraph.md): Give LangGraph agents long-term memory with Supermemory: load user profiles, store and search memories at each node, and mix session and long-term memory.
 - [OpenAI Agents SDK](https://supermemory.ai/docs/integrations/openai-agents-sdk.md): Add persistent memory to OpenAI agents with Supermemory
 - [Microsoft Agent Framework](https://supermemory.ai/docs/integrations/agent-framework.md): Add persistent memory to Microsoft Agent Framework agents with Supermemory. supermemory-agent-framework 2.x is on v5; its container_tag argument is the v5 namespace.
@@ -206,8 +206,8 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Memory Graph](https://supermemory.ai/docs/integrations/memory-graph.md): A React component that draws your Supermemory documents, memories and their connections as an interactive graph, with install steps, props and examples.
 - [Claude Memory Tool](https://supermemory.ai/docs/integrations/claude-memory.md): Use Supermemory as the backend for Claude's memory tool in the Anthropic API, so the memory files Claude creates and edits persist across conversations.
 - [Pipecat](https://supermemory.ai/docs/integrations/pipecat.md): Integrate Supermemory with Pipecat for conversational memory in voice AI agents
-- [Cartesia](https://supermemory.ai/docs/integrations/cartesia.md): Integrate Supermemory with Cartesia for conversational memory in voice AI agents. The supermemory-cartesia Python package still calls the legacy API; for new code, call the supermemory SDK directly.
-- [LiveKit](https://supermemory.ai/docs/integrations/livekit.md): Add persistent memory to LiveKit Agents voice sessions. The supermemory-livekit Python package still calls the legacy API; for new code, call the supermemory SDK directly.
+- [Cartesia](https://supermemory.ai/docs/integrations/cartesia.md): Integrate Supermemory with Cartesia for conversational memory in voice AI agents. supermemory-cartesia 0.2+ is on v5 and takes `namespace`.
+- [LiveKit](https://supermemory.ai/docs/integrations/livekit.md): Add persistent memory to LiveKit Agents voice sessions. supermemory-livekit 0.2+ is on v5 and takes `namespace`.
 - [n8n](https://supermemory.ai/docs/integrations/n8n.md): Call the Supermemory API from n8n with the HTTP Request node to add and search memories in workflows, with a step-by-step example that saves Gmail emails.
 - [viaSocket](https://supermemory.ai/docs/integrations/viasocket.md): Connect Supermemory with viaSocket to build automation flows using triggers, API tokens, and actions like Gmail.
 - [Zapier](https://supermemory.ai/docs/integrations/zapier.md): Automate memory management with Supermemory in Zapier workflows
