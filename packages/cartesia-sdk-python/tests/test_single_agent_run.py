@@ -69,7 +69,7 @@ def _wrap(inner):
     return SupermemoryCartesiaAgent(
         agent=inner,
         api_key="mock_key",
-        container_tag="user-123",
+        namespace="user-123",
         custom_id="conversation-456",
     )
 
