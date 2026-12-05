@@ -31,8 +31,8 @@ In the browser: run `python voice_agent.py dev`, open the [Agents Playground](ht
 
 Memory is scoped per caller:
 
-- Console mode uses the container tag `console_user`.
-- In rooms, the agent uses the participant attribute `supermemory_container_tag`, or else the participant identity. The Playground gives each session a new identity, so set `SUPERMEMORY_CONTAINER_TAG` in `.env` to keep one caller across Playground calls.
-- In production, dispatch the agent from your backend with `{"container_tag": "<your user id>"}` as job metadata, and set `LIVEKIT_AGENT_NAME`.
+- Console mode uses the namespace `console_user`.
+- In rooms, the agent uses the participant attribute `supermemory_namespace`, or else the participant identity. The Playground gives each session a new identity, so set `SUPERMEMORY_NAMESPACE` in `.env` to keep one caller across Playground calls.
+- In production, dispatch the agent from your backend with `{"namespace": "<your user id>"}` as job metadata, and set `LIVEKIT_AGENT_NAME`.
 
 Each call is stored as one document and is usually recallable within a minute, see [when a call becomes recallable](https://supermemory.ai/docs/integrations/livekit#when-a-call-becomes-recallable). See the [integration docs](https://supermemory.ai/docs/integrations/livekit) for configuration.
