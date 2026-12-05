@@ -8,11 +8,13 @@ import os
 import threading
 import time
 import types
+import warnings
 from collections import OrderedDict
 from collections.abc import Coroutine, Iterable
 from dataclasses import dataclass
 from importlib.metadata import version as package_version
 from typing import Any, Callable, Literal, Optional, TypeVar, Union, cast
+from urllib.parse import quote
 
 import supermemory
 from openai import AsyncOpenAI, AsyncStream, OpenAI, Stream
@@ -59,6 +61,7 @@ SUPERMEMORY_HEADERS = {
 T = TypeVar("T")
 
 _PENDING_CAPTURES: set[threading.Thread] = set()
+_container_tag_warned = False
 
 
 @atexit.register
@@ -74,7 +77,7 @@ class OpenAIMiddlewareOptions:
     """Configuration options for OpenAI middleware.
 
     Attributes:
-        container_tag: Identifies whose memories are read and written, such as a
+        namespace: Identifies whose memories are read and written, such as a
             user or project ID. Required.
         custom_id: Conversation ID. Messages saved by this wrapper are grouped into
             one Supermemory document with this ID, and the wrapper keeps the memory
@@ -99,15 +102,37 @@ class OpenAIMiddlewareOptions:
             environment variable.
         base_url: Supermemory API base URL. Falls back to SUPERMEMORY_BASE_URL, then
             https://api.supermemory.ai.
+        container_tag: Deprecated alias for ``namespace``.
     """
 
-    container_tag: str
-    custom_id: str
+    namespace: Optional[str] = None
+    custom_id: Optional[str] = None
     verbose: bool = False
     mode: Literal["profile", "query", "full"] = "profile"
     add_memory: Literal["always", "never"] = "always"
     api_key: Optional[str] = None
     base_url: Optional[str] = None
+    container_tag: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        global _container_tag_warned
+        if self.container_tag is not None:
+            if not _container_tag_warned:
+                _container_tag_warned = True
+                warnings.warn(
+                    "supermemory-openai-sdk: container_tag is deprecated, use namespace",
+                    DeprecationWarning,
+                    stacklevel=3,
+                )
+            if self.namespace is not None and self.namespace != self.container_tag:
+                raise SupermemoryConfigurationError(
+                    "Pass namespace or the deprecated container_tag, not both with different values."
+                )
+            self.namespace = self.container_tag
+        if self.namespace is None:
+            raise TypeError("OpenAIMiddlewareOptions requires namespace")
+        if self.custom_id is None:
+            raise TypeError("OpenAIMiddlewareOptions requires custom_id")
 
 
 class SupermemoryProfileSearch:
@@ -425,7 +450,7 @@ class _AsyncMemoryResponseContextManager:
 
 
 async def supermemory_profile_search(
-    container_tag: str,
+    namespace: str,
     query_text: str,
     api_key: str,
     base_url: str,
@@ -434,15 +459,15 @@ async def supermemory_profile_search(
 ) -> SupermemoryProfileSearch:
     """Fetch the user's profile or search their memories.
 
-    With ``include_profile`` the request goes to ``/v4/profile`` (adding a search
-    when ``query_text`` is set). Without it the request goes to ``/v4/search`` with
-    the same parameters ``/v4/profile`` uses for its own search. The request makes
-    one attempt with no retries. When aiohttp is not installed, the requests
-    fallback runs on a worker thread so it never blocks the event loop.
+    With ``include_profile`` the request goes to ``/ns/{namespace}/profile``, which
+    takes no query. Without it the request goes to ``/ns/{namespace}/search`` for
+    memories matching ``query_text``. The request makes one attempt with no
+    retries. When aiohttp is not installed, the requests fallback runs on a worker
+    thread so it never blocks the event loop.
 
     Args:
-        container_tag: Tag whose memories are read.
-        query_text: Search query; empty for a profile-only request.
+        namespace: Namespace whose memories are read.
+        query_text: Search query; ignored for a profile request.
         api_key: Supermemory API key.
         base_url: Supermemory API base URL.
         timeout: Seconds before the request is abandoned.
@@ -455,24 +480,21 @@ async def supermemory_profile_search(
         SupermemoryAPIError: When the API answers with a non-2xx status.
     """
     payload: dict[str, Any]
+    namespace_url = f"{base_url.rstrip('/')}/ns/{quote(namespace, safe='')}"
     if include_profile:
-        payload = {"containerTag": container_tag, "include": ["static", "dynamic"]}
-        if query_text:
-            payload["q"] = query_text
-        url = f"{base_url.rstrip('/')}/v4/profile"
+        payload = {}
+        url = f"{namespace_url}/profile"
     else:
         payload = {
-            "q": query_text,
-            "containerTag": container_tag,
+            "query": query_text,
             "limit": 15,
             "threshold": 0.5,
             "include": {"documents": True},
-            "rerank": False,
-            "aggregate": False,
+            "rerank": "none",
             "rewriteQuery": False,
             "searchMode": "memories",
         }
-        url = f"{base_url.rstrip('/')}/v4/search"
+        url = f"{namespace_url}/search"
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key}",
@@ -521,7 +543,7 @@ async def supermemory_profile_search(
 
 async def add_memory_tool(
     client: Union[supermemory.Supermemory, supermemory.AsyncSupermemory],
-    container_tag: str,
+    namespace: str,
     content: str,
     custom_id: Optional[str],
     logger: Logger,
@@ -533,7 +555,7 @@ async def add_memory_tool(
 
     Args:
         client: Supermemory client used for the save.
-        container_tag: Tag the memory is saved under.
+        namespace: Namespace the memory is saved under.
         content: Text to save, typically the formatted conversation.
         custom_id: Document ID that groups saves of one conversation, or None.
         logger: Logger for the outcome.
@@ -543,11 +565,11 @@ async def add_memory_tool(
         SupermemoryMemoryOperationError: When the save fails for any other reason.
     """
     try:
-        kwargs = {"content": content, "container_tag": container_tag}
+        kwargs: dict[str, Any] = {"content": content}
         if custom_id is not None:
-            kwargs["custom_id"] = custom_id
+            kwargs["id"] = custom_id
 
-        result = client.add(**kwargs)
+        result = client.add(namespace, **kwargs)
         if inspect.isawaitable(result):
             response = await result
         else:
@@ -556,7 +578,7 @@ async def add_memory_tool(
         logger.info(
             "Memory saved successfully",
             {
-                "container_tag": container_tag,
+                "namespace": namespace,
                 "custom_id": custom_id,
                 "content_length": len(content),
                 "memory_id": getattr(response, "id", None),
@@ -606,7 +628,7 @@ class SupermemoryOpenAIWrapper:
             openai_client,
         )
         self.__supermemory_openai_base_client__ = self._client
-        self._container_tag: str = options.container_tag
+        self._namespace: str = cast(str, options.namespace)
         self._options: OpenAIMiddlewareOptions = options
         self._logger: Logger = create_logger(self._options.verbose)
         self._api_key = self._resolve_api_key(options.api_key)
@@ -877,7 +899,7 @@ class SupermemoryOpenAIWrapper:
         self._logger.info(
             "Starting memory recall",
             {
-                "container_tag": self._container_tag,
+                "namespace": self._namespace,
                 "conversation_id": self._options.custom_id,
                 "mode": self._options.mode,
                 "fetch_profile": fetch_profile,
@@ -897,14 +919,14 @@ class SupermemoryOpenAIWrapper:
         return [
             (
                 supermemory_profile_search(
-                    self._container_tag, "", self._api_key, self._base_url
+                    self._namespace, "", self._api_key, self._base_url
                 )
                 if fetch_profile
                 else skipped()
             ),
             (
                 supermemory_profile_search(
-                    self._container_tag,
+                    self._namespace,
                     query,
                     self._api_key,
                     self._base_url,
@@ -1081,7 +1103,7 @@ class SupermemoryOpenAIWrapper:
         task = asyncio.create_task(
             add_memory_tool(
                 self._supermemory_client,
-                self._container_tag,
+                self._namespace,
                 capture[0],
                 capture[1],
                 self._logger,
@@ -1111,7 +1133,7 @@ class SupermemoryOpenAIWrapper:
             return
         coroutine = add_memory_tool(
             self._supermemory_client,
-            self._container_tag,
+            self._namespace,
             capture[0],
             capture[1],
             self._logger,
@@ -1271,7 +1293,7 @@ def with_supermemory(
 
     Args:
         openai_client: The OpenAI client to wrap with SuperMemory middleware
-        options: Configuration options for the middleware (container_tag and custom_id are required)
+        options: Configuration options for the middleware (namespace and custom_id are required)
 
     Returns:
         An OpenAI client with SuperMemory middleware injected
@@ -1286,7 +1308,7 @@ def with_supermemory(
         openai_with_supermemory = with_supermemory(
             openai,
             OpenAIMiddlewareOptions(
-                container_tag="user-123",
+                namespace="user-123",
                 custom_id="conversation-456",
                 mode="full",
                 add_memory="always"

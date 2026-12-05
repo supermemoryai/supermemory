@@ -20,28 +20,28 @@ from supermemory_openai import OpenAIMiddlewareOptions, with_supermemory
 
 
 def middleware_options(
-    container_tag: str,
+    namespace: str,
     add_memory: Literal["always", "never"] = "never",
 ) -> OpenAIMiddlewareOptions:
     return OpenAIMiddlewareOptions(
-        container_tag=container_tag,
-        custom_id=f"thread-{container_tag}",
+        namespace=namespace,
+        custom_id=f"thread-{namespace}",
         add_memory=add_memory,
     )
 
 
 def fake_profile_search(lookups: list[str]) -> Any:
     async def search(
-        container_tag: str,
+        namespace: str,
         query_text: str,
         api_key: str,
         base_url: str,
         timeout: Optional[float] = None,
         include_profile: bool = True,
     ) -> Any:
-        lookups.append(container_tag)
+        lookups.append(namespace)
         return SimpleNamespace(
-            profile={"static": [f"secret-{container_tag}"], "dynamic": []},
+            profile={"static": [f"secret-{namespace}"], "dynamic": []},
             search_results={"results": []},
         )
 
@@ -355,12 +355,12 @@ async def test_real_async_openai_paths_use_async_middleware(path: str) -> None:
 
     async def fake_add_memory(
         client: Any,
-        container_tag: str,
+        namespace: str,
         content: str,
         custom_id: Optional[str],
         logger: Any,
     ) -> None:
-        writes.append((container_tag, custom_id, content))
+        writes.append((namespace, custom_id, content))
 
     def handle_request(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -456,12 +456,12 @@ async def test_shared_async_client_saves_only_for_selected_tenant() -> None:
 
     async def fake_add_memory(
         client: Any,
-        container_tag: str,
+        namespace: str,
         content: str,
         custom_id: Optional[str],
         logger: Any,
     ) -> None:
-        writes.append((container_tag, custom_id, content))
+        writes.append((namespace, custom_id, content))
 
     with patch(
         "supermemory_openai.middleware.supermemory.Supermemory",
