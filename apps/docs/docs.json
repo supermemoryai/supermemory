@@ -76,6 +76,10 @@
 	"navbar": {
 		"links": [
 			{
+				"href": "https://supermemory.ai/pricing/",
+				"label": "Pricing"
+			},
+			{
 				"href": "https://supermemory.ai/changelog/",
 				"label": "Changelog"
 			},
