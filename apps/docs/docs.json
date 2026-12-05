@@ -997,7 +997,7 @@
 			"source": "/cookbook/document-qa"
 		},
 		{
-			"destination": "/",
+			"destination": "/integrations/ai-sdk",
 			"permanent": true,
 			"source": "/cookbook/ai-sdk-integration"
 		},
@@ -1183,6 +1183,10 @@
 			"destination": "/api-reference/container-tags/delete-container-tag"
 		},
 		{
+			"source": "/api-reference/spaces/update-container-tag-settings",
+			"destination": "/api-reference/container-tags/update-container-tag-settings"
+		},
+		{
 			"source": "/api-reference/graph/get-graph-bounds",
 			"destination": "/concepts/graph-memory"
 		},
@@ -1284,6 +1288,171 @@
 		{
 			"source": "/self-host",
 			"destination": "/self-hosting/overview",
+			"permanent": true
+		},
+		{
+			"source": "/quickstart/overview",
+			"destination": "/quickstart",
+			"permanent": true
+		},
+		{
+			"source": "/essentials/limits",
+			"destination": "/overview/billing",
+			"permanent": true
+		},
+		{
+			"source": "/essentials/architecture",
+			"destination": "/concepts/how-it-works",
+			"permanent": true
+		},
+		{
+			"source": "/why-supermemory",
+			"destination": "/overview/what-is-supermemory",
+			"permanent": true
+		},
+		{
+			"source": "/overview/why-supermemorydocs",
+			"destination": "/overview/what-is-supermemory",
+			"permanent": true
+		},
+		{
+			"source": "/overview/comparisons",
+			"destination": "/overview/comparison",
+			"permanent": true
+		},
+		{
+			"source": "/features/multimodal",
+			"destination": "/concepts/content-types",
+			"permanent": true
+		},
+		{
+			"source": "/features/auto-detect-content-type",
+			"destination": "/concepts/content-types",
+			"permanent": true
+		},
+		{
+			"source": "/creation/supported-types",
+			"destination": "/concepts/content-types",
+			"permanent": true
+		},
+		{
+			"source": "/features/categorical-filtering",
+			"destination": "/concepts/filtering",
+			"permanent": true
+		},
+		{
+			"source": "/searching/filtering",
+			"destination": "/concepts/filtering",
+			"permanent": true
+		},
+		{
+			"source": "/features/document-cleaning-summaries",
+			"destination": "/concepts/how-it-works",
+			"permanent": true
+		},
+		{
+			"source": "/features/reranking",
+			"destination": "/recall/search",
+			"permanent": true
+		},
+		{
+			"source": "/features/query-rewriting",
+			"destination": "/recall/search",
+			"permanent": true
+		},
+		{
+			"source": "/searching/searching-memories",
+			"destination": "/recall/search",
+			"permanent": true
+		},
+		{
+			"source": "/creation/adding-memories",
+			"destination": "/ingestion/add-memories",
+			"permanent": true
+		},
+		{
+			"source": "/creation/status",
+			"destination": "/ingestion/document-operations",
+			"permanent": true
+		},
+		{
+			"source": "/sdks/typescript",
+			"destination": "/integrations/supermemory-sdk",
+			"permanent": true
+		},
+		{
+			"source": "/infinite-chat",
+			"destination": "/",
+			"permanent": true
+		},
+		{
+			"source": "/cli",
+			"destination": "/agents-and-mcp",
+			"permanent": true
+		},
+		{
+			"source": "/changelog",
+			"destination": "https://supermemory.ai/changelog/",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memory-management/get-memory",
+			"destination": "/api-reference/documents/get-document",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memory-management/get-a-memory-by-id",
+			"destination": "/api-reference/documents/get-document",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memory-management/delete-delete",
+			"destination": "/api-reference/ingest/delete-document-by-id-or-customid",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memory-management/delete-a-memory",
+			"destination": "/api-reference/ingest/delete-document-by-id-or-customid",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memory-management/update-settings",
+			"destination": "/api-reference/settings/update-settings",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memories/list-all-memories",
+			"destination": "/api-reference/documents/list-documents",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/memories/list-all-memories-with-pagination",
+			"destination": "/api-reference/documents/list-documents",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/manage-memories/add-memory",
+			"destination": "/api-reference/ingest/add-document",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/search/post-search",
+			"destination": "/api-reference/documents/search-documents",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/search/search-through-documents-with-filtering",
+			"destination": "/api-reference/documents/search-documents",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/connections/get-connect",
+			"destination": "/api-reference/connections/create-connection",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/connections/create-connection-sync",
+			"destination": "/api-reference/connections/sync-connection",
 			"permanent": true
 		}
 	],
