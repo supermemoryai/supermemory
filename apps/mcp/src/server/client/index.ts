@@ -58,6 +58,11 @@ export type DocumentDetails = GetDocumentsResponse & {
 	system: { dreamingStatus?: DreamingStatus }
 }
 
+export interface ForgetCandidate {
+	id: string
+	memory: string
+}
+
 export interface DocumentsListResponse {
 	documents: DocumentSummary[]
 	pagination: ListResponsePagination
@@ -275,11 +280,12 @@ export class SupermemoryClient {
 
 	async createMemory(
 		content: string,
+		metadata?: Record<string, string | number | boolean | string[]>,
 	): Promise<{ id: string; status: string; namespace: string }> {
 		try {
 			const result = await this.client.add(this.namespace, {
 				content,
-				metadata: { sm_source: MCP_SOURCE },
+				metadata: { ...metadata, sm_source: MCP_SOURCE },
 			})
 			return {
 				id: result.id,
@@ -288,6 +294,18 @@ export class SupermemoryClient {
 			}
 		} catch (error) {
 			this.handleOperationError("Create memory request", error)
+		}
+	}
+
+	async getMemory(id: string): Promise<ForgetCandidate | null> {
+		try {
+			const memory = await this.client.memories.get(this.namespace, id)
+			return memory.isForgotten
+				? null
+				: { id: memory.id, memory: limitByChars(memory.memory, 200) }
+		} catch (error) {
+			if (isNotFound(error)) return null
+			this.handleOperationError("Get memory request", error)
 		}
 	}
 

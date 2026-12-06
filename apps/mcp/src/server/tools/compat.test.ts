@@ -215,6 +215,6 @@ describe("add_memory safety", () => {
 		}) as Record<string, unknown>
 		const result = await tool.cb(args, {})
 		expect(result.isError).toBeFalsy()
-		expect(client.createMemory).toHaveBeenCalledWith("hi")
+		expect(client.createMemory).toHaveBeenCalledWith("hi", undefined)
 	})
 })

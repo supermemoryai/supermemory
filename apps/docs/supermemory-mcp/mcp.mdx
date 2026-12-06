@@ -48,8 +48,8 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | --- | --- | --- | --- |
 | `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
 | `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
-| `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
-| `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
+| `add_memory` | Save information | `content` (required), `namespace`, optional `metadata` | Save confirmation |
+| `forget_memory` | Forget outdated information after the user confirms | `ids` or `content`, `namespace`, `confirm` | Forget confirmation, the memories awaiting confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
 | `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
 | `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
