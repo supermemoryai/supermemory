@@ -82,7 +82,9 @@ function errorProperties(
 	properties: Record<string, unknown>,
 ): Record<string, string | number> {
 	const meta = Reflect.get(Object(properties.$mcp_response), "_meta")
-	const status = Reflect.get(Object(meta), ERROR_STATUS_META_KEY)
+	const status =
+		Reflect.get(Object(meta), ERROR_STATUS_META_KEY) ??
+		properties.$mcp_error_status
 	const message = String(properties.$mcp_error_message ?? "")
 	const errorType = properties.$mcp_error_type
 	const code =
