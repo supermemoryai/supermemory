@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import warnings
+from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Literal, Optional
 from uuid import uuid4
 
@@ -26,10 +28,43 @@ from .utils import (
 logger = logging.getLogger("supermemory_livekit")
 
 _UNAVAILABLE = "I couldn't reach memory just now."
-_ATTRIBUTE = "supermemory_container_tag"
+_ATTRIBUTE = "supermemory_namespace"
+_LEGACY_ATTRIBUTE = "supermemory_container_tag"
 _STORE_TIMEOUT = 10.0
 _MAX_DOCUMENT_CHARS = 100_000
 _MAX_BUFFERED = 2_000
+_warned_container_tag = False
+_warned_attribute = False
+
+
+def _plugin_version() -> str:
+    try:
+        return version("supermemory-livekit")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+_SOURCE_HEADERS = {"x-sm-source": "livekit-python", "x-sm-plugin-version": _plugin_version()}
+
+
+def _namespace_arg(namespace: Optional[str], container_tag: Optional[str]) -> Optional[str]:
+    global _warned_container_tag
+    if container_tag is None:
+        return namespace
+    if not _warned_container_tag:
+        _warned_container_tag = True
+        warnings.warn(
+            "supermemory-livekit: container_tag is deprecated, use namespace",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+    if namespace is not None and namespace != container_tag:
+        raise ConfigurationError("Pass namespace or container_tag, not both.")
+    return container_tag
+
+
+def _same_text(a: Any, b: str) -> bool:
+    return isinstance(a, str) and " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
 def _log_flush_failure(task: "asyncio.Task[None]") -> None:
@@ -61,12 +96,14 @@ class SupermemoryLiveKit:
         self,
         *,
         api_key: Optional[str] = None,
-        container_tag: Optional[str] = None,
+        namespace: Optional[str] = None,
         session_id: Optional[str] = None,
         params: Optional[InputParams] = None,
         base_url: Optional[str] = None,
         client: Any = None,
+        container_tag: Optional[str] = None,
     ) -> None:
+        namespace = _namespace_arg(namespace, container_tag)
         self.api_key = api_key or os.getenv("SUPERMEMORY_API_KEY")
         if not self.api_key and client is None:
             raise ConfigurationError(
@@ -74,7 +111,7 @@ class SupermemoryLiveKit:
             )
 
         self.params = params or InputParams()
-        self.container_tag: Optional[str] = None
+        self.namespace: Optional[str] = None
         self.session_id: Optional[str] = None
         self._generated_session = f"session-{uuid4().hex[:12]}"
         self._client = client if client is not None else self._build_client(base_url)
@@ -89,8 +126,12 @@ class SupermemoryLiveKit:
         self._session: Any = None
         self._shutdown_registered = False
 
-        if container_tag or session_id:
-            self.bind(container_tag=container_tag, session_id=session_id)
+        if namespace or session_id:
+            self.bind(namespace=namespace, session_id=session_id)
+
+    @property
+    def container_tag(self) -> Optional[str]:
+        return self.namespace
 
     def _build_client(self, base_url: Optional[str]) -> Any:
         try:
@@ -99,7 +140,7 @@ class SupermemoryLiveKit:
             raise ConfigurationError(
                 "supermemory is not installed. Install with: pip install supermemory-livekit"
             ) from exc
-        kwargs: dict[str, Any] = {"api_key": self.api_key}
+        kwargs: dict[str, Any] = {"api_key": self.api_key, "default_headers": _SOURCE_HEADERS}
         if base_url:
             kwargs["base_url"] = base_url
         return supermemory.AsyncSupermemory(**kwargs)
@@ -107,35 +148,47 @@ class SupermemoryLiveKit:
     def bind(
         self,
         *,
-        container_tag: Optional[str] = None,
+        namespace: Optional[str] = None,
         session_id: Optional[str] = None,
         participant: Any = None,
+        container_tag: Optional[str] = None,
     ) -> None:
-        """Scope memory to a container tag, or to a LiveKit participant identity."""
-        if participant is not None and not container_tag:
+        """Scope memory to a namespace, or to a LiveKit participant identity."""
+        global _warned_attribute
+        namespace = _namespace_arg(namespace, container_tag)
+        if participant is not None and not namespace:
             attributes = getattr(participant, "attributes", None) or {}
-            if isinstance(attributes, dict) and attributes.get(_ATTRIBUTE):
-                container_tag = str(attributes[_ATTRIBUTE])
+            if not isinstance(attributes, dict):
+                attributes = {}
+            if attributes.get(_ATTRIBUTE):
+                namespace = str(attributes[_ATTRIBUTE])
+            elif attributes.get(_LEGACY_ATTRIBUTE):
+                if not _warned_attribute:
+                    _warned_attribute = True
+                    logger.warning(
+                        "participant attribute %s is deprecated, use %s", _LEGACY_ATTRIBUTE, _ATTRIBUTE
+                    )
+                namespace = str(attributes[_LEGACY_ATTRIBUTE])
             else:
-                container_tag = getattr(participant, "identity", None)
+                namespace = getattr(participant, "identity", None)
 
-        if container_tag is not None:
-            raw = str(container_tag).strip()
+        if namespace is not None:
+            raw = str(namespace).strip()
             if not raw:
                 if participant is None:
-                    raise ConfigurationError("container_tag is empty")
+                    raise ConfigurationError("namespace is empty")
             else:
                 scoped = to_identifier(raw)
                 if scoped != raw:
-                    logger.info("scoped memory to container tag %s", scoped)
-                self.container_tag = scoped
+                    logger.info("scoped memory to namespace %s", scoped)
+                self.namespace = scoped
         if session_id:
             self.session_id = str(session_id)
-        if self.container_tag:
+        if self.namespace:
             custom_id = self._custom_id()
             for message in self._buffer:
                 if message["tag"] is None:
-                    message["tag"], message["custom_id"] = self.container_tag, custom_id
+                    message["tag"], message["custom_id"] = self.namespace, custom_id
         self._schedule_flush()
 
     def tools(self) -> list[Any]:
@@ -145,9 +198,9 @@ class SupermemoryLiveKit:
 
     async def preload(self, chat_ctx: Any) -> bool:
         """Inject the caller profile into the initial chat context. Returns whether anything was added."""
-        tag = self.container_tag
+        tag = self.namespace
         text = await self._recall_text(query=None)
-        if not text or tag is None or tag != self.container_tag:
+        if not text or tag is None or tag != self.namespace:
             return False
         self._preloaded = (tag, text)
         self._inject(chat_ctx, text, created_at=None)
@@ -178,7 +231,7 @@ class SupermemoryLiveKit:
         query = message_text(user)
         if not query:
             return
-        tag = self.container_tag
+        tag = self.namespace
         # Drop earlier injections first, so a failed recall leaves no memory rather than stale
         # or foreign memory. The caller's own call-start profile is the fallback.
         self._strip_injected(chat_ctx)
@@ -187,7 +240,7 @@ class SupermemoryLiveKit:
             text = await self._recall_once(user, query)
         except Exception:
             logger.warning("memory recall failed", exc_info=True)
-        if tag != self.container_tag:
+        if tag != self.namespace:
             return
         if not text and self._preload_matches():
             text = self._preloaded[1] if self._preloaded else None
@@ -203,25 +256,27 @@ class SupermemoryLiveKit:
     async def _recall_once(self, user: Any, query: str) -> Optional[str]:
         # Keyed on the user message, so retries and tool follow-ups of one turn share a recall
         # while a later turn with the same words recalls again.
-        key = (self.container_tag, str(getattr(user, "id", None) or query))
+        key = (self.namespace, str(getattr(user, "id", None) or query))
         if self._recall is None or self._recall[0] != key:
             self._recall = (key, asyncio.ensure_future(self._recall_text(query=query)))
         # A cancelled preemptive generation must not cancel a recall the next attempt reuses.
         return await asyncio.shield(self._recall[1])
 
     def _preload_matches(self) -> bool:
-        return self._preloaded is not None and self._preloaded[0] == self.container_tag
+        return self._preloaded is not None and self._preloaded[0] == self.namespace
 
     def attach(
         self,
         session: Any,
         *,
-        container_tag: Optional[str] = None,
+        namespace: Optional[str] = None,
         session_id: Optional[str] = None,
+        container_tag: Optional[str] = None,
     ) -> None:
         """Store completed user and assistant turns from this session."""
-        if container_tag or session_id:
-            self.bind(container_tag=container_tag, session_id=session_id)
+        namespace = _namespace_arg(namespace, container_tag)
+        if namespace or session_id:
+            self.bind(namespace=namespace, session_id=session_id)
         if self._session is not session:
             self._detach()
             session.on("conversation_item_added", self._on_conversation_item)
@@ -247,16 +302,16 @@ class SupermemoryLiveKit:
                 logger.warning("memory capture failed while closing", exc_info=True)
 
     async def search(self, query: str) -> str:
-        tag = self.container_tag
+        tag = self.namespace
         if not tag:
             return "Memory is not scoped to a caller yet."
         if not query.strip():
             return "No matching memories."
         try:
             response = await asyncio.wait_for(
-                self._client.search.memories(
-                    q=query,
-                    container_tag=tag,
+                self._client.search(
+                    tag,
+                    query=query,
                     limit=self.params.search_limit,
                     threshold=self.params.search_threshold,
                     search_mode="hybrid",
@@ -270,7 +325,7 @@ class SupermemoryLiveKit:
         return format_tool_results(results[: self.params.search_limit])
 
     async def remember(self, memory_text: str) -> str:
-        tag = self.container_tag
+        tag = self.namespace
         text = memory_text.strip()
         if not tag:
             return "Memory is not scoped to a caller yet."
@@ -280,8 +335,8 @@ class SupermemoryLiveKit:
             await asyncio.wait_for(
                 self._add(
                     "instant",
+                    tag,
                     content=text,
-                    container_tag=tag,
                     metadata={"platform": "livekit", "kind": "explicit"},
                 ),
                 timeout=4.0,
@@ -292,27 +347,32 @@ class SupermemoryLiveKit:
         return "Saved."
 
     async def forget(self, *, memory_id: str = "", memory_text: str = "") -> str:
-        tag = self.container_tag
+        tag = self.namespace
         if not tag:
             return "Memory is not scoped to a caller yet."
         memory_id = memory_id.strip()
         memory_text = memory_text.strip()
         if not memory_id and not memory_text:
             return "Pass a memory id from search_memories, or the exact memory text."
-        kwargs: dict[str, Any] = {"container_tag": tag}
-        if memory_id:
-            kwargs["id"] = memory_id
-        if memory_text:
-            kwargs["content"] = memory_text
         try:
-            await asyncio.wait_for(self._client.memories.forget(**kwargs), timeout=4.0)
+            ids = [memory_id]
+            if not memory_id:
+                found = await asyncio.wait_for(
+                    self._client.search(tag, query=memory_text, search_mode="memories", threshold=0.0),
+                    timeout=4.0,
+                )
+                results = _field(found, "results", default=[]) or []
+                ids = [_field(r, "id") for r in results if _same_text(_field(r, "memory"), memory_text)]
+            if not ids:
+                return "No matching memory."
+            result = await asyncio.wait_for(self._client.memories.forget(tag, ids=ids), timeout=4.0)
         except Exception:
             logger.warning("memory forget failed", exc_info=True)
             return _UNAVAILABLE
-        return "Forgotten."
+        return "Forgotten." if _field(result, "count", default=0) else "No matching memory."
 
     async def _recall_text(self, *, query: Optional[str]) -> Optional[str]:
-        if not self.container_tag or self._client is None:
+        if not self.namespace or self._client is None:
             return None
         include_profile = self.params.mode in ("profile", "full")
         include_search = self.params.mode in ("query", "full") and bool(query)
@@ -348,21 +408,29 @@ class SupermemoryLiveKit:
         return text or None
 
     async def _retrieve(self, query: Optional[str]) -> dict[str, Any]:
-        kwargs: dict[str, Any] = {
-            "container_tag": self.container_tag,
-            "timeout": self.params.recall_timeout,
-        }
+        namespace, timeout = self.namespace, self.params.recall_timeout
+        calls = [self._client.profile(namespace, timeout=timeout)]
         if query:
-            kwargs["q"] = query
-            kwargs["threshold"] = self.params.search_threshold
-        response = await self._client.profile(**kwargs)
+            calls.append(
+                self._client.search(
+                    namespace,
+                    query=query,
+                    search_mode="memories",
+                    limit=self.params.search_limit,
+                    threshold=self.params.search_threshold,
+                    timeout=timeout,
+                )
+            )
+        response, *searched = await asyncio.gather(*calls)
         profile = _field(response, "profile")
-        search_response = _field(response, "search_results", "searchResults")
-        raw_results = list(_field(search_response, "results", default=[]) or [])
+        raw_results = list(_field(searched[0], "results", default=[]) or []) if searched else []
         return {
             "profile": {
-                "static": list(_field(profile, "static", default=[]) or []),
-                "dynamic": list(_field(profile, "dynamic", default=[]) or []),
+                key: [
+                    item if isinstance(item, str) else _field(item, "memory")
+                    for item in _field(profile, key, default=[]) or []
+                ]
+                for key in ("static", "dynamic")
             },
             "search_results": raw_results[: self.params.search_limit],
         }
@@ -408,7 +476,7 @@ class SupermemoryLiveKit:
         if item_id in self._seen:
             return
         self._seen.add(item_id)
-        tag = self.container_tag
+        tag = self.namespace
         self._buffer.append(
             {
                 "role": role,
@@ -476,17 +544,17 @@ class SupermemoryLiveKit:
         ]
         await self._add(
             self.params.capture_dreaming,
+            messages[0]["tag"],
             content="\n".join(lines),
-            container_tag=messages[0]["tag"],
-            custom_id=messages[0]["custom_id"],
+            id=messages[0]["custom_id"],
             metadata={"platform": "livekit", "kind": "conversation"},
         )
 
-    async def _add(self, dreaming: str, **kwargs: Any) -> None:
+    async def _add(self, dreaming: str, namespace: str, **kwargs: Any) -> None:
         """Add a document, on the default schedule when instant processing is not available."""
         if dreaming == "instant" and not self._instant_unavailable:
             try:
-                await self._client.add(**kwargs, dreaming="instant")
+                await self._client.add(namespace, **kwargs, dreaming="instant")
                 return
             except Exception as exc:
                 if getattr(exc, "status_code", None) != 402:
@@ -494,7 +562,7 @@ class SupermemoryLiveKit:
                 # No balance for instant processing: use the default schedule for the rest of the call.
                 self._instant_unavailable = True
                 logger.warning("instant memory processing unavailable; using the default schedule")
-        await self._client.add(**kwargs)
+        await self._client.add(namespace, **kwargs)
 
     def _custom_id(self) -> str:
         raw = self.session_id or self._generated_session

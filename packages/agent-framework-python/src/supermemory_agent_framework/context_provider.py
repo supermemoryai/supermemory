@@ -72,7 +72,7 @@ class SupermemoryContextProvider(BaseContextProvider):
             SupermemoryContextProvider,
         )
 
-        conn = AgentSupermemory(api_key="your-key", container_tag="user-123")
+        conn = AgentSupermemory(api_key="your-key", namespace="user-123")
 
         provider = SupermemoryContextProvider(
             conn,
@@ -117,7 +117,7 @@ class SupermemoryContextProvider(BaseContextProvider):
         super().__init__(source_id=source_id)
 
         self._connection = connection
-        self._container_tag = connection.container_tag
+        self._container_tag = connection.namespace
         self._mode = mode
         self._store_conversations = store_conversations
         self._context_prompt = context_prompt

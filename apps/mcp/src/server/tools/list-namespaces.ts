@@ -9,6 +9,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"list_spaces",
 		{
+			title: "List Spaces",
 			description:
 				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access.",
 			inputSchema: z.object({}),

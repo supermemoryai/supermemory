@@ -371,7 +371,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             SupermemoryMiddlewareOptions,
         )
 
-        conn = AgentSupermemory(api_key="your-key", container_tag="user-123")
+        conn = AgentSupermemory(api_key="your-key", namespace="user-123")
 
         middleware = SupermemoryChatMiddleware(
             conn,
@@ -405,7 +405,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
                 ``SupermemoryMiddlewareOptions()``.
         """
         self._connection = connection
-        self._container_tag = connection.container_tag
+        self._container_tag = connection.namespace
         self._options = options or SupermemoryMiddlewareOptions()
         self._logger = create_logger(self._options.verbose)
         self._supermemory_client = connection.client

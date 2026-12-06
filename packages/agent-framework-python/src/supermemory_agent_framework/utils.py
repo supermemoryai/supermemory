@@ -494,7 +494,7 @@ async def recall_turn(
         successfully (``""`` when there is nothing to show), otherwise ``None``.
     """
     client = connection.recall_client()
-    tag = connection.container_tag
+    tag = connection.namespace
     tasks: dict[str, asyncio.Task[Any]] = {}
     if mode != "query" and profile_block is None:
         tasks["profile"] = asyncio.ensure_future(client.profile(tag))

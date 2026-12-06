@@ -62,9 +62,12 @@ const metadataOnlyMcpEvent: NonNullable<MCPAnalyticsOptions["beforeSend"]> = (
 	event,
 ) => {
 	if (
-		!["$mcp_tool_call", "$mcp_tools_list", "$mcp_initialize"].includes(
-			event.event,
-		)
+		![
+			"$mcp_tool_call",
+			"$mcp_unknown_tool",
+			"$mcp_tools_list",
+			"$mcp_initialize",
+		].includes(event.event)
 	) {
 		return null
 	}

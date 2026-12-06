@@ -28,6 +28,8 @@ You can obtain an API key from [console.supermemory.ai](https://console.supermem
 Supermemory integration is provided through the `SupermemoryCartesiaAgent` wrapper class:
 
 ```python
+import os
+
 from supermemory_cartesia import SupermemoryCartesiaAgent
 from line.llm_agent import LlmAgent, LlmConfig
 
@@ -45,7 +47,7 @@ base_agent = LlmAgent(
 memory_agent = SupermemoryCartesiaAgent(
     agent=base_agent,
     api_key=os.getenv("SUPERMEMORY_API_KEY"),
-    container_tag="user-123",
+    namespace="user-123",
     custom_id="session-456",  # Required: groups all messages in same document
     config=SupermemoryCartesiaAgent.MemoryConfig(
         mode="full",            # "profile" | "query" | "full"
@@ -63,8 +65,8 @@ The `SupermemoryCartesiaAgent` wraps your existing `LlmAgent` to add memory capa
 from line.voice_agent_app import VoiceAgentApp
 
 async def get_agent(env, call_request):
-    # Extract container_tag from call metadata (typically user ID)
-    container_tag = call_request.metadata.get("user_id", "default-user")
+    # Use the caller's user ID as the Supermemory namespace
+    namespace = call_request.metadata.get("user_id", "default-user")
 
     # Create base agent
     base_agent = LlmAgent(...)
@@ -72,7 +74,7 @@ async def get_agent(env, call_request):
     # Wrap with memory
     memory_agent = SupermemoryCartesiaAgent(
         agent=base_agent,
-        container_tag=container_tag,
+        namespace=namespace,
         custom_id=call_request.call_id,  # Required: groups all messages in same document
     )
 
@@ -88,7 +90,7 @@ When integrated with Cartesia Line, Supermemory provides two key functionalities
 
 ### 1. Memory retrieval
 
-When a `UserTurnEnded` event is detected, Supermemory retrieves relevant memories:
+When a `UserTurnEnded` event is detected, the agent fetches the namespace's profile (`POST /ns/{namespace}/profile`) and searches it with the user's message (`POST /ns/{namespace}/search`):
 
 - **Static Profile**: Persistent facts about the user
 - **Dynamic Profile**: Recent context and preferences
@@ -100,7 +102,7 @@ Retrieved memories are formatted and injected into the agent's system prompt bef
 
 ### 3. Background storage
 
-Conversations are automatically stored in Supermemory (non-blocking) for future retrieval.
+Conversations are automatically appended to one document per `custom_id` with `POST /ns/{namespace}/document` (non-blocking) for future retrieval.
 
 ## Memory modes
 
@@ -137,10 +139,9 @@ SupermemoryCartesiaAgent.MemoryConfig(
 ```python
 SupermemoryCartesiaAgent(
     agent=base_agent,           # Required: Cartesia Line LlmAgent
-    container_tag="user-123",   # Required: Primary container tag (e.g., user ID)
+    namespace="user-123",       # Required: Supermemory namespace (e.g., user ID)
     custom_id="session-456",    # Required: Groups all messages in same document
     add_memory="always",        # Optional: "always" (default) or "never"
-    container_tags=["org-acme", "prod"],  # Optional: Additional tags
     api_key=os.getenv("SUPERMEMORY_API_KEY"),  # Optional: defaults to env var
     config=MemoryConfig(...),   # Optional: memory configuration
     base_url=None,              # Optional: custom API endpoint
@@ -150,35 +151,14 @@ SupermemoryCartesiaAgent(
 | Parameter       | Type         | Required | Description                                                        |
 | --------------- | ------------ | -------- | ------------------------------------------------------------------ |
 | `agent`         | LlmAgent     | **Yes**  | The Cartesia Line agent to wrap                                    |
-| `container_tag` | str          | **Yes**  | Primary container tag for memory scoping (e.g., user ID)           |
+| `namespace`     | str          | **Yes**  | Supermemory namespace for memory scoping (e.g., user ID)           |
 | `custom_id`     | str          | **Yes**  | Groups all messages in the same document (e.g., call ID, conversation ID) |
 | `add_memory`    | str          | No       | Memory persistence mode: "always" (default) or "never"             |
-| `container_tags`| List[str]    | No       | Additional container tags for organization (e.g., ["org", "prod"]) |
 | `api_key`       | str          | No       | Supermemory API key (or set `SUPERMEMORY_API_KEY` env var)         |
 | `config`        | MemoryConfig | No       | Advanced configuration                                             |
 | `base_url`      | str          | No       | Custom API endpoint                                                |
 
-## Container tags
-
-Container tags allow you to organize memories across multiple dimensions:
-
-```python
-memory_agent = SupermemoryCartesiaAgent(
-    agent=base_agent,
-    container_tag="user-alice",           # Primary: user ID
-    custom_id=call_request.call_id,       # Required: groups all messages
-    container_tags=["org-acme", "prod"],  # Additional: organization, environment
-)
-```
-
-Memories are stored with all tags:
-```json
-{
-  "content": "User: What's the weather?\nAssistant: It's sunny today!",
-  "container_tags": ["user-alice", "org-acme", "prod"],
-  "metadata": { "platform": "cartesia" }
-}
-```
+`container_tag` still works as a deprecated alias for `namespace`; `container_tags` is deprecated and ignored.
 
 ## Automatic document grouping
 
@@ -187,7 +167,7 @@ The SDK **automatically groups all messages from the same conversation** into a 
 ```python
 memory_agent = SupermemoryCartesiaAgent(
     agent=base_agent,
-    container_tag="user-alice",
+    namespace="user-alice",
     custom_id=call_request.call_id,  # Required: Groups all messages together
 )
 ```
@@ -209,8 +189,8 @@ from line.voice_agent_app import VoiceAgentApp
 from supermemory_cartesia import SupermemoryCartesiaAgent
 
 async def get_agent(env, call_request):
-    # Extract container_tag from call metadata (typically user ID)
-    container_tag = call_request.metadata.get("user_id", "default-user")
+    # Use the caller's user ID as the Supermemory namespace
+    namespace = call_request.metadata.get("user_id", "default-user")
 
     # Create base LLM agent
     base_agent = LlmAgent(
@@ -226,7 +206,7 @@ async def get_agent(env, call_request):
     memory_agent = SupermemoryCartesiaAgent(
         agent=base_agent,
         api_key=os.getenv("SUPERMEMORY_API_KEY"),
-        container_tag=container_tag,
+        namespace=namespace,
         custom_id=call_request.call_id,  # Required: Groups all messages
     )
 
@@ -241,33 +221,28 @@ if __name__ == "__main__":
 
 ## Example: Advanced agent with tools
 
-Here's an example with custom tools and multi-tag support:
+Here's an example with custom tools:
 
 ```python
 import os
-from line.llm_agent import LlmAgent, LlmConfig
-from line.tools import LoopbackTool
+from line.llm_agent import LlmAgent, LlmConfig, loopback_tool
 from line.voice_agent_app import VoiceAgentApp
 from supermemory_cartesia import SupermemoryCartesiaAgent
 
 # Define custom tool
-async def get_weather(location: str) -> str:
+@loopback_tool
+async def get_weather(ctx, location: str) -> str:
+    """Get current weather for a location"""
     return f"The weather in {location} is sunny, 72°F"
 
-weather_tool = LoopbackTool(
-    name="get_weather",
-    description="Get current weather for a location",
-    function=get_weather
-)
-
 async def get_agent(env, call_request):
-    container_tag = call_request.metadata.get("user_id", "default-user")
-    org_id = call_request.metadata.get("org_id")
+    namespace = call_request.metadata.get("user_id", "default-user")
 
     # Create LLM agent with tools
     base_agent = LlmAgent(
         model="gemini/gemini-2.5-flash-preview-09-2025",
-        tools=[weather_tool],
+        api_key=os.getenv("GEMINI_API_KEY"),
+        tools=[get_weather],
         config=LlmConfig(
             system_prompt="You are a personal assistant with memory and tools.",
             introduction="Hi! How can I help you today?"
@@ -278,9 +253,8 @@ async def get_agent(env, call_request):
     memory_agent = SupermemoryCartesiaAgent(
         agent=base_agent,
         api_key=os.getenv("SUPERMEMORY_API_KEY"),
-        container_tag=container_tag,
+        namespace=namespace,
         custom_id=call_request.call_id,  # Required: Groups all messages
-        container_tags=[org_id] if org_id else None,
         config=SupermemoryCartesiaAgent.MemoryConfig(
             mode="full",
             search_limit=15,
@@ -310,7 +284,7 @@ from supermemory_cartesia import SupermemoryCartesiaAgent
 
 async def get_agent(env, call_request):
     """Create a memory-enabled voice agent."""
-    container_tag = call_request.metadata.get("user_id", "default-user")
+    namespace = call_request.metadata.get("user_id", "default-user")
 
     base_agent = LlmAgent(
         model="anthropic/claude-haiku-4-5-20251001",
@@ -326,7 +300,7 @@ async def get_agent(env, call_request):
     memory_agent = SupermemoryCartesiaAgent(
         agent=base_agent,
         api_key=os.getenv("SUPERMEMORY_API_KEY"),
-        container_tag=container_tag,
+        namespace=namespace,
         custom_id=call_request.call_id,  # Required: Groups all messages
     )
 
