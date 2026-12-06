@@ -4,13 +4,13 @@ import type {
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
 	ListResponsePagination,
-	SearchResponseResultsItem,
 } from "supermemory"
 import {
-	documentsApiResponseSchema,
 	type DocumentMemoryEntry,
-	type DocumentsApiResponse,
 	type DocumentWithMemories,
+	type GraphApiPage,
+	type GraphDocumentsPage,
+	graphApiPageSchema,
 	type MemoriesList,
 	type MemoryEntry,
 	type MemoryEntryHistory,
@@ -22,8 +22,13 @@ export const DEFAULT_NAMESPACE = "sm_project_default"
 const FETCH_TIMEOUT_MS = 30_000
 const MCP_SOURCE = "supermemory-mcp"
 const NAMESPACE_PAGE_LIMIT = 100
+export const GRAPH_PAGE_LIMIT = 100
 // v4 defaults; v5 lowered the threshold to 0.3.
 const SEARCH_THRESHOLD = 0.6
+const MEMORY_LIMIT = 10
+const PASSAGE_LIMIT = 5
+const PASSAGE_CHARS = 2000
+const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
 	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
@@ -31,22 +36,27 @@ export const OUT_OF_CREDITS_MESSAGE =
 export type {
 	DocumentMemoryEntry,
 	DocumentWithMemories,
-	DocumentsApiResponse,
+	GraphDocumentsPage,
 	NamespaceInfo,
 }
+
+type DreamingStatus = "dreaming" | "done"
 
 export interface DocumentSummary {
 	id: string
 	title: string | null
 	type: string
 	status: string
+	dreamingStatus?: DreamingStatus
 	createdAt: string
 	updatedAt: string
 	summary: string | null
 	url: string | null
 }
 
-export type DocumentDetails = GetDocumentsResponse
+export type DocumentDetails = GetDocumentsResponse & {
+	system: { dreamingStatus?: DreamingStatus }
+}
 
 export interface ForgetCandidate {
 	id: string
@@ -61,13 +71,19 @@ export interface DocumentsListResponse {
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
-export type Memory =
-	| { id: string; memory: string; similarity: number }
-	| { id: string; chunk: string; similarity: number }
-
-export interface SearchResult {
-	results: Memory[]
-	total: number
+interface SearchResult {
+	results: {
+		id: string
+		text: string
+		similarity: number
+		documentId?: string
+	}[]
+	passages: {
+		text: string
+		similarity: number
+		documentId: string | null
+		title: string | null
+	}[]
 	timing: number
 }
 
@@ -80,39 +96,21 @@ export interface ProfileResponse {
 	profile: Profile
 }
 
-export function getMemoryText(m: Memory): string {
-	return "memory" in m ? m.memory : m.chunk
-}
-
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
 }
 
-function mapSearchResults(results: SearchResponseResultsItem[]): Memory[] {
-	return results.map((result) => {
-		if (result.chunk && !result.memory) {
-			return {
-				id: result.id,
-				similarity: result.similarity,
-				chunk: limitByChars(result.chunk),
-			}
-		}
-		return {
-			id: result.id,
-			similarity: result.similarity,
-			memory: limitByChars(result.memory ?? ""),
-		}
-	})
-}
-
 function mapDocumentSummary(
-	document: ListResponseDocumentsItem,
+	document: ListResponseDocumentsItem & {
+		system: { dreamingStatus?: DreamingStatus }
+	},
 ): DocumentSummary {
 	return {
 		id: document.id,
 		title: document.title,
 		type: document.type,
 		status: document.system.status,
+		dreamingStatus: document.system.dreamingStatus,
 		createdAt: document.system.createdAt,
 		updatedAt: document.system.updatedAt,
 		summary: document.summary,
@@ -165,6 +163,66 @@ export interface NamespaceSettings {
 	updatedAt: string
 }
 
+// Folds the v5 node/edge graph back into documents with nested memories, mirroring console-v2's use-graph-api.
+function toGraphDocuments(page: GraphApiPage): DocumentWithMemories[] {
+	const memories = new Map<
+		string,
+		Extract<GraphApiPage["nodes"][number], { kind: "memory" }>
+	>()
+	for (const node of page.nodes) {
+		if (node.kind === "memory") memories.set(node.id, node)
+	}
+	const sources = new Map<string, string[]>()
+	const relations = new Map<
+		string,
+		NonNullable<DocumentMemoryEntry["memoryRelations"]>
+	>()
+	for (const edge of page.edges) {
+		if (edge.type === "source") {
+			sources.set(edge.source, [
+				...(sources.get(edge.source) ?? []),
+				edge.target,
+			])
+			continue
+		}
+		relations.set(edge.target, {
+			...relations.get(edge.target),
+			[edge.source]: edge.type,
+		})
+	}
+	return page.nodes.flatMap((node) => {
+		if (node.kind !== "document") return []
+		return {
+			id: node.id,
+			title: node.title,
+			summary: node.summary,
+			type: node.type,
+			createdAt: node.createdAt,
+			updatedAt: node.updatedAt,
+			memoryEntries: (sources.get(node.id) ?? []).flatMap((memoryId) => {
+				const mem = memories.get(memoryId)
+				if (!mem) return []
+				return {
+					id: mem.id,
+					memory: mem.memory,
+					spaceId: "",
+					isStatic: mem.isStatic,
+					isLatest: mem.isLatest,
+					isForgotten: mem.isForgotten,
+					forgetAfter: mem.forgetAfter,
+					forgetReason: mem.forgetReason,
+					version: mem.version,
+					parentMemoryId: mem.parentMemoryId,
+					rootMemoryId: mem.rootMemoryId,
+					memoryRelations: relations.get(mem.id) ?? {},
+					createdAt: mem.createdAt,
+					updatedAt: mem.updatedAt,
+				}
+			}),
+		}
+	})
+}
+
 const isNotFound = (error: unknown): boolean => {
 	const e = error as { statusCode?: number; status?: number }
 	return e?.statusCode === 404 || e?.status === 404
@@ -213,51 +271,36 @@ export class SupermemoryClient {
 		}
 	}
 
-	// v5 has no exact-content forget: dry-run a semantic match so the caller can confirm it before forgetting by ID.
-	async findMemoryToForget(content: string): Promise<ForgetCandidate | null> {
-		try {
-			const preview = await this.client.memories.forgetMatching(
-				this.namespace,
-				{ query: content, dryRun: true },
-			)
-			const match = preview.matches[0]
-			return match ? { id: match.id, memory: match.memory } : null
-		} catch (error) {
-			this.handleOperationError("Forget memory request", error)
-		}
-	}
-
 	async getMemory(id: string): Promise<ForgetCandidate | null> {
 		try {
 			const memory = await this.client.memories.get(this.namespace, id)
 			return memory.isForgotten
 				? null
-				: { id: memory.id, memory: memory.memory }
+				: { id: memory.id, memory: limitByChars(memory.memory, 200) }
 		} catch (error) {
 			if (isNotFound(error)) return null
 			this.handleOperationError("Get memory request", error)
 		}
 	}
 
-	async forgetMemoryById(
-		candidate: ForgetCandidate,
-	): Promise<{ success: boolean; message: string; namespace: string }> {
+	// Retrying a committed mutation can turn its success into a misleading not-found result.
+	async forgetByIds(ids: string[]): Promise<{
+		forgotten: { id: string; memory: string }[]
+		errors: { id: string; error: string }[]
+		namespace: string
+	}> {
 		try {
-			const result = await this.client.memories.forget(this.namespace, {
-				ids: [candidate.id],
-			})
-			if (result.count === 0) {
-				const reason = result.errors[0]?.error ?? "unknown error"
-				return {
-					success: false,
-					message: `Could not forget memory ${candidate.id}: ${reason}`,
-					namespace: this.namespace,
-				}
-			}
-
+			const result = await this.client.memories.forget(
+				this.namespace,
+				{ ids },
+				{ maxRetries: 0 },
+			)
 			return {
-				success: true,
-				message: `Forgot memory (ID: ${candidate.id}): "${limitByChars(candidate.memory, 100)}"`,
+				forgotten: result.matches.map((m) => ({
+					id: m.id,
+					memory: limitByChars(m.memory, 200),
+				})),
+				errors: result.errors,
 				namespace: this.namespace,
 			}
 		} catch (error) {
@@ -265,20 +308,45 @@ export class SupermemoryClient {
 		}
 	}
 
-	async search(query: string, limit = 10): Promise<SearchResult> {
+	async search(
+		query: string,
+		searchMode: "hybrid" | "memories" = "hybrid",
+		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
+	): Promise<SearchResult> {
 		try {
-			const result = await this.client.search(this.namespace, {
-				query,
-				limit,
-				searchMode: "hybrid",
-				threshold: SEARCH_THRESHOLD,
-			})
-			const results = mapSearchResults(result.results)
-			return {
-				results,
-				total: results.length,
-				timing: result.searchTime,
+			const result = await this.client.search(
+				this.namespace,
+				{
+					query,
+					limit,
+					searchMode,
+					threshold: SEARCH_THRESHOLD,
+					include: { documents: true },
+				},
+				searchMode === "hybrid" ? { maxRetries: 0 } : undefined,
+			)
+			const results: SearchResult["results"] = []
+			const passages: SearchResult["passages"] = []
+			for (const hit of result.results) {
+				const document = hit.included?.document
+				if (hit.memory) {
+					if (results.length >= MEMORY_LIMIT) continue
+					results.push({
+						id: hit.id,
+						text: limitByChars(hit.memory),
+						similarity: hit.similarity,
+						...(document?.id && { documentId: document.id }),
+					})
+				} else if (hit.chunk && passages.length < PASSAGE_LIMIT) {
+					passages.push({
+						text: limitByChars(hit.chunk, PASSAGE_CHARS),
+						similarity: hit.similarity,
+						documentId: document?.id ?? null,
+						title: document?.title ? limitByChars(document.title, 200) : null,
+					})
+				}
 			}
+			return { results, passages, timing: result.searchTime }
 		} catch (error) {
 			this.handleOperationError("Search request", error)
 		}
@@ -336,28 +404,27 @@ export class SupermemoryClient {
 		}
 	}
 
-	// v5 has no graph route; this stays on the legacy endpoint until one ships.
+	// The namespace graph feed is a hidden v5 route, so it isn't in the SDK.
 	async getGraphDocuments(
-		page = 1,
-		limit = 200,
+		cursor?: string,
+		limit = GRAPH_PAGE_LIMIT,
 		options?: { signal?: AbortSignal },
-	): Promise<DocumentsApiResponse> {
+	): Promise<GraphDocumentsPage> {
 		try {
 			const signal = options?.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS)
-			const response = await fetch(`${this.apiUrl}/v3/documents/documents`, {
+			const url = new URL(
+				`${this.apiUrl}/ns/${encodeURIComponent(this.namespace)}/graph`,
+			)
+			url.searchParams.set("limit", String(limit))
+			if (cursor) url.searchParams.set("cursor", cursor)
+			const response = await fetch(url, {
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${this.bearerToken}`,
 					"Content-Type": "application/json",
 					"x-sm-source": MCP_SOURCE,
 				},
-				body: JSON.stringify({
-					page,
-					limit,
-					sort: "createdAt",
-					order: "desc",
-					containerTags: [this.namespace],
-				}),
+				body: "{}",
 				signal,
 			})
 			if (!response.ok) {
@@ -366,7 +433,8 @@ export class SupermemoryClient {
 					status: response.status,
 				})
 			}
-			return documentsApiResponseSchema.parse(await response.json())
+			const page = graphApiPageSchema.parse(await response.json())
+			return { documents: toGraphDocuments(page), nextCursor: page.nextCursor }
 		} catch (error) {
 			this.handleError(error)
 		}
@@ -389,9 +457,25 @@ export class SupermemoryClient {
 		}
 	}
 
+	// Older search results handed out memory IDs as document IDs, so resolve those to their source document.
 	async getDocument(id: string): Promise<DocumentDetails> {
 		try {
 			return await this.client.documents.get(this.namespace, id)
+		} catch (error) {
+			if (objectProperty(error, "statusCode") !== 404) this.handleError(error)
+		}
+
+		const documentId = await this.client.memories
+			.get(this.namespace, id, { include: "documents" })
+			.then((memory) => memory.included?.document?.id)
+			.catch(() => undefined)
+		if (!documentId) {
+			throw new Error(
+				`No document with ID "${id}" in space "${this.namespace}". Use a document ID from list_documents, or the document ID shown on a search_memory or list_memories result.`,
+			)
+		}
+		try {
+			return await this.client.documents.get(this.namespace, documentId)
 		} catch (error) {
 			this.handleError(error)
 		}

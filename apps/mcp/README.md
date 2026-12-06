@@ -52,15 +52,28 @@ uses `https://memory.example.com/.well-known/oauth-protected-resource/gateway/mc
 
 | Tool | Purpose |
 | --- | --- |
-| `search_memory` | Search memories in a space |
+| `search_memory` | Search memories and document passages together in a space |
 | `get_profile` | Get stable and recent profile context for a space |
 | `list_documents` | List document metadata and summaries in a space |
 | `get_document` | Read one document's available content by ID |
 | `list_memories` | List extracted memory entries and their source document IDs |
 | `list_spaces` | List spaces visible to the authenticated account |
 | `who_am_i` | Return identity, access, and active-space context |
-| `add_memory` | Save a memory (legacy `action: "forget"` remains supported) |
-| `forget_memory` | Forget a memory matching the supplied content |
+| `add_memory` | Save a document for asynchronous memory extraction; never deletes |
+| `forget_memory` | Forget memories by ID, or by exact content match, after the user confirms |
+
+### Document status
+
+`list_documents` and `get_document` return two status fields:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `status` | `done` | Content is processed and readable |
+| `dreamingStatus` | `dreaming` | Memory extraction is pending, running, or retrying |
+| `dreamingStatus` | `done` | Memory extraction settled, possibly with no memories |
+
+`dreamingStatus` appears only when the API returns it. Neither `done` means
+memories are searchable yet.
 
 ### MCP App launchers
 
@@ -150,3 +163,20 @@ The old `SupermemoryMCP` class and binding remain inert for one rollout. This
 keeps the migration non-destructive and rollback-safe. A later deployment can
 delete the old protocol class after production traffic and rollback windows
 have been checked.
+
+## MCP Registry
+
+`server.json` describes this server for the official MCP Registry
+(https://registry.modelcontextprotocol.io) under the name `ai.supermemory/memory`.
+The namespace is verified through `https://supermemory.ai/.well-known/mcp-registry-auth`,
+which carries the registry signing public key; the matching private key is held by the
+person who publishes.
+
+To publish a new version:
+
+```bash
+# bump "version" in server.json to match package.json (the registry rejects reused versions)
+mcp-publisher validate apps/mcp/server.json
+mcp-publisher login http --domain supermemory.ai --private-key "$MCP_REGISTRY_PRIVATE_KEY"
+mcp-publisher publish apps/mcp/server.json
+```

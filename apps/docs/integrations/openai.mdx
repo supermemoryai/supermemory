@@ -9,7 +9,7 @@ import MigrateCli from "/snippets/migrate-cli.mdx";
 
 Add memory capabilities to the official OpenAI SDKs using Supermemory. Two approaches available:
 
-1. **`withSupermemory` wrapper** - Automatic memory injection into system prompts (zero-config)
+1. **`withSupermemory` wrapper** - Automatic memory injection into each user turn (zero-config)
 2. **Function calling tools** - Explicit tool calls for search/add memory operations
 
 <MigrateCli legacy="@supermemory/tools 2.x" guideHref="/migration/tools-v3-upgrade" guideLabel="3.0 upgrade guide" />
@@ -31,7 +31,7 @@ Add memory capabilities to the official OpenAI SDKs using Supermemory. Two appro
 
 ## withSupermemory wrapper
 
-The simplest way to add memory to your OpenAI client. Wraps your client to automatically inject relevant memories into system prompts.
+The simplest way to add memory to your OpenAI client. Wraps your client to automatically add relevant memories to each user turn, leaving your system prompt untouched so provider prompt caching keeps working.
 
 ### Installation
 
@@ -47,7 +47,7 @@ import { withSupermemory } from "@supermemory/tools/openai"
 
 const openai = new OpenAI()
 
-// Wrap client with memory - memories auto-injected into system prompts
+// Wrap client with memory - memories are added to each user turn
 const client = withSupermemory(openai, {
   namespace: "user-123",     // Required: identifies the user/container
   id: "conversation-456", // Required: groups messages into the same document 
@@ -89,6 +89,12 @@ const client = withSupermemory(openai, {
 })
 ```
 
+### Prompt caching
+
+Memories are fetched once per user turn (tool-call steps reuse them) and appended to that turn's user message. Earlier turns are re-sent with exactly the block they got the first time, so every request starts with the same bytes as the one before. The profile is fetched once per conversation, on its first turn, and never refreshed; newer facts reach the model through each turn's search. A failed profile fetch is retried on the next user turn. Keep one wrapper per conversation to get this: a new wrapper starts with no memory of earlier turns' blocks.
+
+Recall has a 3 second budget with no retries. If it fails or runs out, the model call goes ahead without memories for that turn. When `addMemory` is `"always"`, the finished turn is saved once after the model's final answer, in the background, and system and developer messages are never saved.
+
 ### Modes explained
 
 | Mode | Description | Use Case |
@@ -102,7 +108,7 @@ const client = withSupermemory(openai, {
 ```typescript
 const client = withSupermemory(openai, { namespace: "user-123", id: "conv-456", mode: "full" })
 
-// Memories injected into instructions
+// Memories are added to the user input; instructions are left untouched
 const response = await client.responses.create({
   model: "gpt-5",
   instructions: "You are a helpful assistant.",
@@ -157,7 +163,7 @@ async def main():
     # Initialize Supermemory tools
     tools = SupermemoryTools(
         api_key="your-supermemory-api-key",
-        config={"project_id": "my-project"}
+        config={"namespace": "user-123"}
     )
 
     # Chat with memory tools
@@ -181,7 +187,7 @@ async def main():
         tool_results = await execute_memory_tool_calls(
             api_key="your-supermemory-api-key",
             tool_calls=response.choices[0].message.tool_calls,
-            config={"project_id": "my-project"}
+            config={"namespace": "user-123"}
         )
         print("Tool results:", tool_results)
 
@@ -241,7 +247,7 @@ from supermemory_openai import SupermemoryTools
 tools = SupermemoryTools(
     api_key="your-supermemory-api-key",
     config={
-        "project_id": "my-project",  # or use container_tags
+        "namespace": "user-123",
         "base_url": "https://custom-endpoint.com",  # optional
     }
 )
@@ -258,6 +264,8 @@ const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
 
 </CodeGroup>
 
+In Python, `container_tag` (middleware) and `container_tags` / `project_id` (tools) still work but are deprecated aliases for `namespace`.
+
 ## Available tools
 
 ### Search memories
@@ -271,9 +279,8 @@ Search through user memories using semantic search:
 result = await tools.search_memories(
     information_to_get="user preferences",
     limit=10,
-    include_full_docs=True
 )
-print(f"Found {len(result.memories)} memories")
+print(f"Found {result.get('count', 0)} memories")
 ```
 
 ```typescript JavaScript
@@ -282,7 +289,7 @@ const searchResult = await tools.searchMemories({
   informationToGet: "user preferences",
   limit: 10,
 })
-console.log(`Found ${searchResult.memories.length} memories`)
+console.log(`Found ${searchResult.count} memories`)
 ```
 
 </CodeGroup>
@@ -298,7 +305,8 @@ Store new information in memory:
 result = await tools.add_memory(
     memory="User prefers tea over coffee"
 )
-print(f"Added memory with ID: {result.memory.id}")
+memory = result.get("memory") or {}
+print(f"Added memory with ID: {memory.get('id')}")
 ```
 
 ```typescript JavaScript
@@ -306,7 +314,7 @@ print(f"Added memory with ID: {result.memory.id}")
 const addResult = await tools.addMemory({
   memory: "User prefers dark roast coffee",
 })
-console.log(`Added memory with ID: ${addResult.memory.id}`)
+console.log(`Added memory with ID: ${addResult.memory?.id}`)
 ```
 
 </CodeGroup>
@@ -360,7 +368,7 @@ async def chat_with_memory():
     client = openai.AsyncOpenAI()
     tools = SupermemoryTools(
         api_key="your-supermemory-api-key",
-        config={"project_id": "chat-example"}
+        config={"namespace": "chat-example"}
     )
 
     messages = [
@@ -393,7 +401,7 @@ async def chat_with_memory():
             tool_results = await execute_memory_tool_calls(
                 api_key="your-supermemory-api-key",
                 tool_calls=response.choices[0].message.tool_calls,
-                config={"project_id": "chat-example"}
+                config={"namespace": "chat-example"}
             )
 
             messages.extend(tool_results)
@@ -466,7 +474,7 @@ async function chatWithMemory() {
           messages.push({
             role: "tool",
             tool_call_id: toolCall.id,
-            content: JSON.stringify(result),
+            content: result,
           })
         }
 
@@ -567,7 +575,7 @@ SupermemoryTools(
 
 **Methods**
 - `get_tool_definitions()` - Get OpenAI function definitions
-- `search_memories(information_to_get, limit, include_full_docs)` - Search user memories
+- `search_memories(information_to_get, limit=10)` - Search user memories. Pass `limit` by keyword: the second positional parameter is the deprecated, ignored `include_full_docs`
 - `add_memory(memory)` - Add new memory
 - `execute_tool_call(tool_call)` - Execute individual tool call
 
@@ -580,6 +588,27 @@ execute_memory_tool_calls(
     config: Optional[SupermemoryToolsConfig] = None
 ) -> List[dict]
 ```
+
+#### `with_supermemory`
+
+```python
+from openai import OpenAI
+from supermemory_openai import with_supermemory, OpenAIMiddlewareOptions
+
+client = with_supermemory(
+    OpenAI(),
+    OpenAIMiddlewareOptions(
+        namespace="user-123",  # identifies the user
+        custom_id="conversation-456",  # one wrapper per conversation
+        mode="full",  # "profile" (default) | "query" | "full"
+        add_memory="always",  # "always" (default) | "never"
+    ),
+)
+```
+
+Wraps a sync or async OpenAI client's `chat.completions.create`. The Python wrapper places memories so the provider's prompt cache keeps working. The user's profile is fetched once per conversation and appended to the first system or developer message as a separate block, byte-identical on every later call. Each new user message gets its own search results appended to it, and earlier messages are re-sent with exactly the block they got the first time. Tool-call steps reuse their turn's memories and never search again.
+
+Recall has a 3 second budget with no retries. If it fails or runs out, the model call goes ahead without memories, and a failed profile is fetched again on the next user message. When `add_memory` is `"always"`, each turn is saved once in the background after the model's final reply, and system and developer messages are never saved.
 
 ### JavaScript SDK
 
@@ -598,7 +627,7 @@ supermemoryTools(
 createToolCallExecutor(
   apiKey: string,
   config?: { namespace?: string; baseUrl?: string }
-) -> (toolCall: OpenAI.Chat.ChatCompletionMessageToolCall) => Promise<any>
+) -> (toolCall: OpenAI.Chat.ChatCompletionMessageToolCall) => Promise<string> // JSON-encoded result
 ```
 
 ## Environment variables
@@ -608,7 +637,7 @@ Set these environment variables:
 ```bash
 SUPERMEMORY_API_KEY=your_supermemory_key
 OPENAI_API_KEY=your_openai_key
-SUPERMEMORY_BASE_URL=https://custom-endpoint.com  # optional
+SUPERMEMORY_BASE_URL=https://custom-endpoint.com  # optional, Python only; in TypeScript pass baseUrl
 ```
 
 ## Development
@@ -645,10 +674,7 @@ npm install
 npm test
 
 # Type checking
-npm run type-check
-
-# Linting
-npm run lint
+npm run check-types
 ```
 
 ## Next steps

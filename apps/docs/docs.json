@@ -1,7 +1,7 @@
 {
 	"$schema": "https://mintlify.com/docs.json",
 	"banner": {
-		"content": "**v3 and v4 are deprecated and will be shut down on December 31, 2026.** Move to v5 before then. [Read the migration guide](/migration/api-v5).",
+		"content": "**v3 and v4 are deprecated and will be shut down on December 31, 2026.** Move to v5 before then. [Read the migration guide](https://supermemory.ai/docs/migration/api-v5).",
 		"dismissible": true
 	},
 	"api": {
@@ -10,7 +10,7 @@
 			"languages": ["typescript", "python", "bash"],
 			"prefill": true
 		},
-		"openapi": "https://api.supermemory.ai/v4/openapi"
+		"openapi": "https://api.supermemory.ai/v5/openapi"
 	},
 	"background": {
 		"color": {
@@ -76,7 +76,7 @@
 	"navbar": {
 		"links": [
 			{
-				"href": "https://supermemory.ai/changelog",
+				"href": "https://supermemory.ai/changelog/",
 				"label": "Changelog"
 			},
 			{
@@ -216,6 +216,7 @@
 										"pages": [
 											"self-hosting/overview",
 											"self-hosting/quickstart",
+											"self-hosting/docker",
 											"self-hosting/configuration",
 											"self-hosting/embeddings",
 											"self-hosting/providers",
@@ -377,6 +378,7 @@
 										"icon": "/icons/hugeicons/tag-01.svg",
 										"pages": [
 											"api-reference/container-tags",
+											"GET /v3/container-tags/list",
 											"GET /v3/container-tags/{containerTag}",
 											"PATCH /v3/container-tags/{containerTag}",
 											"DELETE /v3/container-tags/{containerTag}",
@@ -447,7 +449,9 @@
 										"pages": [
 											"v5/api-reference/content-management",
 											"GET /ns/{namespace}/document/{id}",
+											"GET /ns/{namespace}/memories/{id}",
 											"POST /ns/{namespace}/list/{type}",
+											"POST /ns/{namespace}/graph",
 											"DELETE /ns/{namespace}/document",
 											"DELETE /ns/{namespace}/memories",
 											"DELETE /ns/{namespace}/memories/semantic"
@@ -978,6 +982,11 @@
 			"source": "/supermemory-mcp/technology"
 		},
 		{
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true,
+			"source": "/supermemory-mcp"
+		},
+		{
 			"destination": "/",
 			"permanent": true,
 			"source": "/cookbook/overview"
@@ -1214,6 +1223,11 @@
 			"destination": "/self-hosting/configuration"
 		},
 		{
+			"source": "/self-hosting",
+			"destination": "/self-hosting/overview",
+			"permanent": true
+		},
+		{
 			"source": "/concepts/memory",
 			"destination": "/concepts/graph-memory"
 		},
@@ -1236,6 +1250,41 @@
 		{
 			"source": "/smfs/providers/Dockerfile",
 			"destination": "/"
+		},
+		{
+			"destination": "/connectors/overview",
+			"permanent": true,
+			"source": "/connectors"
+		},
+		{
+			"source": "/docs/:slug*",
+			"destination": "/:slug*",
+			"permanent": true
+		},
+		{
+			"source": "/memory-graph/troubleshooting",
+			"destination": "/integrations/memory-graph",
+			"permanent": true
+		},
+		{
+			"source": "/concepts/memory-graph",
+			"destination": "/concepts/graph-memory",
+			"permanent": true
+		},
+		{
+			"source": "/integrations/mcp",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/supermemory-mcp/overview",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/self-host",
+			"destination": "/self-hosting/overview",
+			"permanent": true
 		}
 	],
 	"styling": {

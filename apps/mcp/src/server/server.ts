@@ -14,6 +14,7 @@ import { registerAllTools } from "./tools"
 import { errorResult } from "./tools/types"
 import type { ActorContext, ServerEnv } from "./types"
 import {
+	accessibleDefaultNamespace,
 	resolveNamespace as resolveSpaceNamespace,
 	spaceStateName,
 } from "./space"
@@ -24,7 +25,38 @@ const UPLOAD_SESSION_TTL_MS = 2 * 60 * 1000
 const SERVER_INSTRUCTIONS =
 	"Supermemory is the authenticated user's persistent memory and knowledge layer across conversations and spaces. Use these tools whenever the user wants to recall something they may have saved, inspect stored sources or extracted memories, remember or upload new information, check their Supermemory account or access, change their active space, or explore their memory graph, even if they do not mention Supermemory by name. Use the active or account-default space when none is named. Resolve a named space with list_spaces and pass its key to the relevant tool; change the active space only when the user explicitly asks."
 
+const DEFAULT_NAMESPACE_CACHE_TTL_MS = 60_000
+const DEFAULT_NAMESPACE_CACHE_MAX_ENTRIES = 1000
+
 type ClientInfo = { name: string; version?: string }
+
+const defaultNamespaceCache = new Map<
+	string,
+	{ namespace: string; expiresAt: number }
+>()
+
+// Stateless HTTP builds a server per request, so cache per isolate to keep the session lookup off most calls.
+async function defaultNamespaceFor(
+	bearerToken: string,
+	apiUrl: string,
+): Promise<string> {
+	const cached = defaultNamespaceCache.get(bearerToken)
+	if (cached && cached.expiresAt > Date.now()) return cached.namespace
+
+	const namespace = await fetchSession(bearerToken, apiUrl)
+		.then(accessibleDefaultNamespace)
+		.catch(() => undefined)
+	if (!namespace) return DEFAULT_NAMESPACE
+
+	if (defaultNamespaceCache.size >= DEFAULT_NAMESPACE_CACHE_MAX_ENTRIES) {
+		defaultNamespaceCache.clear()
+	}
+	defaultNamespaceCache.set(bearerToken, {
+		namespace,
+		expiresAt: Date.now() + DEFAULT_NAMESPACE_CACHE_TTL_MS,
+	})
+	return namespace
+}
 
 function clientInfoFromContext(context: ServerContext): ClientInfo | null {
 	const envelope = context.mcpReq.envelope
@@ -51,7 +83,7 @@ export function createSupermemoryServer(
 	const server = new McpServer(
 		{
 			name: "supermemory",
-			version: "1.0.0",
+			version: "1.0.2",
 		},
 		{ instructions: SERVER_INSTRUCTIONS },
 	)
@@ -66,8 +98,10 @@ export function createSupermemoryServer(
 		spaceState.setActiveNamespace(namespace)
 	const resolveSelectedNamespace = (explicit?: string) =>
 		resolveSpaceNamespace(explicit, getActiveNamespace)
+	const getDefaultNamespace = () =>
+		defaultNamespaceFor(actor.bearerToken, apiUrl)
 	const resolveNamespace = async (explicit?: string) =>
-		(await resolveSelectedNamespace(explicit)) ?? DEFAULT_NAMESPACE
+		(await resolveSelectedNamespace(explicit)) ?? (await getDefaultNamespace())
 	const createUploadSession = async (namespace: string) => {
 		const uploadId = crypto.randomUUID()
 		const uploadToken = [crypto.randomUUID(), crypto.randomUUID()]
@@ -106,14 +140,25 @@ export function createSupermemoryServer(
 		} catch {}
 	}
 
-	registerProfileResource(server, getClient, resolveSelectedNamespace)
+	registerProfileResource(
+		server,
+		getClient,
+		resolveSelectedNamespace,
+		getDefaultNamespace,
+	)
 	registerNamespacesResource(
 		server,
 		() => getClient(),
 		resolveSelectedNamespace,
+		getDefaultNamespace,
 	)
 	registerWidgetResource(server, mcpOrigin)
-	registerContextPrompt(server, getClient, resolveSelectedNamespace)
+	registerContextPrompt(
+		server,
+		getClient,
+		resolveSelectedNamespace,
+		getDefaultNamespace,
+	)
 
 	return server
 }

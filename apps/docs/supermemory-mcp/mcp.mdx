@@ -1,6 +1,6 @@
 ---
 title: "Overview"
-description: "Give every MCP-compatible assistant shared memory, team spaces, and interactive workflows"
+description: "The Supermemory MCP server gives every MCP-compatible assistant one shared memory. Search and save knowledge, upload source files and work in spaces."
 icon: "/icons/hugeicons/ai-brain-01.svg"
 ---
 
@@ -46,23 +46,25 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 | Tool | Use it for | Inputs | Result |
 | --- | --- | --- | --- |
-| `search_memory` | Semantic recall from one space | `query` (required), `containerTag` | Matching memories |
-| `get_profile` | Stable and recent profile context for one space | `containerTag` | Profile facts |
+| `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
+| `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
 | `add_memory` | Save information | `content` (required), `namespace`, optional `metadata` | Save confirmation |
-| `forget_memory` | Forget outdated information | `content` (required), `namespace` | Forget confirmation |
-| `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `containerTag` | Document IDs, titles, types, status, dates, and summaries |
-| `get_document` | Read the available content of one document | `documentId` (required) | Document metadata, summary, and available content |
-| `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `containerTag` | Memory IDs, text, versions, and source document IDs |
+| `forget_memory` | Forget outdated information after the user confirms | `ids` or `content`, `namespace`, `confirm` | Forget confirmation, the memories awaiting confirmation, or the closest matches when nothing was forgotten |
+| `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
+| `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
+| `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
 | `list_spaces` | List accessible spaces and resolve a space name to its key | None | Formatted list plus structured `spaces` and `count` fields |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
 
 ### Search
 
-`search_memory` accepts a natural-language query and returns semantically relevant memories. It does not include the space profile. Use `get_profile` when the assistant needs stable facts or recent context that search did not return.
+`search_memory` uses one [metered search](/overview/billing) to find both extracted memories and document passages, including uploads indexed as SuperRAG. Ask one question; you don't need to know how the source was ingested. The text response separates matching memories from passages and shows their sources when available.
+
+For structured responses, `results` and `total` still refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. This option changes the output format, not the search. Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document` to read the source.
 
 Use the retrieval tools for different questions:
 
-- Use `search_memory` to answer a question from remembered context.
+- Use `search_memory` to find a remembered fact or a relevant passage from a source.
 - Use `get_profile` for who-the-user-is, preferences, and recent context.
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
 - Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
@@ -71,13 +73,19 @@ Use the retrieval tools for different questions:
 
 ### Save or forget
 
-`add_memory` saves the supplied `content`. Use `forget_memory` when a fact is outdated or should be removed. Both tools use the active space unless you pass `namespace`. The deprecated `containerTag` input and `add_memory` with `action: "forget"` remain supported for existing clients. Because the legacy action can remove information, `add_memory` retains its destructive safety annotation.
+`add_memory` saves the supplied `content`. To forget an extracted fact, pass its memory ID to `forget_memory`. If a memory and its source passage have nearly identical text, search may return only the passage and its document ID. Use `list_memories` in the same namespace to look for the fact and get its memory ID. Pure SuperRAG content has no extracted memory to forget.
+
+`forget_memory` also accepts `content` instead of IDs. It searches memories only and forgets an exact text match among the closest five candidates; otherwise it deletes nothing and returns any candidates with their IDs. Forgetting a memory does not delete its source document, so the original passage can still be returned.
+
+Space-aware tools use the active space unless you pass `namespace`. `add_memory` only adds information, so it is annotated as non-destructive; `forget_memory` is the only tool that removes memories and carries the destructive annotation. The deprecated `containerTag` input remains supported for existing clients.
 
 If the content is already final, the assistant should use `add_memory`. If you want to review, edit, or choose a space before saving, it should open the `guided-save` widget instead.
 
 ### Access control
 
 `who_am_i` returns the current identity, role, access type, granted scope, and active space. `list_spaces` returns only spaces the authenticated account can access, with names, keys, document and memory counts, and recent activity.
+
+Reconnecting a client does not show the authorization page again. To change a connected app's permission or scope, open the [Agents page](https://console.supermemory.ai/agents) in the console and choose **Edit access** from the app's row. Choose **Disconnect memory** to revoke its access; the next connection asks for approval again.
 
 ## Interactive widgets
 

@@ -8,6 +8,7 @@ import asyncio
 import inspect
 import os
 import re
+import warnings
 from typing import Any, AsyncGenerator, Dict, List, Literal, Optional
 
 from loguru import logger
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field
 from .exceptions import ConfigurationError, MemoryRetrievalError
 from .utils import (
     _field,
+    _memory_text,
     deduplicate_memories,
     escape_memory_delimiters,
     format_memories_to_text,
@@ -34,6 +36,9 @@ except ImportError:
 # XML tags for memory injection
 MEMORY_TAG_START = "<user_memories>"
 MEMORY_TAG_END = "</user_memories>"
+
+_container_tag_warned = False
+_container_tags_warned = False
 
 
 class SupermemoryCartesiaAgent:
@@ -59,7 +64,7 @@ class SupermemoryCartesiaAgent:
         memory_agent = SupermemoryCartesiaAgent(
             agent=base_agent,
             api_key=os.getenv("SUPERMEMORY_API_KEY"),
-            container_tag="user-123",
+            namespace="user-123",
             custom_id="conversation-456",
         )
         ```
@@ -85,9 +90,10 @@ class SupermemoryCartesiaAgent:
         *,
         agent: Any,
         api_key: Optional[str] = None,
-        container_tag: str,
+        namespace: Optional[str] = None,
         custom_id: str,
         add_memory: Literal["always", "never"] = "always",
+        container_tag: Optional[str] = None,
         container_tags: Optional[List[str]] = None,
         config: Optional[MemoryConfig] = None,
         base_url: Optional[str] = None,
@@ -97,27 +103,46 @@ class SupermemoryCartesiaAgent:
         Args:
             agent: The inner Cartesia Line agent to wrap.
             api_key: Supermemory API key (or SUPERMEMORY_API_KEY env var).
-            container_tag: Primary container tag for memory scoping (e.g., user ID).
-            custom_id: Required. Custom ID to store all conversation messages in the same document.
-                      Useful for grouping multi-turn conversations (e.g., call ID, conversation ID).
+            namespace: Supermemory namespace for memory scoping (e.g., user ID).
+            custom_id: Required. Document ID that groups all messages of a conversation
+                      (e.g., call ID, conversation ID).
             add_memory: Memory persistence mode - "always" (default) or "never".
-            container_tags: Optional list of additional container tags for
-                           organization/categorization (e.g., ["org-acme", "prod"]).
+            container_tag: Deprecated alias for namespace.
+            container_tags: Deprecated and ignored; a v5 document lives in one namespace.
             config: Memory retrieval configuration.
             base_url: Optional custom Supermemory API URL.
 
         Raises:
-            ConfigurationError: If API key, container_tag, or custom_id is missing.
+            ConfigurationError: If API key, namespace, or custom_id is missing.
         """
+        global _container_tag_warned, _container_tags_warned
+        if container_tag is not None:
+            if namespace is not None and namespace != container_tag:
+                raise ConfigurationError(
+                    "Pass either namespace or container_tag, not both with different values"
+                )
+            if not _container_tag_warned:
+                _container_tag_warned = True
+                warnings.warn(
+                    "supermemory-cartesia: container_tag is deprecated, use namespace",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+            namespace = container_tag
+        if container_tags and not _container_tags_warned:
+            _container_tags_warned = True
+            warnings.warn(
+                "supermemory-cartesia: container_tags is deprecated and ignored; "
+                "messages are stored only in namespace",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
         self.agent = agent
-        self.container_tag = container_tag
+        self.namespace = namespace
+        self.container_tag = namespace
         self.custom_id = custom_id
         self.add_memory = add_memory
-
-        # Build container tags list: primary tag first, then additional tags
-        self.container_tags = [container_tag]
-        if container_tags:
-            self.container_tags.extend(container_tags)
 
         self.config = config or SupermemoryCartesiaAgent.MemoryConfig()
 
@@ -127,8 +152,8 @@ class SupermemoryCartesiaAgent:
                 "API key required. Set SUPERMEMORY_API_KEY or pass api_key."
             )
 
-        if not container_tag:
-            raise ConfigurationError("container_tag is required")
+        if not namespace:
+            raise ConfigurationError("namespace is required")
 
         if not custom_id or not custom_id.strip():
             raise ConfigurationError(
@@ -143,7 +168,7 @@ class SupermemoryCartesiaAgent:
                     api_key=self.api_key,
                     base_url=base_url,
                 )
-                logger.info(f"[Supermemory] Initialized client for container_tag={container_tag}, all_tags={self.container_tags}")
+                logger.info(f"[Supermemory] Initialized client for namespace={namespace}")
             except Exception as e:
                 logger.error(f"[Supermemory] Failed to initialize client: {e}")
 
@@ -159,27 +184,39 @@ class SupermemoryCartesiaAgent:
         try:
             logger.info(f"[Supermemory] Retrieving memories for query: {query[:50]}...")
 
-            # One profile call: static + dynamic, and (when mode/query allow)
-            # search_results via `q` — keeps a single round trip for latency.
-            kwargs: Dict[str, Any] = {"container_tag": self.container_tags[0]}
-            if self.config.mode != "profile" and query:
-                kwargs["q"] = query
-                kwargs["threshold"] = self.config.search_threshold
+            calls = [self._supermemory_client.profile(self.namespace)]
+            if self.config.mode != "profile" and query.strip():
+                calls.append(
+                    self._supermemory_client.search(
+                        self.namespace,
+                        query=query,
+                        search_mode="memories",
+                        limit=min(self.config.search_limit, 100),
+                        threshold=self.config.search_threshold,
+                    )
+                )
 
-            response = await asyncio.wait_for(
-                self._supermemory_client.profile(**kwargs),
-                timeout=10.0,
+            responses = await asyncio.wait_for(
+                asyncio.gather(*calls, return_exceptions=True), timeout=10.0
             )
+            for result in responses:
+                if isinstance(result, BaseException):
+                    raise result
+            response = responses[0]
+            search_response = responses[1] if len(responses) > 1 else None
 
-            # A user with no stored memories yet gets a null profile back, which
-            # is a normal case, not an error. Guard against it so we return an
-            # empty profile instead of raising AttributeError on response.profile.
             profile = _field(response, "profile")
-            profile_static = list(_field(profile, "static", default=[]) or [])
-            profile_dynamic = list(_field(profile, "dynamic", default=[]) or [])
+            profile_static = [
+                text
+                for item in _field(profile, "static", default=[]) or []
+                if (text := _memory_text(item))
+            ]
+            profile_dynamic = [
+                text
+                for item in _field(profile, "dynamic", default=[]) or []
+                if (text := _memory_text(item))
+            ]
 
-            search_results: List[Any] = []
-            search_response = _field(response, "search_results", "searchResults")
             raw_search_results = _field(search_response, "results", default=[]) or []
             search_results = list(raw_search_results)[: self.config.search_limit]
 
@@ -219,20 +256,14 @@ class SupermemoryCartesiaAgent:
                 elif role == "assistant":
                     lines.append(f"Assistant: {content}")
 
-            logger.info(f"[Supermemory] Storing {len(messages)} messages to containers={self.container_tags}")
+            logger.info(f"[Supermemory] Storing {len(messages)} messages to namespace={self.namespace}")
 
-            # Build kwargs for add() call
-            add_kwargs: Dict[str, Any] = {
-                "content": "\n".join(lines),
-                "container_tags": self.container_tags,
-                "metadata": {"platform": "cartesia"},
-            }
-
-            # Use custom_id for document grouping (required field)
-            add_kwargs["custom_id"] = self.custom_id
-            logger.info(f"[Supermemory] Using custom_id={self.custom_id} for document grouping")
-
-            await self._supermemory_client.add(**add_kwargs)
+            await self._supermemory_client.add(
+                self.namespace,
+                content="\n".join(lines),
+                id=self.custom_id,
+                metadata={"platform": "cartesia"},
+            )
 
             logger.info(f"[Supermemory] Successfully stored {len(messages)} messages")
 
@@ -477,12 +508,12 @@ class SupermemoryCartesiaAgent:
         Yields:
             Output events from the wrapped agent.
         """
-        try:
-            if type(event).__name__ == "UserTurnEnded":
+        if type(event).__name__ == "UserTurnEnded":
+            memory_context = None
+            try:
                 logger.info("[Supermemory] Processing UserTurnEnded event")
                 event, memory_context = await self._enrich_event_with_memories(event)
 
-                # Store conversation in background
                 if hasattr(event, 'history') and event.history:
                     new_messages = self._new_history_messages(event.history)
                     if new_messages:
@@ -505,15 +536,12 @@ class SupermemoryCartesiaAgent:
                         task = asyncio.create_task(self._store_messages(new_messages))
                         self._background_tasks.add(task)
                         task.add_done_callback(self._background_tasks.discard)
+            except Exception as e:
+                logger.error(f"[Supermemory] Failed to enrich or queue the conversation turn: {e}")
 
-                async for output in self._process_agent(env, event, memory_context):
-                    yield output
-            else:
-                async for output in self.agent.process(env, event):
-                    yield output
-
-        except Exception as e:
-            logger.error(f"[Supermemory] Error in process: {e}")
+            async for output in self._process_agent(env, event, memory_context):
+                yield output
+        else:
             async for output in self.agent.process(env, event):
                 yield output
 

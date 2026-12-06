@@ -1,6 +1,6 @@
 ---
 title: "Quickstart"
-description: "Ingest a conversation and a document, retrieve them three ways, then wire it into a chat harness."
+description: "Ingest a conversation and a document, retrieve them three ways (document search, memory graph, user profile), then build a chat app that remembers."
 icon: "/icons/hugeicons/play.svg"
 ---
 
@@ -97,13 +97,14 @@ print(conv.id, conv.status)  # e.g. "queued"
 ```
 
 ```bash curl
-curl -X POST "https://api.supermemory.ai/ns/user_4f8a/document?dreaming=instant" \
+curl -X POST "https://api.supermemory.ai/ns/user_4f8a/document" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "content": "user: Just got back from Tokyo — the team offsite went great.\nassistant: Glad it went well! Anything stand out?\nuser: Sarah presented the Q3 roadmap at the offsite.\nassistant: Sounds like a big moment for her.\nuser: She is being promoted to VP of Product.\nassistant: Congrats to Sarah — that is huge.\nuser: I need a gift idea for my VP of Product.\nassistant: Happy to help brainstorm something personal.",
     "id": "chat_offsite_2026",
-    "metadata": { "type": "conversation" }
+    "metadata": { "type": "conversation" },
+    "dreaming": "instant"
   }'
 ```
 </CodeGroup>
@@ -164,20 +165,21 @@ print(doc.id, doc.status)
 ```
 
 ```bash curl
-curl -X POST "https://api.supermemory.ai/ns/user_4f8a/document?taskType=superrag" \
+curl -X POST "https://api.supermemory.ai/ns/user_4f8a/document" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "content": "# Team notes — gifts & recognition\n\nWhen someone is promoted to VP or above, the company recommends a thoughtful gift in the $75–$150 range. Experiences tied to recent team milestones land better than generic swag.\n\nFor product leadership, books on platform strategy or a dinner near the last offsite city are common picks. Tokyo offsites often inspire travel-themed gifts.",
     "id": "doc_gift_policy",
-    "metadata": { "type": "document", "source": "handbook" }
+    "metadata": { "type": "document", "source": "handbook" },
+    "taskType": "superrag"
   }'
 ```
 </CodeGroup>
 
 ## 3. Wait until both are `done`
 
-Poll document status. With **`dreaming: "instant"`**, once `system.status` is `done` the document is indexed **and** memories for that document should be available for search and profiles (`queued → extracting → … → done`).
+Poll each document. `system.status` reaches `done` once the content is indexed and searchable (`queued → extracting → … → done`). Memories are ready when `system.dreamingStatus` is also `done`; it reads `dreaming` while they are generated. **`dreaming: "instant"`** starts memory generation right away instead of waiting for the next batch.
 
 > Note that the preferred way is to have `dreaming: dynamic`. supermemory charges one extra operation for instant dreaming. Instant is good for one off tests, setup, debugging and benchmarking.
 
@@ -186,7 +188,8 @@ Poll document status. With **`dreaming: "instant"`**, once `system.status` is `d
 async function waitUntilDone(id: string) {
   for (;;) {
     const d = await supermemory.documents.get(user, id);
-    if (d.system.status === "done" || d.system.status === "failed") return d;
+    if (d.system.status === "failed") return d;
+    if (d.system.status === "done" && d.system.dreamingStatus === "done") return d;
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
@@ -202,7 +205,9 @@ import time
 def wait_until_done(doc_id: str):
     while True:
         d = client.documents.get(user, doc_id)
-        if d.system.status in ("done", "failed"):
+        if d.system.status == "failed":
+            return d
+        if d.system.status == "done" and d.system.dreaming_status == "done":
             return d
         time.sleep(1.5)
 
@@ -215,7 +220,7 @@ print("ready to search")
 # replace DOC_ID with each document id from the add responses
 curl "https://api.supermemory.ai/ns/user_4f8a/document/DOC_ID" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY"
-# repeat until "system": { "status": "done" }
+# repeat until "system": { "status": "done", "dreamingStatus": "done" }
 ```
 </CodeGroup>
 
@@ -253,10 +258,14 @@ for hit in rag.results:
 ```
 
 ```bash curl
-curl -X POST "https://api.supermemory.ai/ns/user_4f8a/search?searchMode=chunks&limit=3" \
+curl -X POST "https://api.supermemory.ai/ns/user_4f8a/search" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{ "query": "gift ideas for a VP promotion after a Tokyo offsite" }'
+  -d '{
+    "query": "gift ideas for a VP promotion after a Tokyo offsite",
+    "searchMode": "chunks",
+    "limit": 3
+  }'
 ```
 </CodeGroup>
 
@@ -300,12 +309,14 @@ print(memories.to_json())
 ```
 
 ```bash curl
-curl -X POST "https://api.supermemory.ai/ns/user_4f8a/search?searchMode=memories&limit=5" \
+curl -X POST "https://api.supermemory.ai/ns/user_4f8a/search" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "query": "What gift should I get, and why?",
-    "include": { "related": true }
+    "searchMode": "memories",
+    "include": { "related": true },
+    "limit": 5
   }'
 ```
 </CodeGroup>

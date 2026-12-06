@@ -53,7 +53,7 @@ const response = await agent.generate("What do you know about me?")
 
   ```typescript
   const agent = new Agent(withSupermemory(
-    { id: "my-assistant", model: openai("gpt-4o"), ... },
+    { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), ... },
     {
       namespace: "user-123",
       id: "conv-456",
@@ -69,7 +69,7 @@ const response = await agent.generate("What do you know about me?")
 
 The Mastra integration uses Mastra's native [Processor](https://mastra.ai/docs/agents/processors) interface:
 
-1. **Input Processor** - Fetches relevant memories from Supermemory and injects them into the system prompt before the LLM call
+1. **Input Processor** - Fetches memories once per user turn and appends them to that turn's user message, leaving the instructions untouched so prompt caching keeps working. The profile is fetched once per thread and never refreshed; newer facts come through each turn's search. Recall has a 3 second budget; on failure the agent runs without memories for that turn. With Mastra Memory, the block is saved as part of the stored user message, so later turns replay the same bytes.
 2. **Output Processor** - Optionally saves the conversation to Supermemory after generation completes
 
 ```mermaid
@@ -85,7 +85,7 @@ sequenceDiagram
     Agent->>InputProcessor: Process input
     InputProcessor->>Supermemory: Fetch memories
     Supermemory-->>InputProcessor: Return memories
-    InputProcessor->>Agent: Inject into system prompt
+    InputProcessor->>Agent: Append to the user message
     Agent->>LLM: Generate response
     LLM-->>Agent: Return response
     Agent->>OutputProcessor: Process output
@@ -140,6 +140,7 @@ const agent = new Agent(withSupermemory(config, {
   id: "conv-456",
   mode: "full",
 }))
+```
 
 ### Mode Comparison
 
@@ -157,7 +158,7 @@ Conversation saving is enabled by default (`addMemory: "always"`). Messages are 
 
 ```typescript
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "conv-456",  // Required: groups messages for contextual memory
@@ -173,7 +174,7 @@ To disable automatic saving:
 
 ```typescript
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "conv-456",
@@ -192,6 +193,7 @@ Customize how memories are formatted and injected. The template receives `userMe
 import { Agent } from "@mastra/core/agent"
 import { withSupermemory } from "@supermemory/tools/mastra"
 import type { MemoryPromptData } from "@supermemory/tools/mastra"
+import { openai } from "@ai-sdk/openai"
 
 const claudePrompt = (data: MemoryPromptData) => `
 <context>
@@ -205,7 +207,7 @@ const claudePrompt = (data: MemoryPromptData) => `
 `.trim()
 
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "conv-456",
@@ -306,7 +308,7 @@ import { withSupermemory } from "@supermemory/tools/mastra"
 import { openai } from "@ai-sdk/openai"
 
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "fallback-conv",  // Used only when RequestContext doesn't provide a threadId
@@ -334,7 +336,7 @@ Enable detailed logging for debugging:
 
 ```typescript
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "conv-456",
@@ -344,8 +346,7 @@ const agent = new Agent(withSupermemory(
 
 // Console output:
 // [supermemory] Starting memory search { namespace: "user-123", mode: "profile" }
-// [supermemory] Found 5 memories
-// [supermemory] Injected memories into system prompt { length: 1523 }
+// [supermemory] Memory search completed { memoryCountStatic: 3, memoryCountDynamic: 2 }
 ```
 
 ---
@@ -361,6 +362,8 @@ The wrapper correctly merges with existing processors in the config:
 const agent = new Agent(withSupermemory(
   {
     id: "my-assistant",
+    name: "My Assistant",
+    instructions: "You are a helpful assistant.",
     model: openai("gpt-4o"),
     inputProcessors: [myLoggingProcessor],
     outputProcessors: [myAnalyticsProcessor],
@@ -461,7 +464,7 @@ Processors gracefully handle errors without breaking the agent:
 ```typescript
 // Missing API key throws immediately
 const agent = new Agent(withSupermemory(
-  { id: "my-assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
     namespace: "user-123",
     id: "conv-456",
