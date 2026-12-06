@@ -1,0 +1,23 @@
+{
+	"name": "supermemory",
+	"version": "1.0.0",
+	"description": "Supermemory agent skills: v5 Memory API and SDKs, hosted MCP (OAuth), and framework integrations from this monorepo.",
+	"author": {
+		"name": "Supermemory",
+		"email": "support@supermemory.ai"
+	},
+	"homepage": "https://supermemory.ai",
+	"repository": "https://github.com/supermemoryai/supermemory",
+	"license": "MIT",
+	"keywords": [
+		"supermemory",
+		"memory",
+		"rag",
+		"profile",
+		"mcp",
+		"agents",
+		"typescript",
+		"python"
+	],
+	"privacyPolicyUrl": "https://supermemory.ai/privacy/"
+}
