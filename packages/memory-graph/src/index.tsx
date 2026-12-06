@@ -12,6 +12,8 @@ export { ViewportState } from "./canvas/viewport.js"
 export { SpatialIndex } from "./canvas/hit-test.js"
 export { VersionChainIndex } from "./canvas/version-chain.js"
 
+export { graphPageToDocuments } from "./graph-page.js"
+
 // Constants
 export {
 	DEFAULT_COLORS,
@@ -41,10 +43,13 @@ export type {
 	ChainEntry,
 } from "./types.js"
 
-// Backward-compatible API types
+// API types
 export type {
 	DocumentWithMemories,
 	MemoryEntry,
-	DocumentsResponse,
+	GraphPage,
+	GraphPageDocumentNode,
+	GraphPageEdge,
+	GraphPageMemoryNode,
 	MemoryRelation,
 } from "./api-types.js"

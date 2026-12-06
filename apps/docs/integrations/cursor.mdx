@@ -1,7 +1,7 @@
 ---
 title: "Cursor"
 sidebarTitle: "Cursor"
-description: "cursor-supermemory: persistent memory across your Cursor chats"
+description: "The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it with /add-plugin or the Marketplace."
 icon: "/images/cursor-logo.svg"
 ---
 
@@ -114,7 +114,7 @@ The plugin proxies the hosted [Supermemory MCP](/supermemory-mcp/mcp) server (`h
 | `list_documents` / `get_document` | Browse and read stored documents |
 | `list_spaces` / `who_am_i` | Resolve a named space, or report the active account and space |
 
-Pass `containerTag` on every call, using the tag from the `<supermemory-context>` block the session-start hook injects. Without it, the hosted server uses the account's active space, and this project's hook recall will not find the memory. Config lives in files rather than tools: see [Configuration](#configuration) or run `/supermemory-config`.
+Pass `namespace` on every call, using the repository tag from the `<supermemory-context>` block the session-start hook injects. Without it, the hosted server uses the account's active space, and this project's hook recall will not find the memory. Config lives in files rather than tools: see [Configuration](#configuration) or run `/supermemory-config`.
 
 ## Container tags
 

@@ -8,6 +8,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"who_am_i",
 		{
+			title: "Who Am I",
 			description:
 				"Get the current Supermemory account context, including user identity, role, access type, permissions, scope, and active space. Use this when the user asks who they are, what access they have, or which space is currently active. Use list_spaces instead when the user asks which spaces are available.",
 			inputSchema: z.object({}),

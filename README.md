@@ -199,58 +199,63 @@ npm install supermemory    # or: pip install supermemory
 
 ### Quickstart
 
+Every call takes the **namespace** first: one per end user (`user_123`). The first write to a namespace creates it.
+
 ```typescript
 import Supermemory from "supermemory";
 
-const client = new Supermemory();
+const client = new Supermemory(); // reads SUPERMEMORY_API_KEY
 
-// Store a conversation
-await client.add({
+// Store a conversation; reuse the id to append to the same document
+await client.add("user_123", {
   content: "User loves TypeScript and prefers functional patterns",
-  containerTag: "user_123",
+  id: "conv_1",
 });
 
-// Get user profile + relevant memories in one call
-const { profile, searchResults } = await client.profile({
-  containerTag: "user_123",
-  q: "What programming style does the user prefer?",
+// The maintained profile for this user
+const { profile } = await client.profile("user_123");
+
+// Memories and document chunks relevant to the current message
+const { results } = await client.search("user_123", {
+  query: "What programming style does the user prefer?",
 });
 
 // profile.static  → ["Loves TypeScript", "Prefers functional patterns"]
 // profile.dynamic → ["Working on API integration"]
-// searchResults   → Relevant memories ranked by similarity
+// results         → Relevant memories and chunks ranked by similarity
 ```
 
 ```python
 from supermemory import Supermemory
 
-client = Supermemory()
+client = Supermemory()  # reads SUPERMEMORY_API_KEY
 
-client.add(
-    content="User loves TypeScript and prefers functional patterns",
-    container_tag="user_123"
-)
+client.add("user_123", content="User loves TypeScript and prefers functional patterns", id="conv_1")
 
-result = client.profile(container_tag="user_123", q="programming style")
+profile = client.profile("user_123")
+response = client.search("user_123", query="programming style")
 
-print(result.profile.static)   # Long-term facts
-print(result.profile.dynamic)  # Recent context
+print(profile.profile.static)   # Long-term facts
+print(profile.profile.dynamic)  # Recent context
+print(response.results)         # Ranked memories and chunks
 ```
 
 Supermemory automatically extracts memories, builds user profiles, and returns relevant context. No embedding pipelines, no vector DB config, no chunking strategies.
 
+**The loop for a chat agent.** Every turn: pull the profile, search with the user's message before replying, then add the turn after replying. Use the same namespace for all three.
+
 ### Framework integrations
 
-Drop-in wrappers for every major AI framework:
+Drop-in wrappers for every major AI framework, from `@supermemory/tools`:
 
 ```typescript
 // Vercel AI SDK
 import { withSupermemory } from "@supermemory/tools/ai-sdk";
-const model = withSupermemory(openai("gpt-4o"), { containerTag: "user_123", customId: "conv-1" });
+const model = withSupermemory(openai("gpt-4o"), { namespace: "user_123", id: "conv_1" });
 
 // Mastra
 import { withSupermemory } from "@supermemory/tools/mastra";
-const agent = new Agent(withSupermemory(config, "user-123", { mode: "full" }));
+const agent = new Agent(withSupermemory(config, { namespace: "user_123", id: "conv_1", mode: "full" }));
 ```
 
 **Vercel AI SDK** · **LangChain** · **LangGraph** · **OpenAI Agents SDK** · **Mastra** · **Agno** · **Claude Memory Tool** · **n8n**
@@ -259,17 +264,15 @@ const agent = new Agent(withSupermemory(config, "user-123", { mode: "full" }));
 
 ```typescript
 // Hybrid (default) — RAG + Memory in one query
-const results = await client.search({
-  q: "how do I deploy?",
-  containerTag: "user_123",
+const hybrid = await client.search("user_123", {
+  query: "how do I deploy?",
   searchMode: "hybrid",
 });
 // Returns deployment docs (RAG) + user's deploy preferences (Memory)
 
 // Memories only
-const results = await client.search({
-  q: "user preferences",
-  containerTag: "user_123",
+const facts = await client.search("user_123", {
+  query: "user preferences",
   searchMode: "memories",
 });
 ```
@@ -279,7 +282,7 @@ const results = await client.search({
 Traditional memory relies on search — you need to know what to ask for. Supermemory automatically maintains a profile for every user:
 
 ```typescript
-const { profile } = await client.profile({ containerTag: "user_123" });
+const { profile } = await client.profile("user_123");
 
 // profile.static  → ["Senior engineer at Acme", "Prefers dark mode", "Uses Vim"]
 // profile.dynamic → ["Working on auth migration", "Debugging rate limits"]
@@ -297,15 +300,16 @@ Real-time webhooks. Documents automatically processed, chunked, and searchable.
 
 ### API at a glance
 
-| Method | Purpose |
-|---|---|
-| `client.add()` | Store content — text, conversations, URLs, HTML |
-| `client.profile()` | User profile + optional search in one call |
-| `client.search()` | Hybrid search across memories and documents (`searchMode`) |
-| `client.search.documents()` | Document search with metadata filters (legacy v3 response shape) |
-| `client.documents.uploadFile()` | Upload PDFs, images, videos, code |
-| `client.documents.list()` | List and filter documents |
-| `client.settings.update()` | Configure memory extraction and chunking |
+| Method | Route | Purpose |
+|---|---|---|
+| `client.add(namespace, { content, id? })` | `POST /ns/{namespace}/document` | Store content — text, conversations, URLs, HTML |
+| `client.profile(namespace)` | `POST /ns/{namespace}/profile` | The user's maintained profile |
+| `client.search(namespace, { query })` | `POST /ns/{namespace}/search` | Hybrid search across memories and chunks (`searchMode`) |
+| `client.documents.uploadFile(namespace, { file })` | `POST /ns/{namespace}/document/file` | Upload PDFs, images, videos, code |
+| `client.list(namespace, "documents")` | `POST /ns/{namespace}/list/documents` | List and filter documents |
+| `client.memories.forget(namespace, { ids })` | `DELETE /ns/{namespace}/memories` | Forget specific memories |
+
+Do not use the legacy `/v3` and `/v4` routes or `containerTag`: they shut down on December 31, 2026. To upgrade existing code, run `npx supermemory@latest migrate`.
 
 Full API reference → [supermemory.ai/docs](https://supermemory.ai/docs)
 
@@ -330,7 +334,7 @@ First boot sets up the embedded Supermemory graph engine, local embeddings, and 
 ```typescript
 const client = new Supermemory({
   apiKey: "sm_...",
-  baseURL: "http://localhost:6767", // that's the only change
+  baseUrl: "http://localhost:6767", // that's the only change
 });
 ```
 
@@ -338,7 +342,7 @@ const client = new Supermemory({
 - **Embeddings** — local `Xenova/bge-base-en-v1.5` by default (no API key); optionally OpenAI, Gemini, or Ollama. Same provider stack as cloud.
 - **Offline text memories if you want** — point it at Ollama (`gpt-oss:20b` works great), disable telemetry with `SUPERMEMORY_DISABLE_TELEMETRY=1`, and use local text or file inputs after the first embedding-model download. URL ingestion uses a hosted reader service.
 - **Your data, one directory** — everything lives in `~/.supermemory`, easy to back up or move.
-- **Same API as the platform** — prototype locally, ship on the hosted platform by changing `baseURL`.
+- **Same API as the platform** — prototype locally, ship on the hosted platform by changing `baseUrl`.
 
 ### Run with Docker
 

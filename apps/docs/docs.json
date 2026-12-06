@@ -1,7 +1,7 @@
 {
 	"$schema": "https://mintlify.com/docs.json",
 	"banner": {
-		"content": "**v3 and v4 are deprecated and will be shut down on December 31, 2026.** Move to v5 before then. [Read the migration guide](/migration/api-v5).",
+		"content": "**v3 and v4 are deprecated and will be shut down on December 31, 2026.** Move to v5 before then. [Read the migration guide](https://supermemory.ai/docs/migration/api-v5).",
 		"dismissible": true
 	},
 	"api": {
@@ -10,7 +10,7 @@
 			"languages": ["typescript", "python", "bash"],
 			"prefill": true
 		},
-		"openapi": "https://api.supermemory.ai/v4/openapi"
+		"openapi": "https://api.supermemory.ai/v5/openapi"
 	},
 	"background": {
 		"color": {
@@ -76,7 +76,7 @@
 	"navbar": {
 		"links": [
 			{
-				"href": "https://supermemory.ai/changelog",
+				"href": "https://supermemory.ai/changelog/",
 				"label": "Changelog"
 			},
 			{
@@ -451,6 +451,7 @@
 											"GET /ns/{namespace}/document/{id}",
 											"GET /ns/{namespace}/memories/{id}",
 											"POST /ns/{namespace}/list/{type}",
+											"POST /ns/{namespace}/graph",
 											"DELETE /ns/{namespace}/document",
 											"DELETE /ns/{namespace}/memories",
 											"DELETE /ns/{namespace}/memories/semantic"
@@ -1249,6 +1250,41 @@
 		{
 			"source": "/smfs/providers/Dockerfile",
 			"destination": "/"
+		},
+		{
+			"destination": "/connectors/overview",
+			"permanent": true,
+			"source": "/connectors"
+		},
+		{
+			"source": "/docs/:slug*",
+			"destination": "/:slug*",
+			"permanent": true
+		},
+		{
+			"source": "/memory-graph/troubleshooting",
+			"destination": "/integrations/memory-graph",
+			"permanent": true
+		},
+		{
+			"source": "/concepts/memory-graph",
+			"destination": "/concepts/graph-memory",
+			"permanent": true
+		},
+		{
+			"source": "/integrations/mcp",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/supermemory-mcp/overview",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/self-host",
+			"destination": "/self-hosting/overview",
+			"permanent": true
 		}
 	],
 	"styling": {
