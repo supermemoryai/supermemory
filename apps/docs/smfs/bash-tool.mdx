@@ -5,7 +5,7 @@ description: "@supermemory/bash. The SMFS idea wrapped as a single agent tool, f
 icon: "/icons/hugeicons/command-line.svg"
 ---
 
-`@supermemory/bash` is the SMFS idea wrapped as a single agent tool: `run_bash(command)`. The "filesystem" is your Supermemory container. Runs anywhere TypeScript runs. Cloudflare Workers, AWS Lambda, Vercel, Node, the browser. No mount, no FUSE, no local disk.
+`@supermemory/bash` is the SMFS idea wrapped as a single agent tool: `run_bash(command)`. The "filesystem" is a Supermemory namespace. Runs anywhere TypeScript runs. Cloudflare Workers, AWS Lambda, Vercel, Node, the browser. No mount, no FUSE, no local disk.
 
 Reach for the Bash Tool when your agent runs somewhere it can't mount a real filesystem.
 
@@ -28,7 +28,7 @@ import { createBash } from "@supermemory/bash";
 
 const { bash, toolDescription } = await createBash({
   apiKey: process.env.SUPERMEMORY_API_KEY!,
-  containerTag: "user_42",
+  namespace: "user_42",
 });
 
 const result = await bash.exec("ls /");
@@ -53,7 +53,7 @@ import { z } from "zod";
 
 const { bash, toolDescription } = await createBash({
   apiKey: process.env.SUPERMEMORY_API_KEY!,
-  containerTag: "user_42",
+  namespace: "user_42",
 });
 
 const result = await generateText({
@@ -77,7 +77,7 @@ import Anthropic from "@anthropic-ai/sdk";
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
 const { bash, toolDescription } = await createBash({
   apiKey: process.env.SUPERMEMORY_API_KEY!,
-  containerTag: "user_42",
+  namespace: "user_42",
 });
 
 const response = await client.messages.create({
@@ -106,7 +106,7 @@ import OpenAI from "openai";
 const client = new OpenAI();
 const { bash, toolDescription } = await createBash({
   apiKey: process.env.SUPERMEMORY_API_KEY!,
-  containerTag: "user_42",
+  namespace: "user_42",
 });
 
 const response = await client.chat.completions.create({
@@ -131,17 +131,17 @@ const response = await client.chat.completions.create({
 
 ## Memory
 
-The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction:
+The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (the namespace must already exist, so write a file first in a new one):
 
 ```typescript
-const { configureMemoryPaths } = await createBash({ apiKey, containerTag });
+const { configureMemoryPaths } = await createBash({ apiKey, namespace });
 
 await configureMemoryPaths(["/notes/", "/journal.md"]);
 ```
 
 Trailing `/` matches recursively. No slash matches an exact file. Pass `[]` to disable memory generation.
 
-The container also exposes a virtual `profile.md` at the root: a live digest of everything in the container. Read it once at the start of a session to give the model context without walking every file.
+The namespace also exposes a virtual `profile.md` at the root: a live digest of everything in the namespace. Read it once at the start of a session to give the model context without walking every file.
 
 ```typescript
 const { stdout } = await bash.exec("cat /profile.md");
@@ -168,7 +168,7 @@ Standard Unix surface, plus one custom command. Each does what you'd expect.
 ### Search and text
 
 - `grep`: literal substring match against a known path
-- `sgrep <query> [path]`: **semantic** search across the container. Trailing `/` on path scopes to a directory. No path searches everything.
+- `sgrep <query> [path]`: **semantic** search across the namespace. Trailing `/` on path scopes to a directory. No path searches everything.
 - `find`: search by name or properties
 - `head`, `tail`: first or last N lines
 - `wc`: word, line, byte counts
@@ -188,14 +188,14 @@ Standard Unix surface, plus one custom command. Each does what you'd expect.
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `apiKey` | required | Supermemory API key |
-| `containerTag` | required | Container to expose as the filesystem |
-| `baseURL` | SDK default | Override the API endpoint |
+| `namespace` | required | Namespace to expose as the filesystem. `containerTag` still works but is deprecated. |
+| `baseURL` | `https://api.supermemory.ai` | Override the API endpoint, for example a self-hosted server |
 | `eagerLoad` | `true` | Warm the path index when the instance starts |
 | `eagerContent` | `true` | Also warm the content cache during eager load |
 | `cacheTtlMs` | `150_000` | Content cache TTL in ms. `null` = never expires (single-writer). `0` = no cache. |
 | `includeDocIds` | `false` | Append a `[doc:<id>]` annotation to each `sgrep` result so you can extract source document IDs from stdout |
 
-Other options (`logger`, plus the `just-bash` pass-throughs `executionLimits` and `env`) exist but aren't part of the supported surface for the SMFS use case. The container is what defines the filesystem; setting extra `env` from the host doesn't change that.
+Other options (`logger`, plus the `just-bash` pass-throughs `executionLimits` and `env`) exist but aren't part of the supported surface for the SMFS use case. The namespace is what defines the filesystem; setting extra `env` from the host doesn't change that.
 
 ## Limitations
 

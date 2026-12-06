@@ -103,7 +103,9 @@ function errorProperties(
 const metadataOnlyMcpEvent: NonNullable<MCPAnalyticsOptions["beforeSend"]> = (
 	event,
 ) => {
-	if (event.event !== "$mcp_tool_call") return null
+	if (!["$mcp_tool_call", "$mcp_unknown_tool"].includes(event.event)) {
+		return null
+	}
 
 	const errorMessage = event.properties.$mcp_error_message
 	const outOfCredits =
