@@ -207,7 +207,7 @@ See [Mount SMFS](/smfs/mount) for setup, or the [provider guides](/smfs/overview
 
 ## Memory
 
-The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (the namespace must already exist, so write a file first in a new one):
+The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (in a new namespace, they apply once the first file is written):
 
 ```python
 result = await create_bash(api_key=api_key, namespace=namespace)
@@ -235,7 +235,7 @@ Pipes (`|`), redirects (`>`, `>>`, `<`), and `&&` / `||` chains work. Only simpl
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `api_key` | required | Supermemory API key |
-| `namespace` | required | Namespace to expose as the filesystem. `container_tag` still works but is deprecated. |
+| `namespace` | required | Namespace to expose as the filesystem. Replaces `container_tag` from 0.0.x; rename it with the same value. |
 | `base_url` | `None` | Override the API endpoint, for example a self-hosted server |
 | `eager_load` | `True` | Warm the path index when the instance starts |
 | `eager_content` | `True` | Also warm the content cache during eager load |
