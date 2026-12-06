@@ -77,6 +77,50 @@ describe("MCP authentication", () => {
 		return fetchSpy
 	}
 
+	function trackedBody(chunks: string[], breakAfter = chunks.length) {
+		const state = { chunksRead: 0, finished: false, cancelled: false }
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (state.chunksRead >= breakAfter && breakAfter < chunks.length) {
+					controller.error(new Error("connection reset"))
+					return
+				}
+				const chunk = chunks[state.chunksRead]
+				if (chunk === undefined) {
+					state.finished = true
+					controller.close()
+					return
+				}
+				state.chunksRead++
+				controller.enqueue(new TextEncoder().encode(chunk))
+			},
+			cancel() {
+				state.cancelled = true
+			},
+		})
+		return { body, state }
+	}
+
+	function slowBody(onEnd: () => void) {
+		const state = { finished: false }
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					return new Promise<void>((resolve) => {
+						setTimeout(() => {
+							onEnd()
+							state.finished = true
+							controller.close()
+							resolve()
+						}, 10)
+					})
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		return { body, state }
+	}
+
 	function startClock() {
 		const origin = Date.now()
 		const clock = vi.spyOn(Date, "now").mockReturnValue(origin)
@@ -222,6 +266,92 @@ describe("MCP authentication", () => {
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		).resolves.toBeNull()
 		expect(fetchSpy).toHaveBeenCalledTimes(1)
+	})
+
+	it("reads an active grant's answer to the end instead of dropping the connection", async () => {
+		const { body, state } = trackedBody(['{"user":{"id":', '"user_test"}}'])
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status: 200 })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).resolves.toMatchObject({ userId: "user_test" })
+		expect(state).toEqual({ chunksRead: 2, finished: true, cancelled: false })
+	})
+
+	it.each([
+		503, 403, 302,
+	])("reads an unanswered check's %i answer to the end before giving up", async (status) => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const { body, state } = trackedBody(["<html>", "upstream error", "</html>"])
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).rejects.toThrow(TransientAuthError)
+		expect(state).toEqual({ chunksRead: 3, finished: true, cancelled: false })
+	})
+
+	it("still admits on a 2xx whose body breaks off after the status", async () => {
+		const { body, state } = trackedBody(['{"user":{"id":', '"user_test"}}'], 1)
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(body, { status: 200 })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).resolves.toMatchObject({ userId: "user_test" })
+		expect(state).toMatchObject({ chunksRead: 1, finished: false })
+	})
+
+	it("settles an unanswered check when its status arrives, not when a slow body ends", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const advance = startClock()
+		const token = await signToken()
+		const slow = slowBody(() => advance(300_100))
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(new Response(slow.body, { status: 503 }))
+		vi.stubGlobal("fetch", fetchSpy)
+		const admit = () => validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+
+		await expect(admit()).resolves.toMatchObject({ userId: "user_test" })
+		advance(299_900)
+		await expect(admit()).resolves.toMatchObject({ userId: "user_test" })
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+		expect(slow.state.finished).toBe(true)
+	})
+
+	it("starts the retry wait when an unanswered check's status arrives, not when its body ends", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const advance = startClock()
+		const token = await signToken()
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(
+				new Response(slowBody(() => advance(110_000)).body, { status: 503 }),
+			)
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+		vi.stubGlobal("fetch", fetchSpy)
+		const admit = () => validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+
+		await admit()
+		advance(100_000)
+		await admit()
+		advance(114_999)
+		await admit()
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+		advance(115_000)
+		await admit()
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
 	})
 
 	it("answers a never-verified token with a transient error, not admission, when the check goes unanswered", async () => {
