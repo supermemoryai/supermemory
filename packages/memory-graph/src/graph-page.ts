@@ -2,8 +2,8 @@ import type {
 	GraphPage,
 	GraphPageMemoryNode,
 	MemoryRelation,
-} from "./api-types"
-import type { GraphApiDocument } from "./api-types"
+} from "./api-types.js"
+import type { GraphApiDocument } from "./api-types.js"
 
 // MemoryGraph takes documents with nested memories, so fold one POST /ns/{namespace}/graph page back into that shape.
 export function graphPageToDocuments(page: GraphPage): GraphApiDocument[] {
