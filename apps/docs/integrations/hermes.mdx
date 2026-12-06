@@ -6,9 +6,9 @@ icon: "/images/hermes.svg"
 ---
 
 
-[Hermes agent](https://github.com/NousResearch/hermes-agent) ships a native **supermemory** memory provider: semantic long-term memory, profile recall, search, explicit memory tools, and session-aware ingest — not a bolt-on script the model might skip. Hermes runs across Telegram, Discord, Slack, WhatsApp, Signal, and the CLI from one gateway.
+The [hermes-supermemory](https://github.com/supermemoryai/hermes-supermemory) plugin is the **supermemory** memory provider for [Hermes agent](https://github.com/NousResearch/hermes-agent): semantic long-term memory, profile recall, search, explicit memory tools, and per-turn conversation capture — not a bolt-on script the model might skip. It previously shipped inside Hermes core and is now maintained by Supermemory as a Hermes plugin. Hermes runs across Telegram, Discord, Slack, WhatsApp, Signal, and the CLI from one gateway.
 
-Hermes also ships with built-in `MEMORY.md` and `USER.md` files. Supermemory adds structure and isolation (profile-scoped and optional multi-container tags), plus retrieval that goes beyond a single flat file.
+Hermes also ships with built-in `MEMORY.md` and `USER.md` files. Supermemory adds structure and isolation (profile-scoped namespaces and optional multi-namespace mode), plus retrieval that goes beyond a single flat file.
 
 ## Get your API key
 
@@ -18,12 +18,12 @@ Create a supermemory API key from the [API Keys](https://console.supermemory.ai/
 ## Install the memory provider
 
 ```bash
-pip install supermemory
-```
-
-```bash
+hermes plugins install supermemoryai/hermes-supermemory
+hermes plugins enable supermemory
 hermes memory setup
 ```
+
+Hermes installs the plugin's dependency, the `supermemory` Python SDK (`>=5.0.0,<6`), into its own environment.
 
 Select **supermemory** when prompted and paste your API key.
 
@@ -41,21 +41,21 @@ echo 'SUPERMEMORY_API_KEY=sm_...' >> ~/.hermes/.env
 Once configured, the provider runs through Hermes’s normal memory lifecycle:
 
 - **Prefetch** — Relevant memory context can be loaded before each turn.
-- **Turn capture** — Cleaned user/assistant turns can be stored after each completed response.
-- **Session ingest** — The full session can be ingested at session end for richer graph updates.
-- **Explicit tools** — Search, store, forget, and profile tools are available to the model when appropriate.
+- **Turn capture** — After each completed turn, the conversation is saved as one document per conversation, rewritten in full, so edits and context compaction never store it twice. Remaining turns are flushed at session end.
+- **Explicit tools** — Search, store, forget, profile, and read-document tools are available to the model when appropriate.
 - **Built-in file memory** — This does not replace `MEMORY.md` / `USER.md`; mirroring behavior depends on Hermes version and config (see upstream README).
 
 ## Tools
 
-Kebab-case names are registered for the agent; snake_case aliases remain supported.
+Only the kebab-case names are registered. 1.x also registered the snake_case names; Hermes now refuses those, and the model retries with the registered names.
 
-| Tool | Alias | Description |
+| Tool | 1.x name | Description |
 |------|-------|-------------|
 | `supermemory-save` | `supermemory_store` | Store an explicit memory. |
 | `supermemory-search` | `supermemory_search` | Search by semantic similarity. |
 | `supermemory-forget` | `supermemory_forget` | Forget a memory by ID or best-match query. |
 | `supermemory-profile` | `supermemory_profile` | Retrieve persistent profile and recent context. |
+| `supermemory-read-document` | `supermemory_read_document` | Read a stored document, such as a past conversation, by the `document_id` from search results. |
 
 ## Commands
 
@@ -70,40 +70,31 @@ hermes memory setup
 These variables configure the supermemory provider (for example in your shell or Hermes env file):
 
 ```bash
-SUPERMEMORY_API_KEY=sm_...              # Required
-SUPERMEMORY_CONTAINER_TAG=hermes-work # Optional: overrides container tag from config
+SUPERMEMORY_API_KEY=sm_...                   # Required
+SUPERMEMORY_NAMESPACE=hermes-work            # Optional: overrides namespace from config
+SUPERMEMORY_BASE_URL=http://localhost:6767   # Optional: API endpoint when base_url is not set in config
 ```
 
-## Multi-container tags
+## Multi-namespace mode
 
-By default, recall and capture use a **single primary** `container_tag` (optionally profile-scoped with `{identity}`). **Multi-container mode** adds extra named tags so the model can read and write specific namespaces — for example work vs personal, or one bucket per project.
+By default, recall and capture use a **single primary** `namespace` (optionally profile-scoped with `{identity}`). **Multi-namespace mode** adds extra named namespaces so the model can read and write specific ones, for example work vs personal, or one per project.
 
-**How to enable** — In `$HERMES_HOME/supermemory.json`, set:
-
-- `enable_custom_container_tags` to `true`
-- `custom_containers` to an array of allowed tag strings (e.g. `work`, `personal`, `project-alpha`)
-- `custom_container_instructions` (recommended) — short guidance the provider injects into the system prompt so Hermes knows **when** to use which tag
-
-Your primary `container_tag` stays the default namespace; listed custom tags are **additional** allowlisted namespaces.
-
-**How it works**
-
-- **`supermemory_search`**, **`supermemory_store`**, **`supermemory_forget`**, and **`supermemory_profile`** accept an optional **`container_tag`** argument. The tag must be either the **primary** `container_tag` (after template resolution) or one of **`custom_containers`**.
-- **Automatic behavior** (turn sync, prefetch, mirroring built-in memory writes, session-end ingest) always uses the **primary** container only — it does not pick a custom tag for you.
-- Instructions in `custom_container_instructions` steer the model toward passing the right `container_tag` on tool calls when the user’s intent matches a namespace (e.g. “check my personal notes” → `personal`).
+- With `enable_custom_namespaces` on, every tool accepts an optional **`namespace`** argument. It must be the **primary** `namespace` (after template resolution) or one of **`custom_namespaces`**.
+- **Automatic behavior** (turn sync, prefetch, mirroring built-in memory writes, session-end ingest) always uses the **primary** namespace only.
+- Instructions in `custom_namespace_instructions` are added to the system prompt and steer the model toward passing the right `namespace` on tool calls (e.g. "check my personal notes" → `personal`).
 
 Example:
 
 ```json
 {
-  "container_tag": "hermes",
-  "enable_custom_container_tags": true,
-  "custom_containers": ["work", "personal", "shared-knowledge"],
-  "custom_container_instructions": "Use work for job and coding context, personal for life and hobbies, shared-knowledge for facts that apply across both."
+  "namespace": "hermes",
+  "enable_custom_namespaces": true,
+  "custom_namespaces": ["work", "personal", "shared-knowledge"],
+  "custom_namespace_instructions": "Use work for job and coding context, personal for life and hobbies, shared-knowledge for facts that apply across both."
 }
 ```
 
-See the [upstream plugin README](https://github.com/NousResearch/hermes-agent/tree/main/plugins/memory/supermemory) for the exact schema and any newer options.
+See the [plugin README](https://github.com/supermemoryai/hermes-supermemory) for the exact schema and any newer options.
 
 ## Config file
 
@@ -111,23 +102,28 @@ Create or edit `$HERMES_HOME/supermemory.json`. Common keys:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `container_tag` | `hermes` | Tag for search/writes; use `{identity}` for profile-scoped tags (e.g. `hermes-{identity}` → `hermes-coder`). |
+| `base_url` | `https://api.supermemory.ai` | API endpoint for hosted or self-hosted Supermemory. Takes priority over `SUPERMEMORY_BASE_URL`. |
+| `namespace` | `hermes` | Namespace for search and writes; use `{identity}` for profile-scoped namespaces (e.g. `hermes-{identity}` → `hermes-coder`). |
+| `memory_scope` | `shared` | Gateway bots only: `user` gives each person their own namespace, `chat` each conversation, `shared` one for everyone. CLI and Desktop always use `namespace`. |
 | `auto_recall` | `true` | Inject memory context before turns. |
 | `auto_capture` | `true` | Store turns after each response. |
-| `max_recall_results` | `10` | Max items merged into context. |
+| `max_recall_results` | `10` | Max search results recalled with the profile (1-20). |
 | `profile_frequency` | `50` | Profile on first turn and every N turns. |
-| `capture_mode` | `all` | How aggressively turns are captured. |
-| `search_mode` | `hybrid` | `hybrid`, `memories`, or `documents`. |
+| `search_mode` | `hybrid` | `hybrid`, `memories`, or `chunks` (`documents` is still accepted as an alias for `chunks`). |
+| `entity_context` | built-in | Extraction guidance passed to Supermemory. |
+| `dreaming` | `dynamic` | `dynamic` groups related conversations before forming memories; `instant` processes each one right away (billed as one extra operation). |
 | `api_timeout` | `5.0` | SDK / ingest timeout (seconds). |
-| `enable_custom_container_tags` | `false` | Set `true` to allow extra namespaces; see [Multi-container tags](#multi-container-tags) above. |
-| `custom_containers` | — | Allowlisted tags beyond the primary `container_tag`. |
-| `custom_container_instructions` | — | Prompt text that explains when to pass `container_tag` on tools. |
+| `enable_custom_namespaces` | `false` | Set `true` to allow extra namespaces; see [Multi-namespace mode](#multi-namespace-mode) above. |
+| `custom_namespaces` | — | Allowlisted namespaces beyond the primary `namespace`. |
+| `custom_namespace_instructions` | — | Prompt text that explains when to pass `namespace` on tools. |
 
-Example profile-scoped container:
+The 1.x names (`container_tag`, `enable_custom_container_tags`, `custom_containers`, `custom_container_instructions`, `SUPERMEMORY_CONTAINER_TAG` and the tools' `container_tag` argument) still work but are deprecated; memories stay under the same name. 1.0.1 saved names from those keys with `-` and `:` changed to `_` (`hermes-coder` became `hermes_coder`), so when you rename such a key to `namespace`, use the underscore spelling to keep reading the same memories.
+
+Example profile-scoped namespace:
 
 ```json
 {
-  "container_tag": "hermes-{identity}",
+  "namespace": "hermes-{identity}",
   "search_mode": "hybrid",
   "auto_recall": true,
   "auto_capture": true
@@ -136,13 +132,21 @@ Example profile-scoped container:
 
 ## Self-hosted API
 
-If you run your own supermemory API, set **`base_url`** (and any other host-specific options) in `supermemory.json` or via env as documented in the [upstream plugin README](https://github.com/NousResearch/hermes-agent/tree/main/plugins/memory/supermemory) — alongside your key and container settings.
+If you run your own supermemory API, start it with `npx supermemory local` and note the API key it prints on first boot. Before running `hermes memory setup`, set **`base_url`** in `$HERMES_HOME/supermemory.json` so the setup connection probe also stays local:
+
+```json
+{
+  "base_url": "http://localhost:6767"
+}
+```
+
+Then run `hermes memory setup` and enter the local server's API key.
 
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Hermes + plugin README" icon="/images/github-icon.svg" href="https://github.com/NousResearch/hermes-agent/tree/main/plugins/memory/supermemory">
-    Full config table, env vars, and multi-container details.
+  <Card title="Hermes plugin README" icon="/images/github-icon.svg" href="https://github.com/supermemoryai/hermes-supermemory">
+    Full config table, env vars, and multi-namespace details.
   </Card>
 
   <Card title="OpenClaw plugin" icon="/icons/hugeicons/message-02.svg" href="/integrations/openclaw">

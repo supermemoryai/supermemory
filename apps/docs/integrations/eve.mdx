@@ -108,7 +108,7 @@ You can adjust those behaviors independently. Set `autoSearch.enabled` to `false
   | Option | Default | Purpose |
   | --- | --- | --- |
   | `apiKey` | Required | Supermemory API key, or a function returning the key synchronously or asynchronously. |
-  | `containerTagPrefix` | `"eve_agent"` | Prefix for storage tags derived from Eve's scope. Keep it stable to access the same data. |
+  | `namespacePrefix` | `"eve_agent"` | Prefix for the Supermemory namespaces derived from Eve's scope. Keep it stable to access the same data. `containerTagPrefix` still works but is deprecated. |
   | `autoSearch.enabled` | `true` | Search for context relevant to the current request during recall. |
   | `profileContext.timeZone` | `"UTC"` | IANA time zone used to format profile context. |
   | `capture.enabled` | `true` | Save completed turns automatically. |

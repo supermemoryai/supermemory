@@ -6,7 +6,7 @@ export const READ_ONLY_TOOL_ANNOTATIONS = {
 	openWorldHint: false,
 }
 
-export const MEMORY_TOOL_ANNOTATIONS = {
+export const DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS = {
 	readOnlyHint: false,
 	destructiveHint: true,
 	idempotentHint: false,

@@ -18,9 +18,8 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 	})
 	afterAll(async () => {
 		for (const { content, namespace } of created) {
-			await callTool(s.client, "add_memory", {
+			await callTool(s.client, "forget_memory", {
 				content,
-				action: "forget",
 				...(namespace ? { namespace } : {}),
 			}).catch(() => {})
 		}
@@ -37,9 +36,14 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 			action: "save",
 		})
 		expect(save.isError).toBeFalsy()
-		expect(textOf(save)).toMatch(/Memory saved/i)
+		expect(textOf(save)).toMatch(/Document accepted/i)
 
-		const found = await recallUntil(s.client, "test fruit dragonfruit", marker)
+		const found = await recallUntil(
+			s.client,
+			"test fruit dragonfruit",
+			marker,
+			{ memoriesOnly: true },
+		)
 		expect(found, `recall never returned marker ${marker}`).not.toBeNull()
 	}, 120_000)
 
@@ -50,7 +54,9 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 		expect(res.isError).toBeFalsy()
 		const txt = textOf(res)
 		expect(txt).not.toMatch(/## (Profile|Stable Context|Recent [Cc]ontext)/)
-		expect(txt).toMatch(/## Matching memories|No matching memories found/i)
+		expect(txt).toMatch(
+			/## Matching (memories|document passages)|No matching memories or document passages found/i,
+		)
 	}, 30_000)
 
 	it("getProfile returns profile sections", async () => {
@@ -69,7 +75,7 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 		})
 		expect(res.isError).toBeFalsy()
 		expect(textOf(res)).toMatch(
-			/## Matching memories|No matching memories found/i,
+			/## Matching (memories|document passages)|No matching memories or document passages found/i,
 		)
 	})
 
@@ -79,13 +85,12 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 		created.push({ content })
 
 		await callTool(s.client, "add_memory", { content, action: "save" })
-		const found = await recallUntil(s.client, "secret animal axolotl", marker)
+		const found = await recallUntil(s.client, "secret animal axolotl", marker, {
+			memoriesOnly: true,
+		})
 		expect(found, "memory should exist before forget").not.toBeNull()
 
-		const forgotten = await callTool(s.client, "add_memory", {
-			content,
-			action: "forget",
-		})
+		const forgotten = await callTool(s.client, "forget_memory", { content })
 		expect(forgotten.isError).toBeFalsy()
 		expect(textOf(forgotten)).toMatch(/forgot|No matching memory found/i)
 	}, 120_000)

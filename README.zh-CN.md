@@ -174,58 +174,63 @@ npm install supermemory    # 或者：pip install supermemory
 
 ### 快速开始
 
+每个调用的第一个参数都是 **namespace**：每个终端用户一个（`user_123`）。第一次写入某个 namespace 时会自动创建它。
+
 ```typescript
 import Supermemory from "supermemory";
 
-const client = new Supermemory();
+const client = new Supermemory(); // 读取 SUPERMEMORY_API_KEY
 
-// 存一段对话
-await client.add({
+// 存一段对话；复用同一个 id 会追加到同一个文档
+await client.add("user_123", {
   content: "User loves TypeScript and prefers functional patterns",
-  containerTag: "user_123",
+  id: "conv_1",
 });
 
-// 一次调用拿到用户画像 + 相关记忆
-const { profile, searchResults } = await client.profile({
-  containerTag: "user_123",
-  q: "What programming style does the user prefer?",
+// 该用户持续维护的画像
+const { profile } = await client.profile("user_123");
+
+// 与当前消息相关的记忆和文档片段
+const { results } = await client.search("user_123", {
+  query: "What programming style does the user prefer?",
 });
 
 // profile.static  → ["Loves TypeScript", "Prefers functional patterns"]
 // profile.dynamic → ["Working on API integration"]
-// searchResults   → 按相似度排序的相关记忆
+// results         → 按相似度排序的相关记忆和片段
 ```
 
 ```python
 from supermemory import Supermemory
 
-client = Supermemory()
+client = Supermemory()  # 读取 SUPERMEMORY_API_KEY
 
-client.add(
-    content="User loves TypeScript and prefers functional patterns",
-    container_tag="user_123"
-)
+client.add("user_123", content="User loves TypeScript and prefers functional patterns", id="conv_1")
 
-result = client.profile(container_tag="user_123", q="programming style")
+profile = client.profile("user_123")
+response = client.search("user_123", query="programming style")
 
-print(result.profile.static)   # 长期事实
-print(result.profile.dynamic)  # 近期上下文
+print(profile.profile.static)   # 长期事实
+print(profile.profile.dynamic)  # 近期上下文
+print(response.results)         # 排好序的记忆和片段
 ```
 
 Supermemory 会自动抽取记忆、构建用户画像、返回相关上下文。不用搭 embedding 流水线，不用配向量库，不用操心切分。
 
+**聊天 agent 的循环。** 每一轮：先拉取画像，回复前用用户的消息检索，回复后把这一轮写回去。三步用同一个 namespace。
+
 ### 框架集成
 
-主流 AI 框架都有开箱即用的封装：
+主流 AI 框架都有开箱即用的封装，来自 `@supermemory/tools`：
 
 ```typescript
 // Vercel AI SDK
 import { withSupermemory } from "@supermemory/tools/ai-sdk";
-const model = withSupermemory(openai("gpt-4o"), { containerTag: "user_123", customId: "conv-1" });
+const model = withSupermemory(openai("gpt-4o"), { namespace: "user_123", id: "conv_1" });
 
 // Mastra
 import { withSupermemory } from "@supermemory/tools/mastra";
-const agent = new Agent(withSupermemory(config, "user-123", { mode: "full" }));
+const agent = new Agent(withSupermemory(config, { namespace: "user_123", id: "conv_1", mode: "full" }));
 ```
 
 **Vercel AI SDK** · **LangChain** · **LangGraph** · **OpenAI Agents SDK** · **Mastra** · **Agno** · **Claude Memory Tool** · **n8n**
@@ -234,17 +239,15 @@ const agent = new Agent(withSupermemory(config, "user-123", { mode: "full" }));
 
 ```typescript
 // 混合检索（默认）——一次查询同时跑 RAG 和记忆
-const results = await client.search({
-  q: "how do I deploy?",
-  containerTag: "user_123",
+const hybrid = await client.search("user_123", {
+  query: "how do I deploy?",
   searchMode: "hybrid",
 });
 // 返回部署文档（RAG）+ 该用户的部署偏好（记忆）
 
 // 只查记忆
-const results = await client.search({
-  q: "user preferences",
-  containerTag: "user_123",
+const facts = await client.search("user_123", {
+  query: "user preferences",
   searchMode: "memories",
 });
 ```
@@ -254,7 +257,7 @@ const results = await client.search({
 传统记忆方案依赖检索——你得先知道要问什么。Supermemory 会自动为每个用户维护一份画像：
 
 ```typescript
-const { profile } = await client.profile({ containerTag: "user_123" });
+const { profile } = await client.profile("user_123");
 
 // profile.static  → ["Senior engineer at Acme", "Prefers dark mode", "Uses Vim"]
 // profile.dynamic → ["Working on auth migration", "Debugging rate limits"]
@@ -272,15 +275,16 @@ const { profile } = await client.profile({ containerTag: "user_123" });
 
 ### API 一览
 
-| 方法 | 作用 |
-|---|---|
-| `client.add()` | 存储内容——文本、对话、URL、HTML |
-| `client.profile()` | 一次调用返回用户画像 + 可选检索 |
-| `client.search()` | 跨记忆和文档的混合检索（`searchMode`） |
-| `client.search.documents()` | 带元数据过滤的文档检索（旧版 v3 响应格式） |
-| `client.documents.uploadFile()` | 上传 PDF、图片、视频、代码 |
-| `client.documents.list()` | 列出和筛选文档 |
-| `client.settings.update()` | 配置记忆抽取与切分策略 |
+| 方法 | 路由 | 作用 |
+|---|---|---|
+| `client.add(namespace, { content, id? })` | `POST /ns/{namespace}/document` | 存储内容——文本、对话、URL、HTML |
+| `client.profile(namespace)` | `POST /ns/{namespace}/profile` | 该用户持续维护的画像 |
+| `client.search(namespace, { query })` | `POST /ns/{namespace}/search` | 跨记忆和片段的混合检索（`searchMode`） |
+| `client.documents.uploadFile(namespace, { file })` | `POST /ns/{namespace}/document/file` | 上传 PDF、图片、视频、代码 |
+| `client.list(namespace, "documents")` | `POST /ns/{namespace}/list/documents` | 列出和筛选文档 |
+| `client.memories.forget(namespace, { ids })` | `DELETE /ns/{namespace}/memories` | 遗忘指定的记忆 |
+
+不要再使用旧版 `/v3`、`/v4` 路由和 `containerTag`：它们将在 2026 年 12 月 31 日下线。升级现有代码请运行 `npx supermemory@latest migrate`。
 
 完整 API 文档 → [supermemory.ai/docs](https://supermemory.ai/docs)
 

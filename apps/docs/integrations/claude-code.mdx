@@ -1,7 +1,7 @@
 ---
 title: "Claude Code"
 sidebarTitle: "Claude Code"
-description: "Supermemory plugin for Claude Code. Keeps memory across coding sessions."
+description: "The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with two /plugin commands, then sign in."
 icon: "/images/claude-code-icon.svg"
 ---
 
@@ -42,7 +42,9 @@ icon: "/images/claude-code-icon.svg"
 
 ## Authenticate
 
-Create a Supermemory API key from the [API Keys](https://console.supermemory.ai/keys) page in the console, then add it to your shell profile:
+Start a Claude Code session and the plugin opens a browser login, then saves your sign-in to `~/.supermemory-claude/credentials.json`.
+
+Or create a Supermemory API key from the [API Keys](https://console.supermemory.ai/keys) page in the console and add it to your shell profile:
 
 <Tabs>
   <Tab title="macOS / Linux (zsh)">
@@ -69,28 +71,30 @@ Create a Supermemory API key from the [API Keys](https://console.supermemory.ai/
 
 Once installed, the plugin runs automatically:
 
-- **Reasoned recall** — Before each turn, Claude decides whether recalling memory would help the current message, and only searches when it is worth it.
-- **Auto-capture** — Conversations and important tool usage are saved for later sessions.
-- **Team memory** — Project knowledge is shared separately from personal memories.
-- **Explicit skills** — Ask Claude to search or save memories when you need control.
+- **Session context** — At session start, profile facts for this project are loaded into context.
+- **Direct recall** — Before Claude sees each substantive prompt, the hook searches Supermemory and injects fresh matches. Set `recallDirective` to switch to advisory mode, where Claude decides when to search.
+- **Auto-capture** — After each Claude response (the Stop hook), conversation content added since the last save is captured in the background. On v5 the plugin sends the raw transcript and the server formats it.
+- **Shared repo memory** — Captures go to one repository container shared with the Codex, OpenCode, and Cursor plugins, tagged with `sm_scope: personal` metadata.
+- **MCP tools** — The hosted Supermemory MCP tools (`search_memory`, `add_memory`, and more) use the same credentials. They follow your Claude Code permission settings, so Claude asks before using one unless you've allowed it. For deeper history, Claude can also use the `context-gatherer` agent.
+- **Skipped sessions** — Print-mode runs (`claude -p`), GitHub Action runs, and turns that relay a background subagent's result make no Supermemory calls by default. Conductor and Vibe Kanban sessions are treated as interactive.
 
 ## Commands
 
 | Command | Description |
 | --- | --- |
-| `/supermemory:index` | Index codebase architecture and patterns |
-| `/supermemory:project-config` | Configure project-level settings |
-| `/supermemory:logout` | Clear saved credentials |
-| `/supermemory:session` | Show a clickable URL for the current session document |
-| `/supermemory:status` | Show authentication status |
+| `/supermemory:index` | Index codebase architecture, conventions, and how to run it into the project container |
+| `/supermemory:status` | Show authentication status, API and MCP reachability, and the active project container |
 
 ## Configuration
 
 ### Environment variables
 
 ```bash
-SUPERMEMORY_CC_API_KEY=sm_...    # Required
-SUPERMEMORY_DEBUG=true           # Optional: enable debug logging
+SUPERMEMORY_CC_API_KEY=sm_...        # Optional: browser login is used when unset
+SUPERMEMORY_API_URL=...              # Optional: override the REST API base URL
+SUPERMEMORY_REPO_TAG=...             # Optional: override the project container
+SUPERMEMORY_ISOLATE_WORKTREES=true   # Optional: key the container on the worktree path
+SUPERMEMORY_DEBUG=true               # Optional: enable debug logging
 ```
 
 ### Global settings
@@ -111,20 +115,27 @@ Create `~/.supermemory-claude/settings.json`:
 | --- | --- |
 | `maxProfileItems` | Max memories in context (default: 5) |
 | `recallDirective` | Override the built-in reasoned-recall instruction |
-| `signalExtraction` | Only capture important turns (default: false) |
-| `signalKeywords` | Keywords that trigger capture |
-| `signalTurnsBefore` | Context turns before a signal (default: 3) |
-| `includeTools` | Tools to explicitly capture |
+| `signalExtraction` | Legacy API only: capture only important turns (default: false). On v5 the whole session is sent |
+| `signalKeywords` | Legacy API only: keywords that trigger capture |
+| `signalTurnsBefore` | Legacy API only: context turns before a signal (default: 3) |
+| `includeTools` | Legacy API only: tools to explicitly capture. On v5 every tool call and result is sent |
+| `captureSubagents` | Recall and capture on turns that relay a background subagent's result (default: false) |
+| `captureHeadless` | Load context, recall and capture in `claude -p` and GitHub Action runs (default: false) |
+| `captureOrchestrated` | Load context, recall and capture in Conductor and Vibe Kanban sessions (default: true) |
+| `dedupeOpeningPrompt` | Save a marker instead of an opening prompt (200+ characters) already captured from this machine for the same container in the last 24 hours (default: true) |
+| `dedupeRecallQueries` | Reuse another session's results for the same query and container from the last 10 minutes (default: true) |
+
+Each of the last five options can also be set with an environment variable, `SUPERMEMORY_CAPTURE_SUBAGENTS`, `SUPERMEMORY_CAPTURE_HEADLESS`, `SUPERMEMORY_CAPTURE_ORCHESTRATED`, `SUPERMEMORY_DEDUPE_OPENING_PROMPT` or `SUPERMEMORY_DEDUPE_RECALL_QUERIES`. Set it to `true` or `false`; it takes priority over `settings.json`.
 
 ### Project config
 
-Per-repo overrides in `.claude/.supermemory-claude/config.json`. Run `/supermemory:project-config` or create manually:
+Per-repo overrides in `.claude/.supermemory-claude/config.json`. Create the file manually:
 
 ```json
 {
   "apiKey": "sm_...",
   "baseUrl": "https://api.supermemory.ai",
-  "repoContainerTag": "my-team-project",
+  "namespace": "my-team-project",
   "signalExtraction": true
 }
 ```
@@ -133,8 +144,11 @@ Per-repo overrides in `.claude/.supermemory-claude/config.json`. Run `/supermemo
 | --- | --- |
 | `apiKey` | Project-specific API key |
 | `baseUrl` | Supermemory API URL (use for self-hosted) |
-| `personalContainerTag` | Override personal container |
-| `repoContainerTag` | Override team container tag |
+| `apiVersion` | `v5` or `legacy`. The hosted API uses v5; custom `baseUrl` values default to `legacy`. Set `v5` to use v5 with a self-hosted server 0.0.9 or newer |
+| `namespace` | Override the project container. Takes precedence over `repoContainerTag` |
+| `repoContainerTag` | Override the project container (checked before `SUPERMEMORY_REPO_TAG`) |
+
+API key precedence is `SUPERMEMORY_CC_API_KEY`, project `apiKey`, then `~/.supermemory-claude/credentials.json`.
 
 ## Next steps
 

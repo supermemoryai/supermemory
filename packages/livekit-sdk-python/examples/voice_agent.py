@@ -33,20 +33,20 @@ server = AgentServer()
 async def entrypoint(ctx: JobContext):
     memory = SupermemoryLiveKit(api_key=os.environ["SUPERMEMORY_API_KEY"])
 
-    # Your backend can pass the caller id in dispatch metadata. SUPERMEMORY_CONTAINER_TAG
+    # Your backend can pass the caller id in dispatch metadata. SUPERMEMORY_NAMESPACE
     # pins every call to one caller while testing. Console mode has no remote participant.
     metadata = json.loads(ctx.job.metadata or "{}")
-    container_tag = metadata.get("container_tag") or os.getenv("SUPERMEMORY_CONTAINER_TAG")
-    if not container_tag and ctx.is_fake_job():
-        container_tag = "console_user"
+    namespace = metadata.get("namespace") or os.getenv("SUPERMEMORY_NAMESPACE")
+    if not namespace and ctx.is_fake_job():
+        namespace = "console_user"
 
     await ctx.connect()
-    if container_tag:
-        memory.bind(container_tag=container_tag, session_id=ctx.room.name)
+    if namespace:
+        memory.bind(namespace=namespace, session_id=ctx.room.name)
     else:
         participant = await ctx.wait_for_participant()
         memory.bind(participant=participant, session_id=ctx.room.name)
-    logger.info("memory scoped to container tag %s", memory.container_tag)
+    logger.info("memory scoped to namespace %s", memory.namespace)
 
     # The caller's profile goes into the first turn, so the greeting can use it.
     chat_ctx = ChatContext()

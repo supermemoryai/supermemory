@@ -1,6 +1,6 @@
 {
 	"name": "supermemory-mcp",
-	"version": "1.0.0",
+	"version": "1.0.2",
 	"type": "module",
 	"portless": {
 		"name": "mcp.dev.supermemory",
@@ -20,15 +20,13 @@
 		"cf-typegen": "wrangler types --env-interface CloudflareBindings"
 	},
 	"dependencies": {
-		"@cloudflare/workers-oauth-provider": "^0.2.2",
-		"@modelcontextprotocol/client": "2.0.0",
+		"@modelcontextprotocol/client": "2.3.1",
 		"@modelcontextprotocol/ext-apps": "^1.7.5",
-		"@modelcontextprotocol/sdk": "1.30.0",
-		"@modelcontextprotocol/server": "2.0.0",
+		"@modelcontextprotocol/sdk": "1.32.1",
+		"@modelcontextprotocol/server": "2.3.1",
 		"@phosphor-icons/react": "^2.1.10",
-		"@posthog/mcp": "0.21.0",
+		"@posthog/mcp": "1.10.0",
 		"@radix-ui/react-popover": "^1.1.15",
-		"@radix-ui/react-slot": "^1.2.3",
 		"@radix-ui/react-tooltip": "^1.2.7",
 		"@supermemory/memory-graph": "^0.2.0",
 		"agents": "^0.20.1",
@@ -36,12 +34,12 @@
 		"clsx": "^2.1.1",
 		"hono": "^4.11.1",
 		"jose": "^6.2.0",
-		"posthog-node": "^5.18.0",
+		"posthog-node": "^6.2.1",
 		"react": "^19.2.4",
 		"react-dom": "^19.2.4",
 		"supermemory": "^5.0.0",
 		"tailwind-merge": "^3.4.0",
-		"zod": "^4.4.3"
+		"zod": "^4.6.6"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "^4.20250620.0",
@@ -51,9 +49,9 @@
 		"@vitejs/plugin-react": "^4.3.4",
 		"tailwindcss": "^4.1.13",
 		"typescript": "^5.8.3",
-		"vite": "^6.0.0",
+		"vite": "^6.4.4",
 		"vite-plugin-singlefile": "^2.3.0",
-		"vitest": "^3.2.4",
+		"vitest": "^4.1.11",
 		"wrangler": "^4.4.0"
 	}
 }

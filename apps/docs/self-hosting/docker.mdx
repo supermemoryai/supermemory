@@ -1,7 +1,7 @@
 ---
 title: "Run Supermemory with Docker"
 sidebarTitle: "Docker"
-description: "Start the prebuilt Local image, keep your data, and upgrade an existing Compose installation."
+description: "Run Supermemory from the prebuilt Docker image with Compose, authenticate API requests, keep your data, and upgrade or back up an existing install."
 icon: "docker"
 ---
 
@@ -57,7 +57,7 @@ curl --fail -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   http://127.0.0.1:6767/v3/projects
 ```
 
-Treat this key as a secret. API requests require it even on localhost. Use the same key with your SDK and set `baseURL` to `http://localhost:6767`.
+Treat this key as a secret. API requests require it even on localhost. Use the same key with your SDK and set `baseUrl` (Python: `base_url`) to `http://localhost:6767`.
 
 ## Preserve data and configuration
 
