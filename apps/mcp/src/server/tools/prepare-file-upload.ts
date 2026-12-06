@@ -10,6 +10,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"prepare-file-upload",
 		{
+			title: "Prepare File Upload",
 			description: "Prepare a direct file upload",
 			inputSchema: z.object({
 				namespace: namespaceSchema.optional(),

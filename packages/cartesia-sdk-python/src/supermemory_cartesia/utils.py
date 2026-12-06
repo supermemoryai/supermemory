@@ -135,7 +135,7 @@ def deduplicate_memories(
     def unique_search(results: List[Any]) -> List[Any]:
         out = []
         for r in results:
-            # v4 search.memories/hybrid uses `memory` or `chunk`.
+            # v5 search results carry `memory` or `chunk`.
             memory = _memory_text(r)
             key = _memory_key(memory)
             if key and key not in seen:

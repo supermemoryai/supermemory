@@ -1,0 +1,288 @@
+# Supermemory
+
+> Supermemory is a memory API for AI apps and agents: ingest conversations, documents, files and URLs, and get semantic search, extracted facts and a maintained profile per user back. This file describes the current API (v5). Every call is scoped to one namespace in the URL (`/ns/{namespace}/...`), with strict isolation between namespaces.
+
+Base URL: `https://api.supermemory.ai`. Auth: `Authorization: Bearer $SUPERMEMORY_API_KEY` on every request (create a key at https://console.supermemory.ai/keys). Routes have no version prefix.
+
+## What you can call
+
+| Operation | Endpoint | Use when |
+|---|---|---|
+| Add content | POST /ns/{namespace}/document | Ingest conversations, documents, files, URLs |
+| Search | POST /ns/{namespace}/search | searchMode memories (facts), chunks (raw text for RAG) or hybrid |
+| Get profile | POST /ns/{namespace}/profile | Static + dynamic context for a user |
+| List | POST /ns/{namespace}/list/{documents\|chunks\|memories} | Paginate and filter ingested content |
+| Forget memories | DELETE /ns/{namespace}/memories | Soft-delete facts by id |
+| Forget matching | DELETE /ns/{namespace}/memories/semantic | Soft-delete every fact matching a query; dryRun previews first |
+
+Two processing modes: taskType "memory" (full pipeline: facts, profile, graph — for conversations and personal context) and taskType "superrag" (chunk/embed only, 5x cheaper — for reference material). Search returns memories, chunks, or hybrid via searchMode.
+
+## Call shapes
+
+The namespace is the first argument of every namespace-scoped SDK call (the URL path in raw HTTP). Everything else goes in one options object. Install the SDK at version 5 or later: `npm install supermemory` or `python -m pip install --upgrade supermemory`. Older releases call v3/v4 and do not have these methods.
+
+```ts
+import { Supermemory } from "supermemory"
+
+const client = new Supermemory() // reads SUPERMEMORY_API_KEY
+
+await client.add("user_123", { content: "User: I prefer dark mode.\nAssistant: Noted.", id: "conv_1" })
+const { profile } = await client.profile("user_123")
+const { results } = await client.search("user_123", { query: "What theme does the user like?" })
+```
+
+```python
+from supermemory import Supermemory
+
+client = Supermemory()  # reads SUPERMEMORY_API_KEY
+
+client.add("user_123", content="User: I prefer dark mode.\nAssistant: Noted.", id="conv_1")
+profile = client.profile("user_123")
+response = client.search("user_123", query="What theme does the user like?")
+```
+
+```bash
+curl -X POST https://api.supermemory.ai/ns/user_123/document \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY" -H "Content-Type: application/json" \
+  -d '{"content": "User: I prefer dark mode.\nAssistant: Noted.", "id": "conv_1"}'
+
+curl -X POST https://api.supermemory.ai/ns/user_123/search \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY" -H "Content-Type: application/json" \
+  -d '{"query": "What theme does the user like?", "searchMode": "hybrid", "limit": 5}'
+
+curl -X POST https://api.supermemory.ai/ns/user_123/profile \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY" -H "Content-Type: application/json" -d '{}'
+```
+
+Reusing an `id` appends to the same document, so one conversation stays one document. `add` returns `{ id, status }` and processing continues in the background; pass `dreaming: "instant"` when the next step reads memories or the profile right away. Metadata filters use the typed `filter` on search, profile and list: an and/or tree of `operands`, each `{ field, operator, value }` with operators eq, neq, gt, gte, lt, lte, contains, notContains, arrayContains, arrayNotContains.
+
+## The per-turn loop for a chat agent
+
+Every turn, in the same namespace:
+
+1. Pull the profile: `client.profile(namespace)`. Put `profile.static` and `profile.dynamic` in the system prompt.
+2. Search before replying: `client.search(namespace, { query: userMessage })`. Add the top results to the context.
+3. Write after replying: `client.add(namespace, { content: turnText, id: conversationId })`.
+
+## Namespaces
+
+One namespace per end user (`user_123`), or per user and project (`user_123_project_abc`). Never share a namespace between users and never query across namespaces. Format `^[a-zA-Z0-9_:-]+$`. The first write to a new namespace creates it; there is no create call. Shared company knowledge goes in its own namespace, read with a second search.
+
+## Integration packages (@supermemory/tools)
+
+Check the project's dependencies before writing code, then `npm install @supermemory/tools` (3.x). Each entry point scopes every call to one namespace and handles recall before and saving after each model call.
+
+- `ai` or `@ai-sdk/*`: `@supermemory/tools/ai-sdk`. `withSupermemory(model, { namespace, id })` middleware, or `supermemoryTools(apiKey, { namespace })` for model-decided calls.
+- `openai`: `@supermemory/tools/openai`. `withSupermemory(openaiClient, { namespace, id })`.
+- `@mastra/core`: `@supermemory/tools/mastra`. `withSupermemory(agentConfig, { namespace, id })`.
+- `@voltagent/core`: `@supermemory/tools/voltagent`.
+- `@anthropic-ai/sdk`: `@supermemory/tools/claude-memory`. `createClaudeMemoryTool(apiKey, { namespace })`.
+- Anything else uses the `supermemory` SDK directly, as above. `@supermemory/ai-sdk` is retired.
+
+## Do not use
+
+These are the legacy v3/v4 API. The v3 and v4 routes shut down on December 31, 2026, and these names fail or mislead on v5:
+
+- Routes with `/v3/` or `/v4/` in them, such as `/v3/documents`, `/v3/search`, `/v4/search`, `/v4/profile`, `/v4/memories`, `/v4/conversations`. Also `/v5/` as a path prefix (v5 routes are unversioned).
+- `containerTag`, `containerTags`, `container_tag`. The namespace is the URL path or the first SDK argument.
+- `customId` (use `id`), `q` (use `query`), `filters` as a JSON string (use the typed `filter`), `searchMode: "documents"` (use `"chunks"`), `entityContext` (use `supportingContext`), `documentDate` (use `date`).
+- SDK calls `client.add({ containerTag })`, `client.profile({ containerTag, q })`, `client.search.execute`, `client.search.memories`, `client.search.documents`, `client.memories.add`, `client.memories.updateMemory`, `client.settings.*`, `client.connections.*`.
+- The legacy OpenAPI at `https://api.supermemory.ai/v4/openapi` and the "Legacy (v3, v4)" API reference pages. Use https://api.supermemory.ai/v5/openapi.
+
+Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/docs/migration/api-v5, or run `npx supermemory@latest migrate` to have a coding agent upgrade it.
+
+## Start here
+
+- [Introduction](https://supermemory.ai/docs/index.md): A memory engine for AI agents: a memory graph that updates and forgets facts, user profiles, and retrieval over your documents
+- [What is Supermemory?](https://supermemory.ai/docs/overview/what-is-supermemory.md): Supermemory gives AI agents memory, retrieval and user profiles through one API, so an agent remembers what each user told it and answers more personally.
+- [Comparison - should I use supermemory?](https://supermemory.ai/docs/overview/comparison.md): How Supermemory compares with a DIY vector stack, thin memory layers, pure RAG and building it yourself.
+- [Quickstart](https://supermemory.ai/docs/quickstart.md): Ingest a conversation and a document, retrieve them three ways (document search, memory graph, user profile), then build a chat app that remembers.
+- [Agents, skills and MCP](https://supermemory.ai/docs/agents-and-mcp.md): Set up coding agents to integrate Supermemory with the CLI, the skill and the docs MCP.
+- [Using Supermemory](https://supermemory.ai/docs/using-supermemory.md): Supermemory in four steps: get an API key, ingest content, retrieve it with search, profiles or SMFS, then manage it. One write feeds both memory and RAG.
+- [API keys & auth](https://supermemory.ai/docs/authentication.md): Send your API key from the Developer Platform as a Bearer token, scope keys to one or more namespaces, and put your app name on connector sign-in.
+- [Use cases](https://supermemory.ai/docs/overview/use-cases.md): What teams build with Supermemory: agents, knowledge bases, multi-tenant products and tools.
+
+## Concepts
+
+- [How Supermemory works](https://supermemory.ai/docs/concepts/how-it-works.md): How a file or chat turn becomes something you can search: the ingest pipeline, statuses and outputs.
+- [Graph memory](https://supermemory.ai/docs/concepts/graph-memory.md): How facts connect, update and stay true: relationships, temporal truth and automatic forgetting.
+- [Supported content types](https://supermemory.ai/docs/concepts/content-types.md): Every format Supermemory can ingest: text, URLs, PDFs, Office and Google Workspace files, code, images, audio, video, JSON and CSV, plus content limits.
+- [SuperRAG (managed RAG as a service)](https://supermemory.ai/docs/concepts/super-rag.md): SuperRAG is Supermemory's managed RAG: it extracts and chunks each content type to suit, embeds it, and offers optional reranking and query rewriting.
+- [Memory vs RAG: Understanding the difference](https://supermemory.ai/docs/concepts/memory-vs-rag.md): RAG finds documents that match a question. Agent memory keeps facts about each user and updates them over time. See how they differ and when to use each.
+- [Multi-tenancy overview](https://supermemory.ai/docs/concepts/multi-tenancy.md): Keep each user's or tenant's memories apart with namespaces, a hard isolation boundary, and organize memories inside them with metadata you can filter on.
+- [Multi-tenancy examples](https://supermemory.ai/docs/concepts/multi-tenancy-examples.md): Common namespace and metadata patterns for personal agents, company agents, email assistants, and support platforms
+- [Namespaces](https://supermemory.ai/docs/concepts/container-tags.md): Namespaces, formerly container tags, are the isolation boundary that partitions memories by user, project, or any logical scope
+- [Organizing & filtering memories](https://supermemory.ai/docs/concepts/filtering.md): Use namespaces and metadata to organize and retrieve memories
+- [User profiles](https://supermemory.ai/docs/concepts/user-profiles.md): User profiles are facts Supermemory keeps about each user, updated as they interact. Learn static vs dynamic profiles and how to pair them with search.
+- [Profile buckets](https://supermemory.ai/docs/user-profiles/buckets.md): Custom topical categories for user profiles
+- [Customizing for your use case](https://supermemory.ai/docs/concepts/customization.md): Configure Supermemory's behavior for your specific application
+- [Rules of supermemory](https://supermemory.ai/docs/concepts/rules.md): Best practices and things to consider when using supermemory in your system
+
+## Ingest
+
+- [Ingesting context to supermemory](https://supermemory.ai/docs/ingestion/add-memories.md): Send conversations, documents, files and URLs to Supermemory and it extracts the memories for you. Covers updates by id, file uploads and processing modes.
+- [Document operations](https://supermemory.ai/docs/ingestion/document-operations.md): List, get, update, and delete your ingested documents
+- [How to backfill historical data into Supermemory](https://supermemory.ai/docs/ingestion/batch-ingest-historical-data.md): Backfill historical documents into Supermemory with date, stable IDs, and the batch ingestion API.
+
+## Recall
+
+- [Search](https://supermemory.ai/docs/recall/search.md): Semantic search across your memories and documents
+- [User profiles](https://supermemory.ai/docs/recall/user-profiles.md): Fetch and use automatically maintained user context
+- [Memory Operations](https://supermemory.ai/docs/recall/memory-operations.md): Forget extracted memories exactly or by meaning
+- [Review inferred memories](https://supermemory.ai/docs/recall/memory-review.md): List low-confidence inferred memories, then approve, decline or undo them. The review queue is only on /v3 routes, with no v5 equivalent yet.
+
+## Connectors
+
+- [Connectors overview](https://supermemory.ai/docs/connectors/overview.md): Integrate Google Drive, Gmail, Notion, OneDrive, GitHub, Granola and Web Crawler to automatically sync documents into your knowledge base
+- [Notion connector](https://supermemory.ai/docs/connectors/notion.md): Sync Notion pages, databases, and blocks with real-time webhooks and workspace integration
+- [Google Drive connector](https://supermemory.ai/docs/connectors/google-drive.md): Connect Google Drive to sync documents into your Supermemory knowledge base
+- [Gmail connector](https://supermemory.ai/docs/connectors/gmail.md): Sync email threads from Gmail with real-time Pub/Sub webhooks and incremental sync
+- [OneDrive connector](https://supermemory.ai/docs/connectors/onedrive.md): Sync Microsoft Office documents from OneDrive with real-time webhook updates and business account support
+- [S3 Connector](https://supermemory.ai/docs/connectors/s3.md): Connect Amazon S3 or S3-compatible storage to sync files into your Supermemory knowledge base
+- [Granola connector](https://supermemory.ai/docs/connectors/granola.md): Sync AI meeting notes and transcripts from Granola into your Supermemory knowledge base
+- [GitHub connector](https://supermemory.ai/docs/connectors/github.md): Connect GitHub repositories to sync documentation files into your Supermemory knowledge base
+- [Web Crawler connector](https://supermemory.ai/docs/connectors/web-crawler.md): Crawl and sync websites automatically with scheduled recrawling and robots.txt compliance
+- [Connector troubleshooting](https://supermemory.ai/docs/connectors/troubleshooting.md): Diagnose and resolve common issues with Google Drive, Gmail, Notion, and OneDrive connectors
+- [Managing Connector Selection](https://supermemory.ai/docs/connectors/managing-resources.md): Choose what a connector syncs with the hosted picker or a direct selection update
+
+## API reference (v5)
+
+- [API reference](https://supermemory.ai/docs/v5/api-reference/overview.md): Documents, search, profiles, lists, memories, connectors, namespaces, and organization settings in the latest Supermemory API
+- [Ingest](https://supermemory.ai/docs/v5/api-reference/ingest.md): Turn source content into searchable memory and keep it current
+- [Add document](https://supermemory.ai/docs/v5/api-reference/ingest/add-document.md): Turn text or a supported URL into searchable, evolving memory. Supply a new ID to create a document, or reuse an existing ID to append new information while preserving its history.
+- [Batch add documents](https://supermemory.ai/docs/v5/api-reference/ingest/batch-add-documents.md): Build a knowledge base efficiently by ingesting up to 600 text or URL documents at once. Existing caller-defined IDs append new information using the same semantics as single-document ingestion.
+- [Upload file](https://supermemory.ai/docs/v5/api-reference/ingest/upload-file.md): Transform an uploaded file into searchable knowledge and learned memory. The response returns as soon as ingestion is safely queued while extraction and memory formation continue asynchronously.
+- [Update document](https://supermemory.ai/docs/v5/api-reference/ingest/update-document.md): Refresh an existing document without changing its stable ID. Supplied content replaces the canonical content and is reprocessed; omitted fields remain unchanged.
+- [Replace document with file](https://supermemory.ai/docs/v5/api-reference/ingest/replace-document-with-file.md): Replace an existing document with a new file while keeping its stable document ID. Content and caller metadata are overwritten, then the document is reprocessed asynchronously.
+- [Partially update document file](https://supermemory.ai/docs/v5/api-reference/ingest/partially-update-document-file.md): Refresh only the file-backed fields you provide. Supplying a file replaces the canonical content; omitted metadata and processing context remain unchanged.
+- [Content management](https://supermemory.ai/docs/v5/api-reference/content-management.md): Retrieve, list, and remove documents, chunks, and memories
+- [Get document](https://supermemory.ai/docs/v5/api-reference/content-management/get-document.md): Retrieve a document's canonical content, metadata, and processing state by document ID or caller-defined ID. Optionally include its source chunks, derived memories, or both in the same response.
+- [Get memory](https://supermemory.ai/docs/v5/api-reference/content-management/get-memory.md): Retrieve one memory by ID. Optionally include its versions (up to three steps away, nearest first), its direct extends and derives links, up to relatedLimit each, and its source document.
+- [List resources](https://supermemory.ai/docs/v5/api-reference/content-management/list-resources.md): Browse documents, source chunks, or learned memories through one predictable paginated contract. Choose the collection in the path; the other collection arrays remain empty for a stable response shape. When listing documents, set include.content to include the last published extracted text.
+- [Get memory graph](https://supermemory.ai/docs/v5/api-reference/content-management/get-memory-graph.md): Page through a namespace's documents with their memories as graph nodes and edges, for example to render @supermemory/memory-graph. Pass nextCursor back as cursor until it is null.
+- [Delete documents](https://supermemory.ai/docs/v5/api-reference/content-management/delete-documents.md): Permanently remove documents and their derived knowledge by document ID or caller-defined ID. Each requested ID is handled independently so successful deletions are preserved when another ID fails.
+- [Forget memories by ID](https://supermemory.ai/docs/v5/api-reference/content-management/forget-memories-by-id.md): Remove exact memories from normal recall while preserving their audit history. Each ID is handled independently and any missing or ineligible memory is reported without rolling back successful changes.
+- [Forget memories semantically](https://supermemory.ai/docs/v5/api-reference/content-management/forget-memories-semantically.md): Describe what should be forgotten in natural language, then preview or apply the matching set. Use dry-run results with the exact-ID endpoint when you need a reviewable, drift-free workflow.
+- [Search](https://supermemory.ai/docs/v5/api-reference/search.md): Recall the most relevant memories and source context
+- [Search memories](https://supermemory.ai/docs/v5/api-reference/recall-search/search-memories.md): Recall the most relevant learned context and source passages from a namespace. Hybrid search combines memories with document chunks by default, with optional query rewriting, reranking, and supporting context attachments.
+- [Profiles](https://supermemory.ai/docs/v5/api-reference/profiles.md): Turn accumulated memory into a ready-to-use understanding of a user
+- [Get profile](https://supermemory.ai/docs/v5/api-reference/profiles/get-profile.md): Read a continuously maintained understanding of the subject represented by this namespace. Stable facts, evolving context, and selected custom buckets are returned together without requiring a search query.
+- [Get profile buckets](https://supermemory.ai/docs/v5/api-reference/profiles/get-profile-buckets.md): Inspect the profile taxonomy active in this namespace. The response combines organization-wide buckets with namespace-owned additions as a concise name-to-description map.
+- [Add or update profile buckets](https://supermemory.ai/docs/v5/api-reference/profiles/add-or-update-profile-buckets.md): Teach Supermemory new ways to organize this namespace's profile, or refine how existing namespace-owned buckets are classified. Omitted buckets remain unchanged and organization-wide buckets stay protected.
+- [Delete profile buckets](https://supermemory.ai/docs/v5/api-reference/profiles/delete-profile-buckets.md): Remove profile categories created specifically for this namespace. Unknown names are safely ignored, while organization-wide buckets remain protected.
+- [Namespaces](https://supermemory.ai/docs/v5/api-reference/namespaces.md): Keep memory isolated, understandable, and easy to reorganize
+- [List namespaces](https://supermemory.ai/docs/v5/api-reference/namespaces/list-namespaces.md): Discover every namespace available to the caller, including its purpose, document volume, memory count, and lifecycle timestamps.
+- [Get namespace settings](https://supermemory.ai/docs/v5/api-reference/namespaces/get-namespace-settings.md): Read the supporting context that helps Supermemory understand content and form better memories inside this namespace.
+- [Update namespace settings](https://supermemory.ai/docs/v5/api-reference/namespaces/update-namespace-settings.md): Shape how Supermemory understands an existing namespace by updating the background context used during ingestion and memory formation.
+- [Delete namespace](https://supermemory.ai/docs/v5/api-reference/namespaces/delete-namespace.md): Retire a namespace by permanently deleting its content, or preserve that knowledge by moving everything into another namespace first. Moves are queued and complete asynchronously.
+- [Connectors](https://supermemory.ai/docs/v5/api-reference/connectors.md): Sync Notion, Google Drive, Gmail, GitHub, websites, S3 buckets, and Granola into a namespace
+- [Create connector](https://supermemory.ai/docs/v5/api-reference/connectors/create-connector.md): Connect an external source to this namespace. OAuth providers return an authorization url to send the user to; providers that authenticate with config start syncing right away.
+- [List connectors](https://supermemory.ai/docs/v5/api-reference/connectors/list-connectors.md): List the connectors that sync into this namespace.
+- [Get connector](https://supermemory.ai/docs/v5/api-reference/connectors/get-connector.md): Read one connector. Add include=syncs to include its recent sync runs and the items that failed. include=picker needs an admin with write access, since the link changes what syncs.
+- [Update connector](https://supermemory.ai/docs/v5/api-reference/connectors/update-connector.md): Change what a connector syncs. A new selection replaces the old one and starts a sync.
+- [Sync connector](https://supermemory.ai/docs/v5/api-reference/connectors/sync-connector.md): Start a sync now. Returns 409 while a sync for this connector is already running.
+- [Delete connector](https://supermemory.ai/docs/v5/api-reference/connectors/delete-connector.md): Disconnect a connector and stop its webhooks. Its imported documents are deleted too unless deleteDocuments is false.
+- [List all connectors](https://supermemory.ai/docs/v5/api-reference/connectors/list-all-connectors.md): List connectors across every namespace this key can read. Use it for admin views that span users or projects.
+- [Organization](https://supermemory.ai/docs/v5/api-reference/organization.md): Give every namespace a shared understanding of your organization
+- [Get organization settings](https://supermemory.ai/docs/v5/api-reference/organization/get-organization-settings.md): Read the shared background that guides memory formation across the organization, together with the number of active namespaces.
+- [Update organization settings](https://supermemory.ai/docs/v5/api-reference/organization/update-organization-settings.md): Give Supermemory organization-wide background that improves how content is interpreted across every namespace. Send null to remove the existing context.
+- [Send feedback](https://supermemory.ai/docs/v5/api-reference/feedback/send-feedback.md): Report a bug, request a feature or flag a docs problem to the Supermemory team. Built for AI agents: send structured JSON and an engineer picks it up.
+
+## Framework integrations
+
+- [Supermemory SDK](https://supermemory.ai/docs/integrations/supermemory-sdk.md): Install the official Supermemory SDKs for TypeScript and Python with npm or pip, then add content and search it, with error handling, timeouts and retries.
+- [Vercel AI SDK](https://supermemory.ai/docs/integrations/ai-sdk.md): Use Supermemory with Vercel AI SDK for seamless memory management
+- [Eve](https://supermemory.ai/docs/integrations/eve.md): Give your Eve agent memory across conversations with Supermemory.
+- [OpenAI SDK](https://supermemory.ai/docs/integrations/openai.md): Memory tools for OpenAI function calling with Supermemory integration. The TypeScript path (@supermemory/tools/openai) and the Python supermemory-openai-sdk 1.2+ are v5 and take `namespace`.
+- [LangGraph](https://supermemory.ai/docs/integrations/langgraph.md): Give LangGraph agents long-term memory with Supermemory: load user profiles, store and search memories at each node, and mix session and long-term memory.
+- [OpenAI Agents SDK](https://supermemory.ai/docs/integrations/openai-agents-sdk.md): Add persistent memory to OpenAI agents with Supermemory
+- [Microsoft Agent Framework](https://supermemory.ai/docs/integrations/agent-framework.md): Add persistent memory to Microsoft Agent Framework agents with Supermemory. supermemory-agent-framework 2.1+ is on v5 and takes `namespace`; `container_tag` is a deprecated alias.
+- [Mastra](https://supermemory.ai/docs/integrations/mastra.md): Add persistent memory to Mastra AI agents with Supermemory processors
+- [VoltAgent](https://supermemory.ai/docs/integrations/voltagent.md): Integrate Supermemory with VoltAgent for long-term memory in AI agents
+- [Convex](https://supermemory.ai/docs/integrations/convex.md): Add persistent memory to Convex apps with Supermemory
+- [LangChain](https://supermemory.ai/docs/integrations/langchain.md): Build AI agents with persistent memory using LangChain and Supermemory
+- [CrewAI](https://supermemory.ai/docs/integrations/crewai.md): Add persistent memory to CrewAI agents with Supermemory
+- [Agno](https://supermemory.ai/docs/integrations/agno.md): Add persistent memory to Agno agents with Supermemory
+- [Memory Graph](https://supermemory.ai/docs/integrations/memory-graph.md): A React component that draws your Supermemory documents, memories and their connections as an interactive graph, with install steps, props and examples.
+- [Claude Memory Tool](https://supermemory.ai/docs/integrations/claude-memory.md): Use Supermemory as the backend for Claude's memory tool in the Anthropic API, so the memory files Claude creates and edits persist across conversations.
+- [Pipecat](https://supermemory.ai/docs/integrations/pipecat.md): Integrate Supermemory with Pipecat for conversational memory in voice AI agents
+- [Cartesia](https://supermemory.ai/docs/integrations/cartesia.md): Integrate Supermemory with Cartesia for conversational memory in voice AI agents. supermemory-cartesia 0.2+ is on v5 and takes `namespace`.
+- [LiveKit](https://supermemory.ai/docs/integrations/livekit.md): Add persistent memory to LiveKit Agents voice sessions. supermemory-livekit 0.2+ is on v5 and takes `namespace`.
+- [n8n](https://supermemory.ai/docs/integrations/n8n.md): Call the Supermemory API from n8n with the HTTP Request node to add and search memories in workflows, with a step-by-step example that saves Gmail emails.
+- [viaSocket](https://supermemory.ai/docs/integrations/viasocket.md): Connect Supermemory with viaSocket to build automation flows using triggers, API tokens, and actions like Gmail.
+- [Zapier](https://supermemory.ai/docs/integrations/zapier.md): Automate memory management with Supermemory in Zapier workflows
+
+## Coding agents, plugins and MCP
+
+- [Overview](https://supermemory.ai/docs/supermemory-mcp/mcp.md): The Supermemory MCP server gives every MCP-compatible assistant one shared memory. Search and save knowledge, upload source files and work in spaces.
+- [Setup and usage](https://supermemory.ai/docs/supermemory-mcp/setup.md): Connect Supermemory to an MCP client with OAuth and choose how requests use spaces
+- [ChatGPT Web](https://supermemory.ai/docs/supermemory-mcp/chatgpt-web.md): Connect Supermemory MCP to ChatGPT Web and make Supermemory the default for memory, recall, and saved context
+- [Claude Desktop](https://supermemory.ai/docs/supermemory-mcp/claude-desktop.md): Add Supermemory to Claude on desktop or the web as a custom connector: open Settings, then Connectors, paste the MCP server URL, connect and authorize.
+- [OpenClaw](https://supermemory.ai/docs/integrations/openclaw.md): The Supermemory plugin gives OpenClaw one memory across WhatsApp, Telegram, Discord, Slack, iMessage and other channels. Install it and add your API key.
+- [Hermes](https://supermemory.ai/docs/integrations/hermes.md): Supermemory plugin for Hermes. Semantic memory, profiles and search across Telegram, Discord, Slack, the CLI and more.
+- [Claude Code](https://supermemory.ai/docs/integrations/claude-code.md): The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with two /plugin commands, then sign in.
+- [Muse Code](https://supermemory.ai/docs/integrations/muse-code.md): The muse-supermemory plugin gives Muse Code persistent memory across sessions and projects. Install it, sign in, then set global or project options.
+- [Codex](https://supermemory.ai/docs/integrations/codex.md): codex-supermemory gives the OpenAI Codex CLI memory: hooks recall context and capture completed turns, and MCP tools search, save, list and forget.
+- [OpenCode](https://supermemory.ai/docs/integrations/opencode.md): The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one bunx command, then sign in from your browser.
+- [Cursor](https://supermemory.ai/docs/integrations/cursor.md): The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it with /add-plugin or the Marketplace.
+- [Grok Bot](https://supermemory.ai/docs/integrations/grok-bot.md): Supermemory for Grok Bot: persistent memory for your Grok Bots
+
+## SMFS (filesystem memory)
+
+- [SMFS](https://supermemory.ai/docs/smfs/overview.md): Memory your agent can grep.
+- [Install SMFS](https://supermemory.ai/docs/smfs/install.md): Install, log in, mount.
+- [Mount](https://supermemory.ai/docs/smfs/mount.md): Mount a Supermemory container, generate memories, and sync.
+- [Bash tool](https://supermemory.ai/docs/smfs/bash-tool.md): @supermemory/bash. The SMFS idea wrapped as a single agent tool, for serverless and edge runtimes. @supermemory/bash 0.1+ is on v5 and takes `namespace`.
+- [Bash tool (Python)](https://supermemory.ai/docs/smfs/bash-tool-python.md): supermemory-bash. The SMFS idea wrapped as a single agent tool, for Python agents and serverless runtimes. supermemory-bash still calls the legacy API; its container_tag option is the namespace.
+- [Daytona](https://supermemory.ai/docs/smfs/providers/daytona.md): Give your AI agent persistent memory inside a Daytona sandbox using SMFS
+- [E2B](https://supermemory.ai/docs/smfs/providers/e2b.md): Give your AI agent persistent memory inside an E2B sandbox using SMFS
+- [Vercel AI SDK](https://supermemory.ai/docs/smfs/providers/vercel.md): Give a Vercel AI SDK agent persistent memory with SMFS: mount it as a filesystem on a long-lived Node server, or use the Bash Tool on serverless functions. The serverless pattern uses @supermemory/bash.
+- [Cloudflare](https://supermemory.ai/docs/smfs/providers/cloudflare.md): Mount SMFS in a Cloudflare Container so your agent reads and writes memory with file commands, from inside the container or from a Worker that calls it.
+- [Examples](https://supermemory.ai/docs/smfs/examples.md): Full web-based demo apps you can clone and run.
+
+## Self-hosting
+
+- [Supermemory local](https://supermemory.ai/docs/self-hosting/overview.md): Run Supermemory on your machine as one binary with the same ingestion, memory extraction and hybrid search as the hosted platform. No Docker or database.
+- [Self-hosting quickstart](https://supermemory.ai/docs/self-hosting/quickstart.md): Install self-hosted Supermemory on macOS or Linux with one command, add an LLM API key, then store and search your first memory in under two minutes.
+- [Run Supermemory with Docker](https://supermemory.ai/docs/self-hosting/docker.md): Run Supermemory from the prebuilt Docker image with Compose, authenticate API requests, keep your data, and upgrade or back up an existing install.
+- [Self-hosting configuration](https://supermemory.ai/docs/self-hosting/configuration.md): The environment variables for self-hosted Supermemory: LLM providers, offline models, storage, embeddings, memory limits, ingestion queue and telemetry.
+- [Embeddings (self-hosted)](https://supermemory.ai/docs/self-hosting/embeddings.md): Local and remote embedding providers for Supermemory local: defaults, env vars, multilingual options and dimension lock.
+- [Using supermemory local with different providers](https://supermemory.ai/docs/self-hosting/providers.md): Copy-paste .env setup for Ollama, OpenAI, Anthropic, Gemini, and OpenRouter
+- [Local vs. Enterprise](https://supermemory.ai/docs/self-hosting/local-vs-enterprise.md): Supermemory local is built for individual developers and free up to 10,000 stored documents. Enterprise adds team access, observability and scale.
+
+## MemoryBench
+
+- [MemoryBench](https://supermemory.ai/docs/memorybench/overview.md): Open-source framework for benchmarking memory providers, including your own.
+- [Building a benchmark](https://supermemory.ai/docs/memorybench/extend-benchmark.md): Add a custom benchmark dataset when the built-in ones don't match your use case
+- [Adding a provider](https://supermemory.ai/docs/memorybench/extend-provider.md): Register your own memory implementation so MemoryBench can score and compare it
+- [Measuring results](https://supermemory.ai/docs/memorybench/memscore.md): How MemoryBench scores a run with qualitative judging and quantitative metrics.
+
+## Migrating from v3/v4 and other tools
+
+- [Migrate Supermemory v3/v4 to v5](https://supermemory.ai/docs/migration/api-v5.md): Move Supermemory v3 and v4 API calls to v5: container tags become namespaces, fields and search defaults change, and you verify both side by side.
+- [Migrate document ingestion to v5](https://supermemory.ai/docs/migration/api-v5-document-writes.md): Upgrade single, batch, and file ingestion without changing append behavior
+- [Migrate document and file updates to v5](https://supermemory.ai/docs/migration/api-v5-document-updates.md): Choose append, replacement, or metadata-only updates deliberately
+- [Migrate content management to v5](https://supermemory.ai/docs/migration/api-v5-document-reads.md): Upgrade document retrieval, resource lists, and document or memory deletion
+- [Migrate search to v5](https://supermemory.ai/docs/migration/api-v5-recall.md): Upgrade search modes, filters, included context, defaults, and response readers
+- [Migrate profiles and buckets to v5](https://supermemory.ai/docs/migration/api-v5-profiles.md): Separate profile retrieval from search and manage namespace-owned buckets
+- [Migrate memory forgetting to v5](https://supermemory.ai/docs/migration/api-v5-memory-forgetting.md): Replace legacy exact and semantic forgetting with one response contract
+- [Migrate container tags to namespaces](https://supermemory.ai/docs/migration/api-v5-settings.md): Upgrade namespace discovery, settings, deletion, and moves
+- [Migrate organization settings to v5](https://supermemory.ai/docs/migration/api-v5-organization.md): Reduce organization settings to shared context and namespace count
+- [Migrate metadata filters to v5](https://supermemory.ai/docs/migration/api-v5-filters.md): Convert legacy Query filters into strict, type-safe v5 filter expressions
+- [Verify and roll out a v5 migration](https://supermemory.ai/docs/migration/api-v5-rollout.md): Prove behavioral parity, detect intentional differences, and cut over safely
+- [Migrating from Mem0 to Supermemory](https://supermemory.ai/docs/migration/from-mem0.md): Complete guide to migrate your data and applications from Mem0 to Supermemory
+- [Migrating from Zep to Supermemory](https://supermemory.ai/docs/migration/from-zep.md): Quick guide to migrate from Zep to Supermemory
+- [Upgrading @supermemory/tools to 3.0](https://supermemory.ai/docs/migration/tools-v3-upgrade.md): Migrate from @supermemory/tools 2.x to 3.0: one namespace per config, v5 option names, conversations stored as documents.
+- [Upgrading @supermemory/tools to v2.0.0](https://supermemory.ai/docs/migration/tools-v2-upgrade.md): Migrate from @supermemory/tools 1.4.x to 2.0.0: the config-object signature, customId and new defaults.
+
+## Account and billing
+
+- [Invite team members](https://supermemory.ai/docs/invite-team-members.md): Invite a colleague to your Supermemory organization, choose their access, and share the invitation link.
+- [Billing & usage](https://supermemory.ai/docs/overview/billing.md): How Supermemory metering works: SM tokens, operations, search, SuperRAG, plans, diff billing and the usage APIs.
+- [Security & compliance](https://supermemory.ai/docs/overview/security.md): How Supermemory protects data: encryption, isolation, SOC 2, GDPR, HIPAA BAA and deletion.
+- [Analytics & monitoring](https://supermemory.ai/docs/overview/analytics.md): Observe usage, errors, and logs to monitor your Supermemory integration
+
+## OpenAPI
+
+- [Supermemory API v5 OpenAPI](https://api.supermemory.ai/v5/openapi): The current spec. The legacy v4 spec is intentionally not listed.
+- [Interactive v5 reference](https://api.supermemory.ai/v5/reference)
