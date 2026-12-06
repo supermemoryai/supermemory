@@ -44,7 +44,7 @@ export interface SupermemoryMastraOptions {
 	/** Custom Supermemory API base URL */
 	baseUrl?: string
 	/**
-	 * Memory retrieval mode (default: "profile"):
+	 * Memory retrieval mode (default: "full"):
 	 * - "profile": The user profile, fetched once per conversation, added to the system messages
 	 * - "query": Search results for each user message, appended to that message
 	 * - "full": Both: the profile once in the system messages, plus per-message search results

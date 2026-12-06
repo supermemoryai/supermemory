@@ -12,7 +12,9 @@ Pick the entry point for your stack:
 | `@supermemory/tools/voltagent` | VoltAgent agents: `withSupermemory` config wrapper built on hooks |
 | `@supermemory/tools/claude-memory` | Claude's native memory tool (`memory_20250818`), stored as Supermemory documents |
 
-Every entry point reads and writes one **namespace**: the Supermemory v5 name for an isolated memory space, usually one per end user. Middleware also takes an **`id`** that groups a conversation's messages into one document.
+Every entry point reads and writes one **namespace**: the Supermemory v5 name for an isolated memory space. Use one namespace per end user, derived from your own user ID, such as `user_${userId}`. It is required, and every entry point throws at construction without it. A namespace allows letters, digits, `_`, `-` and `:`, up to 100 characters, so build it from a stable user ID rather than an email address. Middleware also takes an **`id`** that groups a conversation's messages into one document.
+
+In the examples below, `userId` is your app's ID for the signed-in end user and `conversationId` is your ID for the current chat.
 
 ## Installation
 
@@ -24,11 +26,37 @@ Requires Node 18 or later and a `SUPERMEMORY_API_KEY` from [console.supermemory.
 
 The `ai-sdk` entry point works with AI SDK 5, 6 and 7. It uses the `ai` package your app already installs, so install `ai` yourself if you use that entry point.
 
+## Migrating from 3.x
+
+4.0 has two breaking changes:
+
+- **`namespace` is required.** The tools, every `withSupermemory`, the Mastra processors, the VoltAgent hooks and the Claude memory tool throw at construction when it is missing or blank. 3.x fell back to `sm_project_default`, so every end user shared one memory space. Pass one namespace per end user. To keep reading data that 3.x wrote without a namespace, pass `namespace: "sm_project_default"` explicitly.
+- **`mode` defaults to `"full"`.** Middleware injects the profile and also searches memories for each user turn, which adds one search request per turn. Pass `mode: "profile"` to keep the 3.x behavior.
+
+```typescript
+// 3.x
+const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!)
+const model = withSupermemory(openai("gpt-5"), {
+  namespace: `user_${userId}`,
+  id: conversationId,
+})
+
+// 4.0
+const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
+  namespace: `user_${userId}`,
+})
+const model = withSupermemory(openai("gpt-5"), {
+  namespace: `user_${userId}`,
+  id: conversationId,
+  mode: "profile", // only to keep the 3.x default
+})
+```
+
 ## Migrating from 2.x
 
 3.0 moves every call to the Supermemory v5 API (`supermemory@5`). The full guide is at [supermemory.ai/docs/migration/tools-v3-upgrade](https://supermemory.ai/docs/migration/tools-v3-upgrade).
 
-- **One namespace per config.** `containerTags` and `projectId` are gone. Pass `namespace: string`; every tool reads and writes only that namespace. To keep using data from `projectId: "x"`, pass `namespace: "sm_project_x"`. With no config, tools use `sm_project_default` as before.
+- **One namespace per config.** `containerTags` and `projectId` are gone. Pass `namespace: string`; every tool reads and writes only that namespace. To keep using data from `projectId: "x"`, pass `namespace: "sm_project_x"`. 3.x then fell back to `sm_project_default` with no config; 4.0 requires a namespace (see above).
 - **v5 option names everywhere.** `withSupermemory` (AI SDK, OpenAI, Mastra, VoltAgent) takes `namespace` instead of `containerTag` and `id` instead of `customId`.
 - **No per-call scope overrides.** `getProfile`, `documentList`, `documentDelete`, and `memoryForget` no longer accept a `containerTag` argument.
 - **`memoryForget`** no longer takes `reason`. Forgetting by `memoryContent` previews matching memories and forgets only the ones whose text matches exactly.
@@ -55,7 +83,7 @@ const openai = createOpenAI({
 
 // Create all tools
 const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
 })
 
 // Use with AI SDK
@@ -73,11 +101,11 @@ const result = await generateText({
 
 // Or create individual tools
 const searchTool = searchMemoriesTool(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
 })
 
 const addTool = addMemoryTool(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
 })
 ```
 
@@ -93,7 +121,7 @@ import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
 const modelWithMemory = withSupermemory(openai("gpt-5"), {
-	namespace: "user_id_life",
+	namespace: `user_${userId}`,
 	id: "conversation-456",
 })
 
@@ -115,7 +143,7 @@ import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
 const modelWithMemory = withSupermemory(openai("gpt-5"), {
-	namespace: "user_id_life",
+	namespace: `user_${userId}`,
 	id: "conversation-456",
 	verbose: true,
 })
@@ -130,7 +158,7 @@ console.log(result.text)
 
 When verbose mode is enabled, you'll see console output like:
 ```
-[supermemory] Searching memories for namespace: user_id_life
+[supermemory] Searching memories for namespace: user_42
 [supermemory] User message: where do i live?
 [supermemory] System prompt exists: false
 [supermemory] Found 3 memories
@@ -142,27 +170,37 @@ When verbose mode is enabled, you'll see console output like:
 
 The middleware supports different modes for memory retrieval:
 
-**Profile Mode (Default)** - Retrieves user profile memories without query filtering:
+**Full Mode (Default)** - The profile once in the system prompt, plus a memories search on each user message:
 ```typescript
 import { generateText } from "ai"
 import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
-// Uses profile mode by default - gets all user profile memories
 const modelWithMemory = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
 })
 
-// Explicitly specify profile mode
+const result = await generateText({
+  model: modelWithMemory,
+  messages: [{ role: "user", content: "Tell me about my preferences" }],
+})
+```
+
+**Profile Mode** - Retrieves user profile memories without query filtering:
+```typescript
+import { generateText } from "ai"
+import { withSupermemory } from "@supermemory/tools/ai-sdk"
+import { openai } from "@ai-sdk/openai"
+
 const modelWithProfile = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   mode: "profile",
 })
 
 const result = await generateText({
-  model: modelWithMemory,
+  model: modelWithProfile,
   messages: [{ role: "user", content: "What do you know about me?" }],
 })
 ```
@@ -174,7 +212,7 @@ import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
 const modelWithQuery = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   mode: "query",
 })
@@ -182,24 +220,6 @@ const modelWithQuery = withSupermemory(openai("gpt-4"), {
 const result = await generateText({
   model: modelWithQuery,
   messages: [{ role: "user", content: "What's my favorite programming language?" }],
-})
-```
-
-**Full Mode** - Combines both profile and query results:
-```typescript
-import { generateText } from "ai"
-import { withSupermemory } from "@supermemory/tools/ai-sdk"
-import { openai } from "@ai-sdk/openai"
-
-const modelWithFull = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
-  id: "conversation-456",
-  mode: "full",
-})
-
-const result = await generateText({
-  model: modelWithFull,
-  messages: [{ role: "user", content: "Tell me about my preferences" }],
 })
 ```
 
@@ -214,7 +234,7 @@ import { withSupermemory } from "@supermemory/tools/ai-sdk"
 import { openai } from "@ai-sdk/openai"
 
 const modelWithAutoSave = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   addMemory: "always",
 })
@@ -229,7 +249,7 @@ const result = await generateText({
 **Never Save Memories** - Only retrieves memories without storing new ones:
 ```typescript
 const modelWithNoSave = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   addMemory: "never",  // explicit since default is now "always"
 })
@@ -238,7 +258,7 @@ const modelWithNoSave = withSupermemory(openai("gpt-4"), {
 **Combined Options** - Use verbose logging with specific modes and memory storage:
 ```typescript
 const modelWithOptions = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   mode: "profile",
   addMemory: "always",
@@ -267,7 +287,7 @@ ${data.generalSearchMemories}
 `.trim()
 
 const modelWithCustomPrompt = withSupermemory(openai("gpt-4"), {
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   mode: "full",
   promptTemplate: customPrompt,
@@ -295,7 +315,7 @@ import { withSupermemory } from "@supermemory/tools/openai"
 
 // Create OpenAI client with supermemory middleware
 const openaiWithSupermemory = withSupermemory(openai, {
-  namespace: "user-123",      // Required: identifies the user or project
+  namespace: `user_${userId}`,      // Required: identifies the user or project
   id: "conversation-456",  // Required: groups messages into the same document
   apiKey: process.env.SUPERMEMORY_API_KEY, // Optional env fallback
   baseUrl: process.env.SUPERMEMORY_BASE_URL,
@@ -321,7 +341,7 @@ The middleware supports the same configuration options as the AI SDK version:
 
 ```typescript
 const openaiWithSupermemory = withSupermemory(openai, {
-  namespace: "user-123",      // Required: identifies the user or project
+  namespace: `user_${userId}`,      // Required: identifies the user or project
   id: "conversation-456",  // Required: groups messages for contextual memory
   apiKey: process.env.SUPERMEMORY_API_KEY, // Optional; captured per client
   baseUrl: process.env.SUPERMEMORY_BASE_URL,
@@ -347,7 +367,7 @@ export async function POST(req: Request) {
   }
 
   const openaiWithSupermemory = withSupermemory(openai, {
-    namespace: "user-123",
+    namespace: `user_${userId}`,
     id: conversationId,
     apiKey: process.env.SUPERMEMORY_API_KEY,
     baseUrl: process.env.SUPERMEMORY_BASE_URL,
@@ -381,7 +401,7 @@ const toolDefinitions = getToolDefinitions()
 
 // Create tool executor
 const executeToolCall = createToolCallExecutor(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
 })
 
 // Use with OpenAI Chat Completions
@@ -406,7 +426,7 @@ if (completion.choices[0]?.message.tool_calls) {
 
 // Or create individual function-based tools
 const tools = supermemoryTools(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: "your-user-id",
+  namespace: `user_${userId}`,
 })
 
 const searchResult = await tools.searchMemories({
@@ -443,7 +463,7 @@ const agent = new Agent(withSupermemory(
     instructions: "You are a helpful assistant.",
   },
   {
-    namespace: "user-123",  // Required: scopes memories to this user
+    namespace: `user_${userId}`,  // Required: scopes memories to this user
     id: "conv-456",      // Required: groups messages for contextual memory
     mode: "full",
   }
@@ -463,7 +483,7 @@ import { createSupermemoryProcessors } from "@supermemory/tools/mastra"
 import { openai } from "@ai-sdk/openai"
 
 const { input, output } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-456",
   mode: "full",
   verbose: true, // Enable logging
@@ -491,11 +511,11 @@ import { createSupermemoryProcessors } from "@supermemory/tools/mastra"
 import { openai } from "@ai-sdk/openai"
 
 async function main() {
-  const userId = "user-alex-123"
+  const userId = "alex" // sample end-user ID
   const id = `thread-${Date.now()}`
 
   const { input, output } = createSupermemoryProcessors({
-    namespace: userId,
+    namespace: `user_${userId}`,
     id,
     mode: "profile",      // Fetch user profile memories
     verbose: true,
@@ -527,28 +547,28 @@ main()
 
 #### Memory Search Modes
 
-- **`profile`** (default): Fetches user profile memories (static facts + dynamic context)
+- **`full`** (default): Combines both profile and query results
+- **`profile`**: Fetches user profile memories (static facts + dynamic context)
 - **`query`**: Searches memories based on the user's message
-- **`full`**: Combines both profile and query results
 
 ```typescript
 // Profile mode - good for general personalization
 const { input } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-456",
   mode: "profile",
 })
 
 // Query mode - good for specific lookups
 const { input } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-456",
   mode: "query",
 })
 
 // Full mode - comprehensive context
 const { input } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-456",
   mode: "full",
 })
@@ -569,7 +589,7 @@ ${data.generalSearchMemories}
 `.trim()
 
 const { input, output } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conv-456",
   mode: "full",
   promptTemplate: customTemplate,
@@ -586,7 +606,7 @@ import { RequestContext, MASTRA_THREAD_ID_KEY } from "@mastra/core/request-conte
 import { createSupermemoryProcessors } from "@supermemory/tools/mastra"
 
 const { input, output } = createSupermemoryProcessors({
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "fallback-conv",  // Used only when RequestContext doesn't provide a threadId
   mode: "profile",
 })
@@ -617,7 +637,7 @@ interface SupermemoryMastraOptions {
   id: string             // Required: Groups messages into a single document for contextual memory
   apiKey?: string              // Supermemory API key (or use SUPERMEMORY_API_KEY env var)
   baseUrl?: string             // Custom API endpoint
-  mode?: "profile" | "query" | "full"  // Memory search mode (default: "profile")
+  mode?: "profile" | "query" | "full"  // Memory search mode (default: "full")
   addMemory?: "always" | "never"       // Auto-save conversations (default: "always")
   verbose?: boolean            // Enable debug logging (default: false)
   promptTemplate?: (data: MemoryPromptData) => string  // Custom memory formatting
@@ -640,7 +660,7 @@ const agent = new Agent(
       instructions: "You are a helpful assistant.",
       model: openai("gpt-4o"),
     },
-    namespace: "user-123",   // Required: the namespace to read and write
+    namespace: `user_${userId}`,   // Required: the namespace to read and write
     id: "conversation-456",  // Required: groups this conversation into one document
     mode: "full",
   }),
@@ -653,12 +673,12 @@ const result = await agent.generateText("What's my favorite programming language
 
 #### VoltAgent Options
 
-On top of the shared middleware options (`mode`, `addMemory`, `verbose`, `apiKey`, `baseUrl`, `promptTemplate`), VoltAgent exposes the v5 search controls. They apply in `query` and `full` mode and are ignored in `profile` mode:
+On top of the shared middleware options (`mode`, `addMemory`, `verbose`, `apiKey`, `baseUrl`, `promptTemplate`), VoltAgent exposes the v5 search controls. They apply in `query` and `full` (default) mode and are ignored in `profile` mode:
 
 ```typescript
 withSupermemory({
   agentConfig,
-  namespace: "user-123",
+  namespace: `user_${userId}`,
   id: "conversation-456",
   mode: "query",
   searchMode: "hybrid",          // "hybrid" (recommended) | "memories" | "chunks"
@@ -680,13 +700,13 @@ The tool entry points (`ai-sdk` and `openai`) accept the same configuration:
 ```typescript
 interface SupermemoryToolsConfig {
   baseUrl?: string
-  namespace?: string
+  namespace: string
   strict?: boolean
 }
 ```
 
 - **baseUrl**: Custom base URL for the supermemory API
-- **namespace**: The one namespace every tool reads and writes (default: `sm_project_default`). `documentDelete` refuses a document that is still processing.
+- **namespace**: Required. The one namespace every tool reads and writes, usually one per end user. `documentDelete` refuses a document that is still processing.
 - **strict**: Enable strict schema mode for OpenAI strict validation. When `true`, all schema properties are required (satisfies OpenAI strict mode). When `false` (default), optional fields remain optional for maximum compatibility with all models.
 
 ### OpenAI Strict Mode Compatibility
@@ -702,11 +722,11 @@ const openrouter = createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY })
 
 const tools = {
   searchMemories: searchMemoriesTool(apiKey, { 
-    namespace: userId,
+    namespace: `user_${userId}`,
     strict: true  // ✅ Required for OpenAI strict mode
   }),
   addMemory: addMemoryTool(apiKey, { 
-    namespace: userId,
+    namespace: `user_${userId}`,
     strict: true
   }),
 }
@@ -729,7 +749,7 @@ interface WithSupermemoryOptions {
   namespace: string  // Required: identifies the user or project
   id: string      // Required: groups messages into the same document
   verbose?: boolean
-  mode?: "profile" | "query" | "full"
+  mode?: "profile" | "query" | "full"  // Default: "full"
   addMemory?: "always" | "never"  // Default: "always"
   /** Optional Supermemory API key. Use this in browser environments. */
   apiKey?: string
@@ -742,7 +762,7 @@ interface WithSupermemoryOptions {
 - **namespace**: Required. The namespace to read and write (e.g., user ID, project ID)
 - **id**: Required. ID that groups messages into a single document for contextual memory generation
 - **verbose**: Enable detailed logging of memory search and injection process (default: false)
-- **mode**: Memory search mode - "profile" (default), "query", or "full"
+- **mode**: Memory search mode - "full" (default), "profile", or "query"
 - **addMemory**: Automatic memory storage mode - "always" (default) or "never"
 - **skipMemoryOnError**: If memory retrieval fails or hits the internal timeout, continue with the original prompt (default: true)
 
@@ -794,7 +814,7 @@ const anthropic = new Anthropic({
 })
 
 const memoryTool = createClaudeMemoryTool(process.env.SUPERMEMORY_API_KEY!, {
-  namespace: 'my-app',
+  namespace: `user_${userId}`,
 })
 
 async function chatWithMemory(userMessage: string) {

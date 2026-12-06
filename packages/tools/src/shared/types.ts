@@ -134,7 +134,7 @@ export interface SupermemoryBaseOptions {
 	baseUrl?: string
 	/** Optional conversation/thread ID to group messages for contextual memory generation */
 	threadId?: string
-	/** Memory retrieval mode (default: "profile"); see {@link MemoryMode} for where each block goes */
+	/** Memory retrieval mode (default: "full"); see {@link MemoryMode} for where each block goes */
 	mode?: MemoryMode
 	/** Memory persistence mode */
 	addMemory?: AddMemoryMode

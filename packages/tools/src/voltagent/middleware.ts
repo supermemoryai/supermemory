@@ -33,6 +33,7 @@ import {
 import {
 	deduplicateMemoriesForMode,
 	getMemoryText,
+	getNamespace,
 	normalizeMemoryFact,
 } from "../tools-shared"
 import type {
@@ -82,7 +83,7 @@ export const createSupermemoryContext = (
 
 	const {
 		id,
-		mode = "profile",
+		mode = "full",
 		addMemory = "always", // VoltAgent default: save conversations by default for chat apps
 		baseUrl,
 		promptTemplate,
@@ -129,7 +130,7 @@ export const createSupermemoryContext = (
 	return {
 		client,
 		logger,
-		namespace,
+		namespace: getNamespace({ namespace }),
 		id,
 		mode,
 		addMemory,

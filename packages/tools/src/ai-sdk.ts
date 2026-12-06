@@ -23,7 +23,7 @@ function toolError(error: unknown) {
 
 export const searchMemoriesTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -85,7 +85,7 @@ export const searchMemoriesTool = (
 
 export const addMemoryTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -115,7 +115,7 @@ export const addMemoryTool = (
 
 export const getProfileTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -140,7 +140,7 @@ export const getProfileTool = (
 
 export const documentListTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -182,7 +182,7 @@ export const documentListTool = (
 
 export const documentDeleteTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -209,7 +209,7 @@ export const documentDeleteTool = (
 
 export const documentAddTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -248,7 +248,7 @@ export const documentAddTool = (
 
 export const memoryForgetTool = (
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) => {
 	const client = createToolsClient(apiKey, config, "tools-ai-sdk")
 	const namespace = getNamespace(config)
@@ -289,7 +289,7 @@ export const memoryForgetTool = (
 
 export function supermemoryTools(
 	apiKey: string,
-	config?: SupermemoryToolsConfig,
+	config: SupermemoryToolsConfig,
 ) {
 	return {
 		searchMemories: searchMemoriesTool(apiKey, config),

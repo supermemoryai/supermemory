@@ -74,7 +74,7 @@ export class ClaudeMemoryTool {
 		return path.replace(/^\//, "").replace(/\//g, "_").replace(/\./g, "_")
 	}
 
-	constructor(apiKey: string, config?: ClaudeMemoryConfig) {
+	constructor(apiKey: string, config: ClaudeMemoryConfig) {
 		this.client = createToolsClient(apiKey, config, "tools-claude-memory")
 		this.namespace = getNamespace(config)
 	}
@@ -692,7 +692,7 @@ export class ClaudeMemoryTool {
  */
 export function createClaudeMemoryTool(
 	apiKey: string,
-	config?: ClaudeMemoryConfig,
+	config: ClaudeMemoryConfig,
 ) {
 	return new ClaudeMemoryTool(apiKey, config)
 }

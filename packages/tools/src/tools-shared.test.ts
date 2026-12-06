@@ -35,8 +35,9 @@ describe("clampSearchLimit", () => {
 })
 
 describe("getNamespace", () => {
-	it("uses the default namespace when no config is provided", () => {
-		expect(getNamespace()).toBe("sm_project_default")
+	it("rejects a missing namespace", () => {
+		expect(() => getNamespace()).toThrow("non-empty namespace")
+		expect(() => getNamespace({})).toThrow("non-empty namespace")
 	})
 
 	it("uses the configured namespace", () => {
