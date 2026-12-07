@@ -31,7 +31,10 @@ const PASSAGE_CHARS = 2000
 const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
-	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
+	"Out of credits. This Supermemory account has no credits left, so calls like this one are refused until someone tops up or upgrades at https://console.supermemory.ai/billing. Retrying will not help: stop and tell the user. Calls work again within a minute of a top-up."
+const CREDIT_REFUSAL_TTL_MS = 60_000
+const CREDIT_REFUSAL_MAX_ENTRIES = 1000
+const creditRefusals = new Map<string, number>()
 
 export type {
 	DocumentMemoryEntry,
@@ -133,9 +136,20 @@ function objectProperty(value: unknown, key: string): unknown {
 		: undefined
 }
 
+function retryAfterSeconds(error: unknown): number | undefined {
+	const headers = objectProperty(
+		objectProperty(error, "rawResponse"),
+		"headers",
+	)
+	if (!(headers instanceof Headers)) return undefined
+	const seconds = Number(headers.get("Retry-After"))
+	return Number.isInteger(seconds) && seconds > 0 ? seconds : undefined
+}
+
 function apiErrorText(
 	status: number,
 	message: string | undefined,
+	retryAfter?: number,
 ): string | undefined {
 	switch (status) {
 		case 400:
@@ -153,7 +167,9 @@ function apiErrorText(
 		case 404:
 			return "Not found."
 		case 429:
-			return "Rate limit exceeded. Please wait and try again."
+			return retryAfter
+				? `Rate limit exceeded. Wait ${retryAfter} seconds before trying again.`
+				: "Rate limit exceeded. Please wait and try again."
 		default:
 			return status >= 500 ? "Server error. Please try again later." : undefined
 	}
@@ -276,6 +292,7 @@ export class SupermemoryClient {
 	async createMemory(
 		content: string,
 	): Promise<{ id: string; status: string; namespace: string }> {
+		this.refuseWhileOutOfCredits("Create memory request")
 		try {
 			const result = await this.client.add(this.namespace, {
 				content,
@@ -297,6 +314,7 @@ export class SupermemoryClient {
 		errors: { id: string; error: string }[]
 		namespace: string
 	}> {
+		this.refuseWhileOutOfCredits("Forget memory request")
 		try {
 			const result = await this.client.memories.forget(
 				this.namespace,
@@ -321,6 +339,7 @@ export class SupermemoryClient {
 		searchMode: "hybrid" | "memories" = "hybrid",
 		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
 	): Promise<SearchResult> {
+		this.refuseWhileOutOfCredits("Search request")
 		try {
 			const result = await this.client.search(
 				this.namespace,
@@ -365,6 +384,7 @@ export class SupermemoryClient {
 			return { profile: { static: [], dynamic: [] } }
 		}
 
+		this.refuseWhileOutOfCredits("Profile request")
 		try {
 			const result = await this.client.profile(this.namespace)
 			return {
@@ -544,12 +564,27 @@ export class SupermemoryClient {
 				typeof statusCode === "number"
 					? extractApiErrorMessage(objectProperty(error, "body"))
 					: extractApiErrorMessage(objectProperty(error, "message"))
-			const text = apiErrorText(status, message)
+			const text = apiErrorText(status, message, retryAfterSeconds(error))
 			if (text) throw Object.assign(new Error(text), { status })
 		}
 
 		if (error instanceof Error) throw error
 		throw new Error(`Unexpected error: ${String(error)}`)
+	}
+
+	// A caller that ignores the refusal keeps calling, so repeats within a minute are answered here instead of by the API.
+	private refuseWhileOutOfCredits(operation: string): void {
+		const key = `${this.bearerToken}:${operation}`
+		const expiresAt = creditRefusals.get(key)
+		if (expiresAt === undefined) return
+		if (expiresAt <= Date.now()) {
+			creditRefusals.delete(key)
+			return
+		}
+		throw Object.assign(
+			new Error(`${operation} failed: ${OUT_OF_CREDITS_MESSAGE}`),
+			{ status: 402 },
+		)
 	}
 
 	private handleOperationError(operation: string, error: unknown): never {
@@ -560,8 +595,18 @@ export class SupermemoryClient {
 				handledError instanceof Error
 					? handledError.message
 					: String(handledError)
+			const status = objectProperty(handledError, "status")
+			if (status === 402) {
+				if (creditRefusals.size >= CREDIT_REFUSAL_MAX_ENTRIES) {
+					creditRefusals.clear()
+				}
+				creditRefusals.set(
+					`${this.bearerToken}:${operation}`,
+					Date.now() + CREDIT_REFUSAL_TTL_MS,
+				)
+			}
 			throw Object.assign(new Error(`${operation} failed: ${message}`), {
-				status: objectProperty(handledError, "status"),
+				status,
 			})
 		}
 	}
