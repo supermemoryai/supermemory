@@ -231,7 +231,7 @@ client.delete(memory_id="mem_123")
 ```
 
 ```typescript Supermemory
-await client.documents.delete("user_alice", {
+await client.memories.forget("user_alice", {
   ids: ["mem_123"],
 });
 ```
