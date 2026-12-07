@@ -160,6 +160,7 @@ type GrantAnswer =
 	| { active: false }
 	| { active: true; verifiedAt: number; recheckAt: number }
 type GrantCheck = { askedAt: number; refused?: boolean; unanswered?: boolean }
+type GrantReply = { answer: boolean | null; bodyRead?: Promise<void> }
 
 const grantCache = new Map<string, GrantAnswer>()
 const grantChecks = new Map<string, GrantCheck>()
@@ -172,12 +173,18 @@ async function tokenDigest(token: string): Promise<string> {
 	return btoa(String.fromCharCode(...new Uint8Array(digest)))
 }
 
-// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; null means unknown.
+// Cancelling an unread answer resets the connection and the API logs an error, so the rest is read and thrown away.
+async function discardBody(response: Response) {
+	await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
+}
+
+// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; a null answer means unknown.
 async function askGrantState(
 	token: string,
 	apiUrl: string,
-): Promise<boolean | null> {
+): Promise<GrantReply> {
 	try {
+		let bodyRead: Promise<void> | undefined
 		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
 			method: "GET",
 			headers: { Authorization: `Bearer ${token}` },
@@ -187,20 +194,21 @@ async function askGrantState(
 		if (response.status === 401) {
 			const body: unknown = await response.json().catch(() => null)
 			const code = (body as { code?: unknown } | null)?.code
-			if (code === GRANT_REVOKED_CODE) return false
+			if (code === GRANT_REVOKED_CODE) return { answer: false }
 		} else {
-			await response.body?.cancel().catch(() => undefined)
-			if (response.ok) return true
+			bodyRead = discardBody(response)
+			if (response.ok) return { answer: true, bodyRead }
 		}
 		console.warn(
 			`Grant check unanswered: session endpoint returned ${response.status}`,
 		)
+		return { answer: null, bodyRead }
 	} catch (error) {
 		console.warn(
 			`Grant check unanswered: ${error instanceof Error ? error.message : String(error)}`,
 		)
+		return { answer: null }
 	}
-	return null
 }
 
 function rememberGrant(key: string, answer: GrantAnswer) {
@@ -283,18 +291,22 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 		}
 
 		const check = claimGrantCheck(key)
-		const answer = await askGrantState(token, apiUrl)
-		const current = grantChecks.get(key)
-		if (current === check) {
-			grantChecks.delete(key)
-			return settleGrantCheck(key, cached, check, answer)
+		const { answer, bodyRead } = await askGrantState(token, apiUrl)
+		try {
+			const current = grantChecks.get(key)
+			if (current === check) {
+				grantChecks.delete(key)
+				return settleGrantCheck(key, cached, check, answer)
+			}
+			if (answer === false) {
+				if (current) current.refused = true
+				rememberGrant(key, { active: false })
+				return false
+			}
+			joined = undefined
+		} finally {
+			await bodyRead
 		}
-		if (answer === false) {
-			if (current) current.refused = true
-			rememberGrant(key, { active: false })
-			return false
-		}
-		joined = undefined
 	}
 }
 
