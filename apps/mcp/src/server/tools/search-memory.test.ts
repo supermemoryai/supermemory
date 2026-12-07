@@ -26,6 +26,51 @@ it("returns a retryable search error without issuing another metered request", a
 	}
 })
 
+it("answers repeat out-of-credits calls itself for a minute, per caller", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] })
+	const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+		Response.json(
+			{
+				error: "Search query limit reached",
+				details: "You've run out of credits. Top up to continue.",
+			},
+			{ status: 402 },
+		),
+	)
+	try {
+		const baseUrl = "http://api.example.test"
+		const api = new SupermemoryClient("unfunded", "test-space", baseUrl)
+		await expect(api.search("handbook")).rejects.toThrow(
+			"Retrying will not help: stop and tell the user",
+		)
+		await expect(api.search("handbook")).rejects.toMatchObject({
+			status: 402,
+		})
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+		fetchSpy.mockImplementation(async () =>
+			Response.json({ results: [], searchTime: 0 }),
+		)
+		const other = new SupermemoryClient("funded", "test-space", baseUrl)
+		await expect(other.search("handbook")).resolves.toMatchObject({
+			results: [],
+		})
+		await expect(api.search("handbook")).rejects.toMatchObject({
+			status: 402,
+		})
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+		vi.advanceTimersByTime(60_001)
+		await expect(api.search("handbook")).resolves.toMatchObject({
+			results: [],
+		})
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
+	} finally {
+		fetchSpy.mockRestore()
+		vi.useRealTimers()
+	}
+})
+
 it("keeps passage IDs out of memory results and passages visible to cached clients", async () => {
 	const server = new McpServer({ name: "test", version: "1" })
 	const client = new Client({ name: "test", version: "1" })
