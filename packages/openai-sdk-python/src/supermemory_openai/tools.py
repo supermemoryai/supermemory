@@ -1,10 +1,13 @@
 """Supermemory tools for OpenAI function calling."""
 
+import asyncio
 import json
+import sys
 import warnings
 from typing import Any, Dict, List, Optional, TypedDict
 
 import supermemory
+from supermemory.errors import NotFoundError
 from openai.types.chat import (
     ChatCompletionFunctionToolParam,
     ChatCompletionMessageToolCall,
@@ -12,7 +15,7 @@ from openai.types.chat import (
     ChatCompletionToolParam,
 )
 from openai.types.shared_params import FunctionDefinition
-from supermemory.types import AddResponse, SearchMemoriesResponse
+from supermemory.types import DocumentRef, SearchResponse
 
 from .exceptions import SupermemoryConfigurationError
 
@@ -93,11 +96,12 @@ PARAMETER_DESCRIPTIONS = {
         "Exact text of the profile memory to forget (alternative to memory_id). Must match "
         "precisely; if unsure, search first and use memory_id."
     ),
-    "reason": "Optional reason recorded when forgetting (e.g. outdated, user correction)",
 }
 
 DEFAULT_LIMIT = 10
 DEFAULT_CHUNK_THRESHOLD = 0.6
+DEFAULT_NAMESPACE = "sm_project_default"
+TERMINAL_DOCUMENT_STATUSES = {"done", "failed"}
 
 ALL_TOOL_NAMES = (
     "search_memories",
@@ -113,18 +117,19 @@ ALL_TOOL_NAMES = (
 class SupermemoryToolsConfig(TypedDict, total=False):
     """Configuration for Supermemory tools.
 
-    Only one of `project_id` or `container_tags` can be provided.
-    The first container tag is used for single-space operations. All configured
-    tags are applied to additions and define the allowed document-delete scope.
+    Every tool reads and writes one `namespace` (default `sm_project_default`).
+    `container_tags` (first tag) and `project_id` (`sm_project_<id>`) are
+    deprecated aliases for it.
     """
 
     base_url: Optional[str]
+    namespace: Optional[str]
     container_tags: Optional[List[str]]
     project_id: Optional[str]
 
 
 # Type alias retained for compatibility with earlier releases.
-MemoryObject = AddResponse
+MemoryObject = DocumentRef
 
 
 class MemorySearchResult(TypedDict, total=False):
@@ -251,7 +256,7 @@ MEMORY_TOOL_SCHEMAS: Dict[str, FunctionDefinition] = {
                     "description": PARAMETER_DESCRIPTIONS["limit"],
                     "default": DEFAULT_LIMIT,
                     "minimum": 1,
-                    "maximum": 1100,
+                    "maximum": 100,
                 },
                 "page": {
                     "type": "integer",
@@ -316,10 +321,6 @@ MEMORY_TOOL_SCHEMAS: Dict[str, FunctionDefinition] = {
                     "type": "string",
                     "description": PARAMETER_DESCRIPTIONS["memory_content"],
                 },
-                "reason": {
-                    "type": "string",
-                    "description": PARAMETER_DESCRIPTIONS["reason"],
-                },
             },
             "required": [],
             "additionalProperties": False,
@@ -328,7 +329,31 @@ MEMORY_TOOL_SCHEMAS: Dict[str, FunctionDefinition] = {
 }
 
 
-def _resolve_container_tags(config: SupermemoryToolsConfig) -> List[str]:
+_warned_aliases: set[str] = set()
+
+
+def _warn_deprecated(name: str, detail: str = "") -> None:
+    """Attribute the warning to the caller's code so default filters show it through any helper."""
+    if name in _warned_aliases:
+        return
+    _warned_aliases.add(name)
+    level = 1
+    frame = sys._getframe(0)
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith(
+        "supermemory_openai"
+    ):
+        frame = frame.f_back
+        level += 1
+    warnings.warn(
+        f"supermemory-openai-sdk: {name} is deprecated, use namespace{detail}",
+        DeprecationWarning,
+        stacklevel=level,
+    )
+
+
+def _resolve_namespace(config: SupermemoryToolsConfig) -> str:
+    """Map the deprecated project_id and container_tags onto the namespace their reads already used."""
+    namespace = config.get("namespace")
     project_id = config.get("project_id")
     configured_tags = config.get("container_tags")
 
@@ -336,15 +361,35 @@ def _resolve_container_tags(config: SupermemoryToolsConfig) -> List[str]:
         raise SupermemoryConfigurationError(
             "Supermemory tools config accepts either project_id or container_tags, not both."
         )
+    alias: Optional[str] = None
     if project_id:
-        return [f"sm_project_{project_id}"]
-    if configured_tags is not None:
+        _warn_deprecated("project_id", f' (namespace="sm_project_{project_id}")')
+        alias = f"sm_project_{project_id}"
+    elif configured_tags is not None:
         if not configured_tags or any(not tag for tag in configured_tags):
             raise SupermemoryConfigurationError(
                 "container_tags must contain at least one non-empty tag."
             )
-        return list(configured_tags)
-    return ["sm_project_default"]
+        _warn_deprecated(
+            "container_tags",
+            "; only the first tag is used" if len(configured_tags) > 1 else "",
+        )
+        alias = configured_tags[0]
+    if namespace is not None:
+        if not namespace.strip():
+            raise SupermemoryConfigurationError(
+                "Supermemory tools config requires a non-empty namespace."
+            )
+        if alias is not None and alias != namespace:
+            raise SupermemoryConfigurationError(
+                "Pass namespace or the deprecated project_id/container_tags, not both with different values."
+            )
+        return namespace
+    return alias or DEFAULT_NAMESPACE
+
+
+def _normalize_fact(text: str) -> str:
+    return " ".join(text.split()).casefold()
 
 
 def _tool_definition(name: str) -> ChatCompletionToolParam:
@@ -391,10 +436,8 @@ class SupermemoryTools:
             )
         else:
             self.client = supermemory.AsyncSupermemory(api_key=api_key)
-        self.container_tags = _resolve_container_tags(config)
-
-    def _primary_container_tag(self) -> str:
-        return self.container_tags[0]
+        self.namespace = _resolve_namespace(config)
+        self.container_tags = [self.namespace]
 
     def get_tool_definitions(self) -> List[ChatCompletionFunctionToolParam]:
         """Get OpenAI function definitions for all memory tools."""
@@ -451,20 +494,20 @@ class SupermemoryTools:
         """Search memories.
 
         ``include_full_docs`` remains a deprecated Python-only argument for
-        source compatibility. V4 search cannot return full source documents.
+        source compatibility. Search does not return full source documents.
         """
         if include_full_docs is not None:
             warnings.warn(
-                "include_full_docs is deprecated and ignored because v4 search "
+                "include_full_docs is deprecated and ignored because search "
                 "does not return full source documents",
                 DeprecationWarning,
                 stacklevel=2,
             )
 
         try:
-            response: SearchMemoriesResponse = await self.client.search.memories(
-                q=information_to_get,
-                container_tag=self._primary_container_tag(),
+            response: SearchResponse = await self.client.search(
+                self.namespace,
+                query=information_to_get,
                 limit=limit,
                 threshold=DEFAULT_CHUNK_THRESHOLD,
                 search_mode="hybrid",
@@ -490,9 +533,10 @@ class SupermemoryTools:
     async def add_memory(self, memory: str) -> MemoryAddResult:
         """Add a memory."""
         try:
-            response: AddResponse = await self.client.add(
+            response: DocumentRef = await self.client.add(
+                self.namespace,
                 content=memory,
-                container_tags=self.container_tags,
+                dreaming="instant",
             )
 
             return MemoryAddResult(
@@ -516,15 +560,19 @@ class SupermemoryTools:
     ) -> ProfileResult:
         """Get user profile with optional query-scoped search results."""
         try:
-            if query:
-                response = await self.client.profile(
-                    container_tag=self._primary_container_tag(),
-                    q=query,
-                )
-            else:
-                response = await self.client.profile(
-                    container_tag=self._primary_container_tag(),
-                )
+            response, search = await asyncio.gather(
+                self.client.profile(self.namespace),
+                (
+                    self.client.search(
+                        self.namespace,
+                        query=query,
+                        search_mode="memories",
+                        threshold=DEFAULT_CHUNK_THRESHOLD,
+                    )
+                    if query
+                    else asyncio.sleep(0)
+                ),
+            )
 
             return ProfileResult(
                 success=True,
@@ -534,8 +582,13 @@ class SupermemoryTools:
                     else {"static": [], "dynamic": []}
                 ),
                 search_results=(
-                    _model_to_dict(response.search_results)
-                    if response.search_results is not None
+                    {
+                        "results": [
+                            _model_to_dict(result) for result in search.results
+                        ],
+                        "timing": search.search_time,
+                    }
+                    if search is not None
                     else None
                 ),
             )
@@ -558,17 +611,18 @@ class SupermemoryTools:
         """List stored documents."""
         try:
             kwargs: Dict[str, Any] = {
-                "container_tags": [self._primary_container_tag()],
                 "limit": DEFAULT_LIMIT if limit is None else limit,
             }
             if page is not None:
                 kwargs["page"] = page
 
-            response = await self.client.documents.list(**kwargs)
+            response = await self.client.list(self.namespace, "documents", **kwargs)
 
             return DocumentListResult(
                 success=True,
-                documents=[_model_to_dict(document) for document in response.memories],
+                documents=[
+                    _model_to_dict(document) for document in response.documents
+                ],
                 pagination=_model_to_dict(response.pagination),
             )
         except (OSError, ConnectionError) as network_error:
@@ -585,19 +639,33 @@ class SupermemoryTools:
     async def document_delete(self, document_id: str) -> DocumentDeleteResult:
         """Delete a document by ID."""
         try:
-            # The delete endpoint has no container-tag argument. Resolve custom IDs
-            # first and refuse documents whose complete tag set is not configured.
-            document = await self.client.documents.get(document_id)
-            document_tags = set(document.container_tags or [])
-            configured_tags = set(self.container_tags)
-
-            if not document_tags or not document_tags.issubset(configured_tags):
+            try:
+                document = await self.client.documents.get(self.namespace, document_id)
+            except NotFoundError:
                 return DocumentDeleteResult(
                     success=False,
-                    error="Document is outside configured scope",
+                    error=f"Document {document_id} was not found in namespace {self.namespace}",
                 )
 
-            await self.client.documents.delete(document.id)
+            status = document.system.status if document.system else None
+            if status is not None and status not in TERMINAL_DOCUMENT_STATUSES:
+                return DocumentDeleteResult(
+                    success=False,
+                    error=f"Document {document_id} cannot be deleted while it is processing (status: {status})",
+                )
+
+            response = await self.client.documents.delete(
+                self.namespace, ids=[document.id]
+            )
+            if response.count != 1:
+                detail = next(
+                    (e.error for e in response.errors or [] if e.id == document.id),
+                    f"expected one deletion, received {response.count}",
+                )
+                return DocumentDeleteResult(
+                    success=False,
+                    error=f"Document delete failed: {detail}",
+                )
             return DocumentDeleteResult(
                 success=True,
                 message=f"Document {document_id} deleted successfully",
@@ -627,14 +695,11 @@ class SupermemoryTools:
             if description:
                 metadata["description"] = description
 
-            kwargs: Dict[str, Any] = {
-                "content": content,
-                "container_tags": self.container_tags,
-            }
+            kwargs: Dict[str, Any] = {"content": content}
             if metadata:
                 kwargs["metadata"] = metadata
 
-            response = await self.client.documents.add(**kwargs)
+            response = await self.client.add(self.namespace, **kwargs)
             return DocumentAddResult(
                 success=True,
                 document=response.model_dump(),
@@ -656,7 +721,18 @@ class SupermemoryTools:
         memory_content: Optional[str] = None,
         reason: Optional[str] = None,
     ) -> MemoryForgetResult:
-        """Forget a memory by ID or content match."""
+        """Forget a memory by ID or exact content match.
+
+        ``reason`` remains a deprecated argument for source compatibility; it is
+        ignored because forgetting no longer records a reason.
+        """
+        if reason is not None:
+            warnings.warn(
+                "reason is deprecated and ignored because forgetting no longer "
+                "records a reason",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         if not memory_id and not memory_content:
             return MemoryForgetResult(
                 success=False,
@@ -664,17 +740,35 @@ class SupermemoryTools:
             )
 
         try:
-            kwargs: Dict[str, Any] = {
-                "container_tag": self._primary_container_tag(),
-            }
             if memory_id:
-                kwargs["id"] = memory_id
-            if memory_content:
-                kwargs["content"] = memory_content
-            if reason:
-                kwargs["reason"] = reason
+                ids = [memory_id]
+            else:
+                target = _normalize_fact(memory_content or "")
+                preview = await self.client.memories.forget_matching(
+                    self.namespace, query=memory_content or "", dry_run=True
+                )
+                ids = [
+                    match.id
+                    for match in preview.matches
+                    if _normalize_fact(match.memory) == target
+                ]
+                if not ids:
+                    return MemoryForgetResult(
+                        success=False,
+                        error=f'No memory exactly matching "{memory_content}" was found in namespace {self.namespace}',
+                    )
 
-            await self.client.memories.forget(**kwargs)
+            response = await self.client.memories.forget(self.namespace, ids=ids)
+            if response.count == 0:
+                detail = (
+                    response.errors[0].error
+                    if response.errors
+                    else "no memories matched"
+                )
+                return MemoryForgetResult(
+                    success=False,
+                    error=f"Memory forget failed: {detail}",
+                )
             return MemoryForgetResult(
                 success=True,
                 message="Memory forgotten successfully",

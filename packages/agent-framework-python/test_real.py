@@ -14,7 +14,7 @@ from supermemory_agent_framework import (
 async def main():
     conn = AgentSupermemory(
         api_key=os.environ["SUPERMEMORY_API_KEY"],
-        container_tag="test-user-123",
+        namespace="test-user-123",
     )
 
     middleware = SupermemoryChatMiddleware(

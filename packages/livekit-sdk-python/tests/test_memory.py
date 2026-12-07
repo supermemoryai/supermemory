@@ -4,6 +4,7 @@ import asyncio
 import sys
 import types
 import unittest
+import warnings
 from types import SimpleNamespace
 
 from supermemory_livekit import ConfigurationError, InputParams, SupermemoryLiveKit
@@ -20,29 +21,15 @@ class FakeProfile:
         self.delay = delay
         self.calls = []
 
-    async def __call__(self, **kwargs):
-        self.calls.append(kwargs)
+    async def __call__(self, namespace, **kwargs):
+        self.calls.append({"namespace": namespace, **kwargs})
         if self.delay:
             await asyncio.sleep(self.delay)
+        items = lambda texts: [SimpleNamespace(id=f"mem_{i}", memory=text) for i, text in enumerate(texts or [])]
         return SimpleNamespace(
             profile=None
             if self.static is None and self.dynamic is None
-            else SimpleNamespace(static=self.static or [], dynamic=self.dynamic or []),
-            search_results=SimpleNamespace(results=self.results),
-        )
-
-
-class FakeSearch:
-    def __init__(self):
-        self.calls = []
-
-    async def memories(self, **kwargs):
-        self.calls.append(kwargs)
-        return SimpleNamespace(
-            results=[
-                SimpleNamespace(id="mem_1", memory="Likes short answers"),
-                SimpleNamespace(id="chunk_1", chunk="raw transcript", memory=None),
-            ]
+            else SimpleNamespace(static=items(self.static), dynamic=items(self.dynamic), buckets={}),
         )
 
 
@@ -50,20 +37,32 @@ class FakeMemories:
     def __init__(self):
         self.calls = []
 
-    async def forget(self, **kwargs):
-        self.calls.append(kwargs)
+    async def forget(self, namespace, **kwargs):
+        self.calls.append({"namespace": namespace, **kwargs})
+        return SimpleNamespace(count=len(kwargs["ids"]), matches=[], errors=[])
 
 
 class FakeClient:
     def __init__(self, profile=None):
-        self.profile = profile or FakeProfile(static=[], dynamic=[])
-        self.search = FakeSearch()
+        self.profile = profile or FakeProfile(
+            static=[],
+            dynamic=[],
+            results=[
+                SimpleNamespace(id="mem_1", memory="Likes short answers"),
+                SimpleNamespace(id="chunk_1", chunk="raw transcript", memory=None),
+            ],
+        )
+        self.searches = []
         self.memories = FakeMemories()
         self.added = []
 
-    async def add(self, **kwargs):
-        self.added.append(kwargs)
-        return SimpleNamespace(id="doc_1")
+    async def search(self, namespace, **kwargs):
+        self.searches.append({"namespace": namespace, **kwargs})
+        return SimpleNamespace(results=getattr(self.profile, "results", []))
+
+    async def add(self, namespace, **kwargs):
+        self.added.append({"namespace": namespace, **kwargs})
+        return SimpleNamespace(id="doc_1", status="queued")
 
 
 class ChatCtx:
@@ -109,24 +108,44 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             SupermemoryLiveKit(api_key="", client=None)
 
-    def test_empty_container_tag(self):
+    def test_empty_namespace(self):
         with self.assertRaises(ConfigurationError):
-            memory(FakeClient(), container_tag="   ")
+            memory(FakeClient(), namespace="   ")
+
+    def test_container_tag_is_a_deprecated_alias(self):
+        memory_module._warned_container_tag = False
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            first = memory(FakeClient(), container_tag="user_1")
+            first.bind(container_tag="user_2")
+            same = memory(FakeClient(), namespace="user_3", container_tag="user_3")
+            attached = memory(FakeClient())
+            attached.attach(Session(), container_tag="user_4")
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        self.assertEqual(len(deprecations), 1)
+        self.assertIn("container_tag is deprecated, use namespace", str(deprecations[0].message))
+        self.assertEqual(deprecations[0].filename, __file__)
+        self.assertEqual(first.namespace, "user_2")
+        self.assertEqual(first.container_tag, "user_2")
+        self.assertEqual(same.namespace, "user_3")
+        self.assertEqual(attached.namespace, "user_4")
+        with self.assertRaises(ConfigurationError):
+            memory(FakeClient(), namespace="user_1", container_tag="user_2")
 
     def test_empty_profile_does_not_inject(self):
         client = FakeClient(FakeProfile(static=[], dynamic=[]))
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
 
         added = asyncio.run(plugin.on_user_turn_completed(ctx, SimpleNamespace(text_content="hi", created_at=10)))
 
         self.assertIsNone(added)
         self.assertEqual(ctx.items, [])
-        self.assertEqual(client.profile.calls[0]["q"], "hi")
+        self.assertEqual(client.searches[0]["query"], "hi")
 
     def test_null_profile_is_empty(self):
         client = FakeClient(FakeProfile())
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
 
         asyncio.run(plugin.preload(ctx))
@@ -141,7 +160,7 @@ class MemoryTests(unittest.TestCase):
                 results=[SimpleNamespace(memory="Prefers concise replies", updatedAt="2026-09-20T00:00:00Z")],
             )
         )
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
         ctx.add_message(role="assistant", content=wrap_memory("stale"), created_at=1)
         user = SimpleNamespace(text_content="what do you remember?", created_at=20.0)
@@ -156,8 +175,10 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Prefers concise replies", injected.content)
         self.assertNotIn("stale", injected.content)
         self.assertTrue(is_injected_memory(injected.content))
-        self.assertEqual(client.profile.calls[0]["q"], "what do you remember?")
-        self.assertEqual(client.profile.calls[0]["container_tag"], "user_1")
+        self.assertEqual(client.searches[0]["query"], "what do you remember?")
+        self.assertEqual(client.searches[0]["namespace"], "user_1")
+        self.assertEqual(client.searches[0]["search_mode"], "memories")
+        self.assertEqual(client.profile.calls[0]["namespace"], "user_1")
 
     def test_query_mode_skips_profile_sections(self):
         client = FakeClient(
@@ -165,7 +186,7 @@ class MemoryTests(unittest.TestCase):
         )
         plugin = memory(
             client,
-            container_tag="user_1",
+            namespace="user_1",
             params=InputParams(mode="query"),
         )
         ctx = ChatCtx()
@@ -177,7 +198,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_enrich_injects_when_the_user_message_is_already_present(self):
         client = FakeClient(FakeProfile(static=["The secret word is kelp"]))
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
         ctx.add_message(role="user", content="what is the secret word?", created_at=8.0)
 
@@ -194,7 +215,7 @@ class MemoryTests(unittest.TestCase):
         client = FakeClient(
             FakeProfile(static=["Name is Ada"], results=[SimpleNamespace(memory="Owns a dog named Biscuit")])
         )
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
 
         asyncio.run(plugin.preload(ctx))
@@ -204,11 +225,11 @@ class MemoryTests(unittest.TestCase):
         injected = [item for item in ctx.items if is_injected_memory(item.content)]
         self.assertEqual(len(injected), 1)
         self.assertIn("Biscuit", injected[0].content)
-        self.assertEqual(client.profile.calls[-1]["q"], "what is my dog called?")
+        self.assertEqual(client.searches[-1]["query"], "what is my dog called?")
 
     def test_one_recall_per_user_message(self):
         client = FakeClient(FakeProfile(static=[], dynamic=[], delay=0.05))
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
 
         async def run():
             first, second = ChatCtx(), ChatCtx()
@@ -227,7 +248,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_same_words_in_a_later_turn_recall_again(self):
         client = FakeClient(FakeProfile(static=["Name is Ada"]))
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
 
         ctx.add_message(role="user", content="what's my name?", created_at=1.0)
@@ -242,19 +263,18 @@ class MemoryTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            async def __call__(self, **kwargs):
-                self.calls.append(kwargs)
-                if kwargs["container_tag"] == "bob":
+            async def __call__(self, namespace, **kwargs):
+                self.calls.append(namespace)
+                if namespace == "bob":
                     raise RuntimeError("down")
                 return SimpleNamespace(
-                    profile=SimpleNamespace(static=["Alice's door code is 4471"], dynamic=[]),
-                    search_results=SimpleNamespace(results=[]),
+                    profile=SimpleNamespace(static=[SimpleNamespace(memory="Alice's door code is 4471")], dynamic=[]),
                 )
 
-        plugin = memory(FakeClient(ScopedProfile()), container_tag="alice")
+        plugin = memory(FakeClient(ScopedProfile()), namespace="alice")
         ctx = ChatCtx()
         asyncio.run(plugin.preload(ctx))
-        plugin.bind(container_tag="bob")
+        plugin.bind(namespace="bob")
         ctx.add_message(role="user", content="what's my door code?", created_at=50.0)
 
         asyncio.run(plugin.enrich(ctx))
@@ -263,7 +283,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_slow_recall_falls_back_to_the_callers_call_start_profile(self):
         profile = FakeProfile(static=["Name is Ada"])
-        plugin = memory(FakeClient(profile), container_tag="user_1", params=InputParams(recall_timeout=0.01))
+        plugin = memory(FakeClient(profile), namespace="user_1", params=InputParams(recall_timeout=0.01))
         ctx = ChatCtx()
         asyncio.run(plugin.preload(ctx))
         profile.delay = 0.05
@@ -277,7 +297,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_new_user_message_recalls_again(self):
         client = FakeClient(FakeProfile(static=["Name is Ada"]))
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
         ctx = ChatCtx()
 
         ctx.add_message(role="user", content="hello", created_at=1.0)
@@ -285,23 +305,23 @@ class MemoryTests(unittest.TestCase):
         ctx.add_message(role="user", content="what's my name?", created_at=2.0)
         asyncio.run(plugin.enrich(ctx))
 
-        self.assertEqual([call["q"] for call in client.profile.calls], ["hello", "what's my name?"])
+        self.assertEqual([call["query"] for call in client.searches], ["hello", "what's my name?"])
         self.assertEqual(sum(is_injected_memory(item.content) for item in ctx.items), 1)
 
     def test_timeout_and_errors_do_not_fail_the_turn(self):
         slow = FakeClient(FakeProfile(static=["Name is Ada"], delay=0.05))
-        plugin = memory(slow, container_tag="user_1", params=InputParams(recall_timeout=0.01))
+        plugin = memory(slow, namespace="user_1", params=InputParams(recall_timeout=0.01))
         ctx = ChatCtx()
         asyncio.run(plugin.on_user_turn_completed(ctx, SimpleNamespace(text_content="hi", created_at=1)))
         self.assertEqual(ctx.items, [])
 
         class Boom:
-            async def __call__(self, **kwargs):
+            async def __call__(self, namespace, **kwargs):
                 raise RuntimeError("down")
 
         broken = FakeClient()
         broken.profile = Boom()
-        plugin = memory(broken, container_tag="user_1")
+        plugin = memory(broken, namespace="user_1")
         asyncio.run(plugin.on_user_turn_completed(ctx, SimpleNamespace(text_content="hi", created_at=1)))
         self.assertEqual(ctx.items, [])
 
@@ -310,27 +330,38 @@ class MemoryTests(unittest.TestCase):
         plugin.bind(
             participant=SimpleNamespace(
                 identity="sip:+15551212",
-                attributes={"supermemory_container_tag": "user_42"},
+                attributes={"supermemory_namespace": "user_42", "supermemory_container_tag": "old"},
             )
         )
-        self.assertEqual(plugin.container_tag, "user_42")
+        self.assertEqual(plugin.namespace, "user_42")
 
         plugin.bind(participant=SimpleNamespace(identity="user@example.com", attributes={}))
-        self.assertNotEqual(plugin.container_tag, "user@example.com")
-        self.assertEqual(plugin.container_tag, to_identifier("user@example.com"))
-        self.assertLessEqual(len(plugin.container_tag), 100)
+        self.assertNotEqual(plugin.namespace, "user@example.com")
+        self.assertEqual(plugin.namespace, to_identifier("user@example.com"))
+        self.assertLessEqual(len(plugin.namespace), 100)
+
+    def test_legacy_participant_attribute_still_scopes_and_warns_once(self):
+        memory_module._warned_attribute = False
+        plugin = memory(FakeClient())
+        legacy = SimpleNamespace(identity="sip:+1", attributes={"supermemory_container_tag": "user_7"})
+        with self.assertLogs("supermemory_livekit", level="WARNING") as logs:
+            plugin.bind(participant=legacy)
+            plugin.bind(participant=legacy)
+        self.assertEqual(plugin.namespace, "user_7")
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("supermemory_namespace", logs.output[0])
 
     def test_explicit_tag_beats_participant(self):
         plugin = memory(FakeClient())
         plugin.bind(
-            container_tag="user_9",
+            namespace="user_9",
             participant=SimpleNamespace(identity="other", attributes={}),
         )
-        self.assertEqual(plugin.container_tag, "user_9")
+        self.assertEqual(plugin.namespace, "user_9")
 
     def test_capture_groups_new_turns_and_skips_injection(self):
         client = FakeClient()
-        plugin = memory(client, container_tag="user_1", session_id="room 1")
+        plugin = memory(client, namespace="user_1", session_id="room 1")
         session = Session()
         plugin.attach(session)
 
@@ -357,15 +388,15 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(len(client.added), 1)
         stored = client.added[0]
         self.assertEqual(stored["content"], "User: I like tea\nAssistant: Noted.")
-        self.assertEqual(stored["container_tag"], "user_1")
-        self.assertEqual(stored["custom_id"], to_identifier("room 1"))
+        self.assertEqual(stored["namespace"], "user_1")
+        self.assertEqual(stored["id"], to_identifier("room 1"))
         self.assertNotIn("secret", stored["content"])
         self.assertEqual(stored["metadata"]["platform"], "livekit")
         self.assertEqual(stored["dreaming"], "instant")
 
     def test_close_flushes_a_trailing_user_turn(self):
         client = FakeClient()
-        plugin = memory(client, container_tag="user_1", session_id="room-2")
+        plugin = memory(client, namespace="user_1", session_id="room-2")
         session = Session()
 
         async def scenario():
@@ -384,7 +415,7 @@ class MemoryTests(unittest.TestCase):
         client = FakeClient()
         plugin = memory(
             client,
-            container_tag="user_1",
+            namespace="user_1",
             params=InputParams(capture="never"),
         )
         session = Session()
@@ -404,14 +435,14 @@ class MemoryTests(unittest.TestCase):
         client = FakeClient()
         calls = {"n": 0}
 
-        async def flaky(**kwargs):
+        async def flaky(namespace, **kwargs):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise RuntimeError("blip")
             client.added.append(kwargs)
 
         client.add = flaky
-        plugin = memory(client, container_tag="user_1", session_id="room-3")
+        plugin = memory(client, namespace="user_1", session_id="room-3")
         session = Session()
         plugin.attach(session)
         session.emit(
@@ -429,11 +460,18 @@ class MemoryTests(unittest.TestCase):
 
     def test_tools_search_remember_forget(self):
         client = FakeClient()
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
 
         found = asyncio.run(plugin.search("tea"))
         saved = asyncio.run(plugin.remember("Likes tea"))
         forgotten = asyncio.run(plugin.forget(memory_id="mem_1"))
+        client.profile.results = [
+            SimpleNamespace(id="mem_2", memory="Likes  Tea"),
+            SimpleNamespace(id="mem_3", memory="Likes tea with honey"),
+            SimpleNamespace(id="chunk_2", chunk="likes tea", memory=None),
+        ]
+        by_text = asyncio.run(plugin.forget(memory_text="likes tea"))
+        no_match = asyncio.run(plugin.forget(memory_text="likes coffee"))
         missing = asyncio.run(plugin.forget())
 
         self.assertIn("Likes short answers (id: mem_1)", found)
@@ -442,10 +480,19 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(saved, "Saved.")
         self.assertEqual(client.added[0]["metadata"]["kind"], "explicit")
         self.assertEqual(client.added[0]["dreaming"], "instant")
-        self.assertNotIn("custom_id", client.added[0])
+        self.assertNotIn("id", client.added[0])
+        self.assertEqual(client.added[0]["namespace"], "user_1")
+        self.assertEqual(client.searches[0], {"namespace": "user_1", "query": "tea", "limit": 10, "threshold": 0.1, "search_mode": "hybrid"})
         self.assertEqual(forgotten, "Forgotten.")
-        self.assertEqual(client.memories.calls[0]["id"], "mem_1")
-        self.assertEqual(client.memories.calls[0]["container_tag"], "user_1")
+        self.assertEqual(client.memories.calls[0], {"namespace": "user_1", "ids": ["mem_1"]})
+        self.assertEqual(by_text, "Forgotten.")
+        self.assertEqual(
+            client.searches[-2],
+            {"namespace": "user_1", "query": "likes tea", "search_mode": "memories", "threshold": 0.0},
+        )
+        self.assertEqual(client.memories.calls[1]["ids"], ["mem_2"])
+        self.assertEqual(no_match, "No matching memory.")
+        self.assertEqual(len(client.memories.calls), 2)
         self.assertIn("memory id", missing)
 
     def test_remember_falls_back_when_instant_is_not_available(self):
@@ -455,13 +502,13 @@ class MemoryTests(unittest.TestCase):
         client = FakeClient()
         original = client.add
 
-        async def add(**kwargs):
+        async def add(namespace, **kwargs):
             if kwargs.get("dreaming") == "instant":
                 raise NoBalance("insufficient_balance")
-            return await original(**kwargs)
+            return await original(namespace, **kwargs)
 
         client.add = add
-        plugin = memory(client, container_tag="user_1")
+        plugin = memory(client, namespace="user_1")
 
         self.assertEqual(asyncio.run(plugin.remember("Likes tea")), "Saved.")
         self.assertEqual(len(client.added), 1)
@@ -475,14 +522,14 @@ class MemoryTests(unittest.TestCase):
         original = client.add
         attempts = []
 
-        async def add(**kwargs):
+        async def add(namespace, **kwargs):
             attempts.append(kwargs.get("dreaming"))
             if kwargs.get("dreaming") == "instant":
                 raise NoBalance("insufficient_balance")
-            return await original(**kwargs)
+            return await original(namespace, **kwargs)
 
         client.add = add
-        plugin = memory(client, container_tag="user_1", session_id="room-5")
+        plugin = memory(client, namespace="user_1", session_id="room-5")
         session = Session()
         plugin.attach(session)
 
@@ -511,13 +558,13 @@ class MemoryTests(unittest.TestCase):
             session.emit("conversation_item_added", SimpleNamespace(item=item))
 
         say("u0", "user", "hello before we know who you are")
-        plugin.bind(container_tag="alice")
+        plugin.bind(namespace="alice")
         say("u1", "user", "Alice secret: door code 4471")
-        plugin.bind(container_tag="bob")
+        plugin.bind(namespace="bob")
         say("u2", "user", "Bob here")
         asyncio.run(plugin.aclose())
 
-        stored = {call["container_tag"]: call["content"] for call in client.added}
+        stored = {call["namespace"]: call["content"] for call in client.added}
         self.assertEqual(set(stored), {"alice", "bob"})
         self.assertIn("4471", stored["alice"])
         self.assertIn("hello before we know who you are", stored["alice"])
@@ -526,11 +573,11 @@ class MemoryTests(unittest.TestCase):
     def test_hung_store_times_out_and_keeps_the_turns(self):
         client = FakeClient()
 
-        async def hang(**kwargs):
+        async def hang(namespace, **kwargs):
             await asyncio.sleep(60)
 
         client.add = hang
-        plugin = memory(client, container_tag="user_1", session_id="room-3")
+        plugin = memory(client, namespace="user_1", session_id="room-3")
         session = Session()
         plugin.attach(session)
         session.emit(
@@ -549,7 +596,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_large_calls_are_stored_in_bounded_chunks(self):
         client = FakeClient()
-        plugin = memory(client, container_tag="user_1", session_id="room-4")
+        plugin = memory(client, namespace="user_1", session_id="room-4")
         session = Session()
         plugin.attach(session)
         for index in range(3):
@@ -559,14 +606,14 @@ class MemoryTests(unittest.TestCase):
         asyncio.run(plugin.aclose())
 
         self.assertEqual(len(client.added), 3)
-        self.assertEqual({call["custom_id"] for call in client.added}, {"room-4"})
+        self.assertEqual({call["id"] for call in client.added}, {"room-4"})
 
     def test_unscoped_tools_do_not_call_the_api(self):
         client = FakeClient()
         plugin = memory(client)
         result = asyncio.run(plugin.search("tea"))
         self.assertIn("not scoped", result)
-        self.assertEqual(client.search.calls, [])
+        self.assertEqual(client.searches, [])
 
     def test_blank_memory_falls_through_to_chunk(self):
         text = format_tool_results([{"id": "chunk_1", "memory": "  ", "chunk": "from the call"}])
@@ -591,7 +638,7 @@ class ToolSchemaTests(unittest.TestCase):
     def test_tool_names(self):
         if "livekit.agents" not in sys.modules:
             self._install_stub()
-        plugin = memory(FakeClient(), container_tag="user_1")
+        plugin = memory(FakeClient(), namespace="user_1")
         names = [tool.id if hasattr(tool, "id") else tool.__name__ for tool in plugin.tools()]
         self.assertEqual(names, ["search_memories", "remember", "forget"])
 
