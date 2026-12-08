@@ -154,7 +154,6 @@ const GRANT_CHECK_RETRY_MS = 15_000
 const GRANT_CHECK_ABANDONED_MS = GRANT_CHECK_TIMEOUT_MS + 1_000
 const GRANT_CHECK_POLL_MS = 20
 const GRANT_CACHE_MAX_ENTRIES = 1000
-const GRANT_REVOKED_CODE = "grant_revoked"
 
 type GrantAnswer =
 	| { active: false }
@@ -178,27 +177,21 @@ async function discardBody(response: Response) {
 	await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
 }
 
-// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; a null answer means unknown.
+// The API answers 401 only after checking that a token can no longer be used, and 5xx when it could not check; a null answer means unknown.
 async function askGrantState(
 	token: string,
 	apiUrl: string,
 ): Promise<GrantReply> {
 	try {
-		let bodyRead: Promise<void> | undefined
 		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
 			method: "GET",
 			headers: { Authorization: `Bearer ${token}` },
 			redirect: "manual",
 			signal: AbortSignal.timeout(GRANT_CHECK_TIMEOUT_MS),
 		})
-		if (response.status === 401) {
-			const body: unknown = await response.json().catch(() => null)
-			const code = (body as { code?: unknown } | null)?.code
-			if (code === GRANT_REVOKED_CODE) return { answer: false }
-		} else {
-			bodyRead = discardBody(response)
-			if (response.ok) return { answer: true, bodyRead }
-		}
+		const bodyRead = discardBody(response)
+		if (response.status === 401) return { answer: false, bodyRead }
+		if (response.ok) return { answer: true, bodyRead }
 		console.warn(
 			`Grant check unanswered: session endpoint returned ${response.status}`,
 		)

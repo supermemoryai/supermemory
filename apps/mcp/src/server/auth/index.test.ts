@@ -297,6 +297,19 @@ describe("MCP authentication", () => {
 		expect(state).toEqual({ chunksRead: 3, finished: true, cancelled: false })
 	})
 
+	it("reads a refusal's answer to the end before the request finishes", async () => {
+		const slow = slowBody(() => {})
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce(new Response(slow.body, { status: 401 })),
+		)
+
+		await expect(
+			validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+		).resolves.toBeNull()
+		expect(slow.state.finished).toBe(true)
+	})
+
 	it("still admits on a 2xx whose body breaks off after the status", async () => {
 		const { body, state } = trackedBody(['{"user":{"id":', '"user_test"}}'], 1)
 		vi.stubGlobal(
@@ -389,7 +402,7 @@ describe("MCP authentication", () => {
 		)
 	})
 
-	it("treats a 401 without the revoked-grant code as unknown, never as revoked", async () => {
+	it("refuses on any 401 from the API, with or without the revoked-grant code", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
 		const fetchSpy = vi
 			.fn()
@@ -403,18 +416,41 @@ describe("MCP authentication", () => {
 					{ status: 401 },
 				),
 			)
-			.mockResolvedValueOnce(new Response("grant_revoked", { status: 401 }))
+			.mockResolvedValueOnce(new Response("not json", { status: 401 }))
+		vi.stubGlobal("fetch", fetchSpy)
+
+		for (let check = 0; check < 4; check++) {
+			await expect(
+				validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
+			).resolves.toBeNull()
+		}
+		expect(fetchSpy).toHaveBeenCalledTimes(4)
+	})
+
+	it("treats the API's could-not-check answer and a coded 403 as unknown, never as refused", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {})
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json(
+					{
+						error: "Authentication is temporarily unavailable",
+						code: "auth_unavailable",
+					},
+					{ status: 503, headers: { "Retry-After": "5" } },
+				),
+			)
 			.mockResolvedValueOnce(
 				Response.json({ code: "grant_revoked" }, { status: 403 }),
 			)
 		vi.stubGlobal("fetch", fetchSpy)
 
-		for (let check = 0; check < 5; check++) {
+		for (let check = 0; check < 2; check++) {
 			await expect(
 				validateOAuthToken(await signToken(), API_URL, MCP_RESOURCE, keySet),
 			).rejects.toThrow(TransientAuthError)
 		}
-		expect(fetchSpy).toHaveBeenCalledTimes(5)
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
 	})
 
 	it("asks again on the next request after a never-verified token's check went unanswered", async () => {
@@ -433,7 +469,7 @@ describe("MCP authentication", () => {
 
 	it("keeps a recently confirmed grant admitted through a failed check and retries after 15 seconds", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
-		const fetchSpy = grantCheck(200, 401, "revoked")
+		const fetchSpy = grantCheck(200, 503, "revoked")
 		const token = await signToken()
 		const at = startClock()
 
