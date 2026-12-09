@@ -5,7 +5,7 @@ import type {
 } from "./client"
 
 const MAX_LIST_FIELD_CHARS = 500
-const MAX_DOCUMENT_CONTENT_CHARS = 100_000
+const MAX_DOCUMENT_CONTENT_CHARS = 70_000
 
 function compactText(value: string, maxChars = MAX_LIST_FIELD_CHARS): string {
 	const text = value.replace(/\s+/g, " ").trim()

@@ -54,7 +54,7 @@ afterEach(() => {
 	vi.restoreAllMocks()
 })
 
-it("reads a document longer than one 100,000-character slice in full by offset", async () => {
+it("reads a document longer than one 70,000-character slice in full by offset", async () => {
 	const full = Array.from({ length: 450_001 }, (_, i) =>
 		String.fromCharCode(97 + (i % 26)),
 	).join("")
@@ -73,9 +73,9 @@ it("reads a document longer than one 100,000-character slice in full by offset",
 			read += document.content ?? ""
 			expect(document.contentTruncated).toBe(document.nextOffset !== null)
 			if (document.nextOffset === null) {
-				expect(document.content).toHaveLength(50_001)
+				expect(document.content).toHaveLength(30_001)
 				expect(text).toContain(
-					"[Characters 400000-450001 of 450001. End of document.]",
+					"[Characters 420000-450001 of 450001. End of document.]",
 				)
 			} else {
 				expect(text).toContain(
@@ -84,7 +84,9 @@ it("reads a document longer than one 100,000-character slice in full by offset",
 			}
 			offset = document.nextOffset
 		}
-		expect(offsets).toEqual([0, 100_000, 200_000, 300_000, 400_000])
+		expect(offsets).toEqual([
+			0, 70_000, 140_000, 210_000, 280_000, 350_000, 420_000,
+		])
 		expect(read).toBe(full)
 	} finally {
 		await close()
