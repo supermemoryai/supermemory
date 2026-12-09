@@ -79,6 +79,8 @@ Content ingested as `superrag` is retrievable via chunk search (`searchMode: "ch
 
 When you're searching over a mix of both, `searchMode: "hybrid"` (below) is what pulls memory-path facts and superrag-path document chunks into one result set. More ingestion guidance: [Rules of supermemory → Ingest with SuperRag when you just need search](/concepts/rules#ingest-with-superrag-when-you-just-need-search).
 
+In a connected assistant such as Claude or ChatGPT, [Supermemory MCP’s `search_memory` tool](/supermemory-mcp/mcp#search) searches passages and memories together. Name the space containing the book or document when it isn't your active space.
+
 ---
 
 ## Smart chunking by content type

@@ -449,6 +449,7 @@ console.log(doc.system.status); // "queued" | "extracting" | "chunking" | "embed
     | 402 | Payment required | Not enough credit balance for this ingest |
     | 403 | Forbidden | No write access to this namespace |
     | 409 | Conflict | A namespace merge is in progress |
+    | 413 | Content too large | Content over 50MB, or zip/gzip content over 256MB unzipped |
     | 429 | Rate limited | Too many requests |
     | 500 | Internal error | Processing failure |
 

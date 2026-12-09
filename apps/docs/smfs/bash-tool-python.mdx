@@ -5,7 +5,7 @@ description: "supermemory-bash. The SMFS idea wrapped as a single agent tool, fo
 icon: "/icons/hugeicons/command-line.svg"
 ---
 
-`supermemory-bash` is the SMFS idea wrapped as a single agent tool: `run_bash(command)`. The "filesystem" is your Supermemory container. Runs anywhere Python runs. AWS Lambda, Modal, Fly Machines, Cloud Run, your laptop. No mount, no FUSE, no local disk.
+`supermemory-bash` is the SMFS idea wrapped as a single agent tool: `run_bash(command)`. The "filesystem" is a Supermemory namespace. Runs anywhere Python runs. AWS Lambda, Modal, Fly Machines, Cloud Run, your laptop. No mount, no FUSE, no local disk.
 
 Reach for the Bash Tool when your agent runs somewhere it can't mount a real filesystem.
 
@@ -32,7 +32,7 @@ from supermemory_bash import create_bash
 async def main() -> None:
     result = await create_bash(
         api_key=os.environ["SUPERMEMORY_API_KEY"],
-        container_tag="user_42",
+        namespace="user_42",
     )
     bash = result.bash
     r = await bash.exec("ls /")
@@ -66,7 +66,7 @@ from supermemory_bash import create_bash
 async def run_agent(user_message: str) -> str:
     result = await create_bash(
         api_key=os.environ["SUPERMEMORY_API_KEY"],
-        container_tag="user_42",
+        namespace="user_42",
     )
     bash = result.bash
 
@@ -143,7 +143,7 @@ from supermemory_bash import create_bash
 async def run_agent(user_message: str) -> str:
     result = await create_bash(
         api_key=os.environ["SUPERMEMORY_API_KEY"],
-        container_tag="user_42",
+        namespace="user_42",
     )
     bash = result.bash
 
@@ -201,23 +201,23 @@ asyncio.run(run_agent("List my notes"))
 
 ### Claude Agent SDK
 
-The [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) ships with built-in `Bash`, `Read`, and `Write` tools. If your agent runs somewhere SMFS can be mounted (a long-lived process on macOS or Linux), point those built-ins at an SMFS mount and you don't need `supermemory-bash` at all — the agent just sees your container as a directory.
+The [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) ships with built-in `Bash`, `Read`, and `Write` tools. If your agent runs somewhere SMFS can be mounted (a long-lived process on macOS or Linux), point those built-ins at an SMFS mount and you don't need `supermemory-bash` at all — the agent just sees your namespace as a directory.
 
 See [Mount SMFS](/smfs/mount) for setup, or the [provider guides](/smfs/overview#use-smfs-with-your-sandbox-provider) for sandbox-specific instructions.
 
 ## Memory
 
-The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction:
+The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (in a new namespace, they apply once the first file is written):
 
 ```python
-result = await create_bash(api_key=api_key, container_tag=container_tag)
+result = await create_bash(api_key=api_key, namespace=namespace)
 bash = result.bash
 await result.configure_memory_paths(["/notes/", "/journal.md"])
 ```
 
 Trailing `/` matches recursively. No slash matches an exact file. Pass `[]` to disable memory generation.
 
-The container also exposes a virtual `profile.md` at the root: a live digest of everything in the container. Read it once at the start of a session to give the model context without walking every file.
+The namespace also exposes a virtual `profile.md` at the root: a live digest of everything in the namespace. Read it once at the start of a session to give the model context without walking every file.
 
 ```python
 r = await bash.exec("cat /profile.md")
@@ -226,7 +226,7 @@ print(r.stdout)
 
 ## Commands the agent can run
 
-The Python tool runs its own built-in commands: filesystem builtins (`pwd`, `cd`, `ls`, `cat`, `stat`, `mkdir`, `rm`, `rmdir`, `mv`, `cp`, `touch`, `echo`, `printf`, `tee`, `basename`, `dirname`), search and text utilities (`grep`, `find`, `head`, `tail`, `wc`, `sort`, `uniq`, `sed`, `cut`, `tr`, `seq`, `date`), file tests (`test`, `[`), plus the custom `sgrep <query> [path]` for semantic search across the container.
+The Python tool runs its own built-in commands: filesystem builtins (`pwd`, `cd`, `ls`, `cat`, `stat`, `mkdir`, `rm`, `rmdir`, `mv`, `cp`, `touch`, `echo`, `printf`, `tee`, `basename`, `dirname`), search and text utilities (`grep`, `find`, `head`, `tail`, `wc`, `sort`, `uniq`, `sed`, `cut`, `tr`, `seq`, `date`), file tests (`test`, `[`), plus the custom `sgrep <query> [path]` for semantic search across the namespace.
 
 Pipes (`|`), redirects (`>`, `>>`, `<`), and `&&` / `||` chains work. Only simple commands run: loops (`for`, `while`), `if` blocks, and `awk` are not supported in the Python tool. Use the [TypeScript Bash Tool](/smfs/bash-tool#commands-the-agent-can-run) if your agent needs them.
 
@@ -235,18 +235,18 @@ Pipes (`|`), redirects (`>`, `>>`, `<`), and `&&` / `||` chains work. Only simpl
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `api_key` | required | Supermemory API key |
-| `container_tag` | required | Container to expose as the filesystem |
-| `base_url` | `None` | Override the API endpoint |
+| `namespace` | required | Namespace to expose as the filesystem. Replaces `container_tag` from 0.0.x; rename it with the same value. |
+| `base_url` | `None` | Override the API endpoint, for example a self-hosted server |
 | `eager_load` | `True` | Warm the path index when the instance starts |
 | `eager_content` | `True` | Also warm the content cache during eager load |
 | `cwd` | `"/"` | Initial working directory |
 | `env` | `None` | Extra environment variables |
 | `cache_ttl_ms` | `150_000` | Content cache TTL in ms. `None` = never expires (single-writer). `0` = no cache. |
 
-The container is what defines the filesystem; setting `cwd` or extra `env` from the host doesn't change the files the agent sees.
+The namespace is what defines the filesystem; setting `cwd` or extra `env` from the host doesn't change the files the agent sees.
 
 ## Limitations
 
 - `chmod`, `ln`, and `readlink` aren't available; the shell returns `command not found`.
-- Redirecting to `/dev/null` discards the output; nothing is written to the container.
+- Redirecting to `/dev/null` discards the output; nothing is written to the namespace.
 - Binary uploads aren't supported. Text is extracted server-side.
