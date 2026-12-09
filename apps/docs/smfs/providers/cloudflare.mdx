@@ -70,7 +70,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y fuse3 curl bash && rm -rf /var/lib/apt/lists/*
 RUN echo 'user_allow_other' >> /etc/fuse.conf
 
-RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.1-rc2
+RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.5
 ENV PATH="/root/.local/bin:$PATH"
 RUN pip install claude-agent-sdk
 
@@ -210,7 +210,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y fuse3 curl bash && rm -rf /var/lib/apt/lists/*
 RUN echo 'user_allow_other' >> /etc/fuse.conf
 
-RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.1-rc2
+RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.5
 ENV PATH="/root/.local/bin:$PATH"
 RUN pip install flask gunicorn
 

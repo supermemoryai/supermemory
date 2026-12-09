@@ -511,7 +511,11 @@
 										"pages": [
 											"v5/api-reference/organization",
 											"GET /organization",
-											"PATCH /organization"
+											"PATCH /organization",
+											"GET /organization/connector-credentials",
+											"PATCH /organization/connector-credentials",
+											"GET /organization/profile-buckets",
+											"PUT /organization/profile-buckets"
 										]
 									},
 									{

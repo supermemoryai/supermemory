@@ -9,6 +9,10 @@ icon: "/icons/hugeicons/book-open-01.svg"
 | --- | --- |
 | `GET /organization` | See shared context and your namespace footprint |
 | `PATCH /organization` | Improve the context guiding memory across the organization |
+| `GET /organization/connector-credentials` | See which connectors use your own OAuth app |
+| `PATCH /organization/connector-credentials` | Set or clear your own OAuth app per connector (admin or owner) |
+| `GET /organization/profile-buckets` | See the profile buckets every namespace inherits |
+| `PUT /organization/profile-buckets` | Replace the organization's profile buckets (admin or owner) |
 
 <CodeGroup>
 ```ts TypeScript
@@ -30,6 +34,6 @@ curl -X PATCH "https://api.supermemory.ai/organization" \
 ```
 </CodeGroup>
 
-The public v5 shape intentionally excludes profile buckets, bucket suggestions, reset controls, and internal settings.
+Bucket suggestions, reset controls, and internal settings are not part of v5. For connector OAuth apps, see [Custom OAuth applications](/connectors/overview#custom-oauth-applications). For organization buckets, see [Profile buckets](/user-profiles/buckets#organization-buckets).
 
 See [namespace and settings migration](/migration/api-v5-settings).

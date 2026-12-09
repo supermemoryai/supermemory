@@ -103,7 +103,7 @@ Supporting context persists on the namespace and combines with the org-level org
 ---
 
 <Note>
-The Chunk size and Connector branding sections below use the legacy settings resource. Their `client.settings.update(...)` examples require a legacy SDK that exposes `settings`; SDK 5.x users should call `PATCH /v3/settings` directly with an org admin or owner credential. These options are not fields on the v5 organization resource.
+The Chunk size section below uses the legacy settings resource. Its `client.settings.update(...)` example requires a legacy SDK that exposes `settings`; SDK 5.x users should call `PATCH /v3/settings` directly with an org admin or owner credential. Chunk size is not a field on the v5 organization resource. Connector branding has its own v5 route, shown below.
 </Note>
 
 ## Chunk size
@@ -133,47 +133,83 @@ Smaller chunks generate more memories per document. Larger chunks provide more c
 
 Show "Log in to **YourApp**" instead of "Log in to Supermemory" when users connect external services. See [Connectors Overview](/connectors/overview) for the full list of supported integrations.
 
+Set your own OAuth app per provider with `PATCH /organization/connector-credentials`. This needs an API key from an org admin or owner. Send `clientId`, `clientSecret` and `enabled: true` together: Supermemory uses your app only when it's enabled and its credentials are stored.
+
 <AccordionGroup>
   <Accordion title="Google Drive">
     1. Create OAuth credentials in [Google Cloud Console](https://console.cloud.google.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/google-drive`
 
-    ```typescript
-    await client.settings.update({
-      googleDriveCustomKeyEnabled: true,
-      googleDriveClientId: "your-client-id.apps.googleusercontent.com",
-      googleDriveClientSecret: "your-client-secret"
-    });
+    ```bash
+    curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
+      -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "google-drive": {
+          "clientId": "YOUR_CLIENT_ID",
+          "clientSecret": "YOUR_CLIENT_SECRET",
+          "enabled": true
+        }
+      }'
     ```
   </Accordion>
   <Accordion title="Notion">
     1. Create integration at [Notion Developers](https://developers.notion.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/notion`
 
-    ```typescript
-    await client.settings.update({
-      notionCustomKeyEnabled: true,
-      notionClientId: "your-notion-client-id",
-      notionClientSecret: "your-notion-client-secret"
-    });
+    ```bash
+    curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
+      -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "notion": {
+          "clientId": "YOUR_CLIENT_ID",
+          "clientSecret": "YOUR_CLIENT_SECRET",
+          "enabled": true
+        }
+      }'
     ```
   </Accordion>
   <Accordion title="OneDrive">
     1. Register app in [Azure Portal](https://portal.azure.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/onedrive`
 
-    ```typescript
-    await client.settings.update({
-      onedriveCustomKeyEnabled: true,
-      onedriveClientId: "your-azure-app-id",
-      onedriveClientSecret: "your-azure-client-secret"
-    });
+    ```bash
+    curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
+      -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "onedrive": {
+          "clientId": "YOUR_CLIENT_ID",
+          "clientSecret": "YOUR_CLIENT_SECRET",
+          "enabled": true
+        }
+      }'
+    ```
+  </Accordion>
+  <Accordion title="GitHub">
+    1. Create an OAuth App in GitHub under Settings → Developer settings → OAuth Apps
+    2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/github`
+
+    ```bash
+    curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
+      -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "github": {
+          "clientId": "YOUR_CLIENT_ID",
+          "clientSecret": "YOUR_CLIENT_SECRET",
+          "enabled": true
+        }
+      }'
     ```
   </Accordion>
 </AccordionGroup>
 
+The redirect URIs keep their `/v3/connections/` path and keep working after the v3 and v4 API shutdown on December 31, 2026. OAuth callbacks aren't part of the shutdown, so you don't need to change them in your provider apps.
+
 <Note>
-Client secrets are write-only. `GET /v3/settings` and the `PATCH /v3/settings` response return each connector's client ID and `*CustomKeyEnabled` flag, but never its client secret.
+Client secrets are write-only. `GET` and `PATCH /organization/connector-credentials` return `clientId`, `hasClientSecret` and `enabled` for every provider, never the secret. Providers and fields you leave out stay unchanged. Sending `"enabled": false` clears that provider's stored client ID and secret and switches back to Supermemory's app.
 </Note>
 
 ---

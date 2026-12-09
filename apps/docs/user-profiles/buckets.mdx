@@ -102,7 +102,31 @@ To see which buckets are configured for a namespace (org buckets merged with any
 
 ## Creating and configuring buckets
 
-Bucket definitions live at two levels: **organization** (the default set every namespace gets) and **namespace** (per-namespace additions). Namespace buckets are managed through `profiles.setBuckets` and `profiles.deleteBuckets`.
+Bucket definitions live at two levels: **organization** (the default set every namespace gets) and **namespace** (per-namespace additions). Organization buckets are managed in console settings or through `/organization/profile-buckets`. Namespace buckets are managed through `profiles.setBuckets` and `profiles.deleteBuckets`.
+
+### Organization buckets
+
+`PUT /organization/profile-buckets` replaces the organization's whole list with the `profileBuckets` array you send, so include every bucket you want to keep. Sending `[]` removes every organization bucket. It needs an API key from an org admin or owner.
+
+Each entry has a `key` (1–64 characters, lowercase letters, digits, `-` and `_`, starting with a letter or digit, unique, and not `static` or `dynamic`) and an optional `description` of up to 2,000 characters. You can send up to 50 buckets.
+
+```bash
+curl -X PUT "https://api.supermemory.ai/organization/profile-buckets" \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "profileBuckets": [
+      { "key": "interests", "description": "Topics the person actively follows" }
+    ]
+  }'
+```
+
+`GET /organization/profile-buckets` returns the current list as `{ "profileBuckets": [...] }`, or an empty array when the organization has none. The built-in `preferences` bucket isn't in this list but always applies.
+
+```bash
+curl "https://api.supermemory.ai/organization/profile-buckets" \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY"
+```
 
 ### Namespace buckets
 
