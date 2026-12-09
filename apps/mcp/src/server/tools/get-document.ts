@@ -22,6 +22,15 @@ export function register(deps: ToolDeps) {
 			.describe(
 				"Document ID from list_documents, or the document ID shown on a search_memory or list_memories result. Memory IDs are not document IDs.",
 			),
+		offset: z
+			.number()
+			.int()
+			.min(0)
+			.optional()
+			.default(0)
+			.describe(
+				"Character offset to start reading content from (default 0). Content comes back 100,000 characters at a time; pass nextOffset from the previous call to read the rest.",
+			),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
 	})
@@ -31,7 +40,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Get Document",
 			description:
-				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
+				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Content comes back 100,000 characters at a time: when contentTruncated is true, call again with offset set to nextOffset. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,
 			outputSchema: getDocumentOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -41,7 +50,9 @@ export function register(deps: ToolDeps) {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 				const document = await client.getDocument(args.documentId)
-				const { content, truncated } = getDocumentContent(document)
+				const offset = args.offset ?? 0
+				const { content, truncated, contentLength, nextOffset } =
+					getDocumentContent(document, offset)
 				const structuredContent: GetDocumentOutput = withLegacyNamespace({
 					namespace,
 					document: {
@@ -55,11 +66,13 @@ export function register(deps: ToolDeps) {
 						summary: document.summary,
 						content,
 						contentTruncated: truncated,
+						contentLength,
+						nextOffset,
 					},
 				})
 
 				return {
-					content: [textContent(formatDocument(document))],
+					content: [textContent(formatDocument(document, offset))],
 					structuredContent,
 				}
 			} catch (error) {

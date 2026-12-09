@@ -5,7 +5,7 @@ import type {
 } from "./client"
 
 const MAX_LIST_FIELD_CHARS = 500
-const MAX_DOCUMENT_CONTENT_CHARS = 200_000
+const MAX_DOCUMENT_CONTENT_CHARS = 100_000
 
 function compactText(value: string, maxChars = MAX_LIST_FIELD_CHARS): string {
 	const text = value.replace(/\s+/g, " ").trim()
@@ -137,20 +137,43 @@ export function formatMemoryEntriesList(
 	return parts.join("\n")
 }
 
-export function getDocumentContent(document: DocumentDetails): {
+export function getDocumentContent(
+	document: DocumentDetails,
+	offset = 0,
+): {
 	content: string | null
 	truncated: boolean
+	contentLength: number
+	nextOffset: number | null
 } {
 	const content = document.content?.trim() ? document.content : null
-	if (!content) return { content: null, truncated: false }
-	const truncated = content.length > MAX_DOCUMENT_CONTENT_CHARS
+	if (!content) {
+		if (offset > 0) {
+			throw new Error("This document has no content to page through.")
+		}
+		return {
+			content: null,
+			truncated: false,
+			contentLength: 0,
+			nextOffset: null,
+		}
+	}
+	if (offset >= content.length) {
+		throw new Error(
+			`Offset ${offset} is past the end of this document's content (${content.length} characters).`,
+		)
+	}
+	const end = offset + MAX_DOCUMENT_CONTENT_CHARS
+	const nextOffset = end < content.length ? end : null
 	return {
-		content: truncated ? content.slice(0, MAX_DOCUMENT_CONTENT_CHARS) : content,
-		truncated,
+		content: content.slice(offset, end),
+		truncated: nextOffset !== null,
+		contentLength: content.length,
+		nextOffset,
 	}
 }
 
-export function formatDocument(document: DocumentDetails): string {
+export function formatDocument(document: DocumentDetails, offset = 0): string {
 	const title = document.title?.trim() || "(untitled)"
 	const parts = [
 		`# ${title}`,
@@ -170,13 +193,22 @@ export function formatDocument(document: DocumentDetails): string {
 		parts.push("", "## Summary", compactText(document.summary, 4_000))
 	}
 
-	const { content, truncated } = getDocumentContent(document)
+	const { content, contentLength, nextOffset } = getDocumentContent(
+		document,
+		offset,
+	)
 	if (content) {
-		parts.push(
-			"",
-			"## Content",
-			truncated ? `${content}\n\n[Document content truncated]` : content,
-		)
+		parts.push("", "## Content", content)
+		if (offset > 0 || nextOffset !== null) {
+			parts.push(
+				"",
+				`[Characters ${offset}-${offset + content.length} of ${contentLength}. ${
+					nextOffset === null
+						? "End of document."
+						: `More available - call get_document with offset: ${nextOffset}.`
+				}]`,
+			)
+		}
 	} else {
 		parts.push("", "No document content is available.")
 	}
