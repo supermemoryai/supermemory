@@ -1,6 +1,5 @@
 import { LRUCache } from "lru-cache"
 import type OpenAI from "openai"
-import { APIPromise } from "openai/core"
 import type { Supermemory } from "supermemory"
 import {
 	addConversation,
@@ -58,26 +57,64 @@ type AfterResponse<T> = (value: T) => T
 
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
 
-const deferAPIPromise = <T>(
-	start: () => Promise<{
-		request: APIPromise<T>
-		afterResponse?: AfterResponse<T>
-	}>,
-): APIPromise<T> => {
-	const ready = start()
+type OpenAIRequest<T> = PromiseLike<T> & { asResponse(): Promise<Response> }
 
-	const responsePromise = ready.then(async ({ request }) => ({
-		response: await request.asResponse(),
-		options: {} as never,
-		controller: new AbortController(),
-	}))
-
-	return new APIPromise<T>(responsePromise, async () => {
-		const { request, afterResponse } = await ready
-		const value = await request
-		return (afterResponse ? afterResponse(value) : value) as typeof value
-	})
+type PreparedRequest<T> = {
+	request: OpenAIRequest<T>
+	afterResponse?: AfterResponse<T>
 }
+
+class DeferredAPIPromise<T> extends Promise<T> {
+	#ready: Promise<PreparedRequest<T>>
+	#parsed?: Promise<T>
+
+	constructor(ready: Promise<PreparedRequest<T>>) {
+		super((resolve) => resolve(null as T))
+		this.#ready = ready
+	}
+
+	#parse(): Promise<T> {
+		this.#parsed ??= this.#ready.then(async ({ request, afterResponse }) => {
+			const value = await request
+			return afterResponse ? afterResponse(value) : value
+		})
+		return this.#parsed
+	}
+
+	asResponse(): Promise<Response> {
+		return this.#ready.then(({ request }) => request.asResponse())
+	}
+
+	async withResponse() {
+		const [data, response] = await Promise.all([
+			this.#parse(),
+			this.asResponse(),
+		])
+		return { data, response, request_id: response.headers.get("x-request-id") }
+	}
+
+	// biome-ignore lint/suspicious/noThenProperty: parses lazily like openai's APIPromise, so asResponse() callers keep the body
+	override then<R1 = T, R2 = never>(
+		onfulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+		onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+	): Promise<R1 | R2> {
+		return this.#parse().then(onfulfilled, onrejected)
+	}
+
+	override catch<R = never>(
+		onrejected?: ((reason: unknown) => R | PromiseLike<R>) | null,
+	): Promise<T | R> {
+		return this.#parse().catch(onrejected)
+	}
+
+	override finally(onfinally?: (() => void) | null): Promise<T> {
+		return this.#parse().finally(onfinally)
+	}
+}
+
+// Builds an APIPromise look-alike instead of importing openai's, because its import path and constructor change across openai 4 to 7.
+const deferAPIPromise = <T>(start: () => Promise<PreparedRequest<T>>) =>
+	new DeferredAPIPromise<T>(start())
 
 type StreamLike = AsyncIterable<unknown> & { controller?: AbortController }
 
@@ -761,7 +798,7 @@ export function createOpenAIMiddleware(
 	) => deferAPIPromise(() => prepareCreateWithMemory(params, requestOptions))
 
 	const wrappedCompletions = cloneWithOverrides(baseCompletions, {
-		create: createWithMemory as typeof originalCreate,
+		create: createWithMemory as unknown as typeof originalCreate,
 	})
 	const wrappedChat = cloneWithOverrides(baseChat, {
 		completions: wrappedCompletions,
@@ -769,7 +806,8 @@ export function createOpenAIMiddleware(
 	const wrappedResponses =
 		baseResponses && originalResponsesCreate
 			? cloneWithOverrides(baseResponses, {
-					create: createResponsesWithMemory as typeof originalResponsesCreate,
+					create:
+						createResponsesWithMemory as unknown as typeof originalResponsesCreate,
 				})
 			: undefined
 	const wrappedClient = cloneWithOverrides(baseClient, {

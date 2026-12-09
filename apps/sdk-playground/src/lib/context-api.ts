@@ -106,6 +106,7 @@ async function fetchProfileContext(
 		query ?? "",
 		process.env.SUPERMEMORY_BASE_URL ?? "",
 		apiKey,
+		"tools-ai-sdk",
 		signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_SECONDS * 1_000),
 	)
 
