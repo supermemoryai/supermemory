@@ -102,30 +102,9 @@ Supporting context persists on the namespace and combines with the org-level org
 
 ---
 
-<Note>
-The Chunk size section below uses the legacy settings resource. Its `client.settings.update(...)` example requires a legacy SDK that exposes `settings`; SDK 5.x users should call `PATCH /v3/settings` directly with an org admin or owner credential. Chunk size is not a field on the v5 organization resource. Connector branding has its own v5 route, shown below.
-</Note>
-
 ## Chunk size
 
-Control how documents are split into searchable pieces. Smaller chunks = more precise retrieval but less context per result.
-
-```typescript
-await client.settings.update({
-  chunkSize: 512  // -1 for default
-});
-```
-
-| Use Case | Chunk Size | Why |
-|----------|------------|-----|
-| Citations & references | `256-512` | Precise source attribution |
-| Q&A / Support | `512-1024` | Balanced context |
-| Long-form analysis | `1024-2048` | More context per chunk |
-| Default | `-1` | Supermemory's optimized default |
-
-<Note>
-Smaller chunks generate more memories per document. Larger chunks provide more context but may reduce precision.
-</Note>
+Chunk size is fixed on v5. Supermemory decides how to split each document, so there's no chunk size setting to configure.
 
 ---
 
