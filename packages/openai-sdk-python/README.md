@@ -45,7 +45,7 @@ async def main():
     openai_with_memory = with_supermemory(
         openai,
         OpenAIMiddlewareOptions(
-            container_tag="user-123",  # Required: unique identifier for user's memories
+            namespace="user-123",      # Required: whose memories are read and written
             custom_id="chat-123",      # Required: groups messages into documents
             mode="full",               # "profile", "query", or "full"
             verbose=True,              # Enable logging
@@ -64,6 +64,7 @@ async def main():
     )
 
     print(response.choices[0].message.content)
+    await openai_with_memory.wait_for_background_tasks()  # Save the turn before exiting
 
 asyncio.run(main())
 ```
@@ -82,7 +83,7 @@ async def main():
     # Initialize Supermemory tools
     tools = SupermemoryTools(
         api_key="your-supermemory-api-key",
-        config={"project_id": "my-project"}
+        config={"namespace": "user-123"}
     )
 
     # Chat with memory tools
@@ -106,7 +107,7 @@ async def main():
         tool_results = await execute_memory_tool_calls(
             api_key="your-supermemory-api-key",
             tool_calls=response.choices[0].message.tool_calls,
-            config={"project_id": "my-project"}
+            config={"namespace": "user-123"}
         )
         print("Tool results:", tool_results)
 
@@ -121,14 +122,14 @@ The middleware also works with synchronous OpenAI clients:
 
 ```python
 from openai import OpenAI
-from supermemory_openai import with_supermemory
+from supermemory_openai import with_supermemory, OpenAIMiddlewareOptions
 
 # Sync client
 openai = OpenAI(api_key="your-openai-api-key")
 openai_with_memory = with_supermemory(
     openai,
     OpenAIMiddlewareOptions(
-        container_tag="user-123",
+        namespace="user-123",
         custom_id="session-456"
     )
 )
@@ -150,7 +151,7 @@ from supermemory_openai import with_supermemory, OpenAIMiddlewareOptions
 # Async context manager (recommended)
 async with with_supermemory(
     openai,
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456")
 ) as client:
     response = await client.chat.completions.create(...)
 # Background tasks automatically waited for on exit
@@ -158,7 +159,7 @@ async with with_supermemory(
 # Manual cleanup
 client = with_supermemory(
     openai,
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456")
 )
 response = await client.chat.completions.create(...)
 await client.wait_for_background_tasks()  # Ensure memory is saved
@@ -166,7 +167,7 @@ await client.wait_for_background_tasks()  # Ensure memory is saved
 # Sync clients
 with with_supermemory(
     OpenAI(),
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456")
 ) as client:
     response = client.chat.completions.create(...)
 # Pending saves are joined for up to 5 seconds on exit
@@ -178,7 +179,7 @@ with with_supermemory(
 Memories are added in a way that keeps the provider's prompt cache working. Every block is wrapped in `<supermemory context="user-memories" readonly>` … `</supermemory>`.
 
 - **Profile, in the system prompt** (`profile` and `full` mode). The user's profile is fetched once per conversation, on the first user message where the fetch succeeds (an empty profile counts). It is appended as a separate block to the first system or developer message, or sent as a new leading system message when there is none. It is byte-identical on every later call, tool-only calls included, and it is never refreshed: there is no TTL or timer. Each request carries exactly one copy, and the profile never appears in a user message.
-- **Search results, on the user message** (`query` and `full` mode). Each new user message gets the search results retrieved for it (`/v4/search`), minus anything the profile or an earlier turn already showed. Earlier user messages keep exactly the block they first received, so the cached prefix keeps matching.
+- **Search results, on the user message** (`query` and `full` mode). Each new user message gets the search results retrieved for it (`/ns/{namespace}/search`), minus anything the profile or an earlier turn already showed. Earlier user messages keep exactly the block they first received, so the cached prefix keeps matching.
 - **Turns.** A user turn is identified by its text plus the assistant reply before it. Asking the same question again after a new reply is a new turn with its own search. Trimming old messages from the front of the history keeps the remaining messages' blocks. Tool-call continuations reuse their turn's block and never search again.
 - **Failures.** Recall waits at most 3 seconds and makes one attempt with no retries. On a timeout or error the call goes ahead without that memory. A profile that failed to load is fetched again on the next user message, so it can join the system prompt one turn late; that changes the cached prefix once.
 - **Bounds.** One wrapper serves one conversation (`custom_id`) and remembers up to 500 turns. If older turns are evicted, they are sent without their blocks from then on. The profile is fetched again only after the process restarts (a new wrapper), which counts as a new conversation.
@@ -197,17 +198,17 @@ Adds the user's static and dynamic profile to the system prompt once per convers
 ```python
 openai_with_memory = with_supermemory(
     openai,
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456", mode="profile")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456", mode="profile")
 )
 ```
 
 #### `"query"` mode
-Only searches for memories relevant to the current user message (`/v4/search`, never the profile). More efficient for large memory stores.
+Only searches for memories relevant to the current user message (`/ns/{namespace}/search`, never the profile). More efficient for large memory stores.
 
 ```python
 openai_with_memory = with_supermemory(
     openai,
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456", mode="query")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456", mode="query")
 )
 ```
 
@@ -217,7 +218,7 @@ Combines both profile and query modes: the profile once in the system prompt, pl
 ```python
 openai_with_memory = with_supermemory(
     openai,
-    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456", mode="full")
+    OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456", mode="full")
 )
 ```
 
@@ -227,10 +228,10 @@ Control when conversations are automatically saved as memories:
 
 ```python
 # Always save conversations as memories (default in v2.0.0+)
-OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456", add_memory="always")
+OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456", add_memory="always")
 
 # Never save conversations
-OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456", add_memory="never")
+OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456", add_memory="never")
 ```
 
 ### Complete Configuration Example
@@ -241,7 +242,7 @@ from supermemory_openai import with_supermemory, OpenAIMiddlewareOptions
 openai_with_memory = with_supermemory(
     openai_client,
     OpenAIMiddlewareOptions(
-        container_tag="user-123",        # Required: unique user/container identifier
+        namespace="user-123",            # Required: whose memories are read and written
         custom_id="chat-session-456",    # Required: groups messages into documents
         verbose=True,                    # Enable detailed logging
         mode="full",                     # Use both profile and query
@@ -259,9 +260,8 @@ openai_with_memory = with_supermemory(
 - `document_list`, `document_add`, and `document_delete`
 - `memory_forget`
 
-The configured `project_id` or `container_tags` define the trusted scope. The
-primary tag is used for profile, list, search, and forget operations, and the
-model cannot select a different tag.
+Every tool reads and writes only the configured `namespace` (default
+`sm_project_default`); the model cannot select a different one.
 
 ### SupermemoryTools Class
 
@@ -271,7 +271,7 @@ from supermemory_openai import SupermemoryTools
 tools = SupermemoryTools(
     api_key="your-supermemory-api-key",
     config={
-        "project_id": "my-project",  # or use container_tags
+        "namespace": "user-123",
         "base_url": "https://custom-endpoint.com",  # optional
     }
 )
@@ -300,14 +300,14 @@ deleted = await tools.document_delete(document_id="document-id-here")
 
 # Soft-forget one extracted memory
 forgotten = await tools.memory_forget(
-    memory_id="memory-entry-id-here",
-    reason="outdated"
+    memory_id="memory-entry-id-here"
 )
 ```
 
 `include_full_docs` is retained as a deprecated Python argument for compatibility,
-but v4 search returns relevant memories and chunks instead of full source documents.
-It is no longer exposed in the OpenAI tool schema.
+but search returns relevant memories and chunks instead of full source documents.
+It is no longer exposed in the OpenAI tool schema. The same applies to
+`memory_forget(reason=...)`.
 
 ### Individual Tools
 
@@ -341,7 +341,7 @@ if response.choices[0].message.tool_calls:
     tool_results = await execute_memory_tool_calls(
         api_key="your-supermemory-api-key",
         tool_calls=response.choices[0].message.tool_calls,
-        config={"project_id": "my-project"}
+        config={"namespace": "user-123"}
     )
 
     # Add tool results to conversation
@@ -375,7 +375,7 @@ Configuration dataclass for middleware behavior.
 ```python
 @dataclass
 class OpenAIMiddlewareOptions:
-    container_tag: str                         # Required: unique identifier for memory storage
+    namespace: str                             # Required: whose memories are read and written
     custom_id: str                             # Required: groups messages into documents
     verbose: bool = False                      # Enable detailed logging
     mode: Literal["profile", "query", "full"] = "profile"  # Memory injection mode
@@ -383,6 +383,8 @@ class OpenAIMiddlewareOptions:
     api_key: Optional[str] = None               # Falls back to SUPERMEMORY_API_KEY
     base_url: Optional[str] = None              # Falls back to SUPERMEMORY_BASE_URL
 ```
+
+`container_tag` (middleware) and `container_tags` / `project_id` (tools) still work but are deprecated aliases for `namespace`.
 
 ### SupermemoryTools
 
@@ -427,7 +429,7 @@ try:
     # This will raise SupermemoryConfigurationError if API key is missing
     client = with_supermemory(
         openai_client,
-        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="session-456")
+        OpenAIMiddlewareOptions(namespace="user-123", custom_id="session-456")
     )
 
     response = await client.chat.completions.create(
@@ -472,7 +474,7 @@ Optional for testing:
 
 ### Required
 - `openai>=1.102.0` - Official OpenAI Python SDK
-- `supermemory>=3.50.0` - Supermemory client
+- `supermemory>=5.0.0,<6` - Supermemory client
 - `requests>=2.25.0` - HTTP requests (fallback)
 
 ### Optional

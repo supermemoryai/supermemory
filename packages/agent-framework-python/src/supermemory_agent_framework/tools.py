@@ -85,7 +85,7 @@ class SupermemoryTools:
         ```python
         from supermemory_agent_framework import AgentSupermemory, SupermemoryTools
 
-        conn = AgentSupermemory(api_key="your-key", container_tag="user-123")
+        conn = AgentSupermemory(api_key="your-key", namespace="user-123")
         tools = SupermemoryTools(conn)
         agent_tools = tools.get_tools()
 
@@ -123,7 +123,7 @@ class SupermemoryTools:
 
         try:
             response = await self._client.search(
-                self._connection.container_tag,
+                self._connection.namespace,
                 query=information_to_get,
                 limit=limit,
                 threshold=0.6,
@@ -150,7 +150,7 @@ class SupermemoryTools:
         """Add (remember) memories/details/information about the user or other facts or entities. Run when explicitly asked or when the user mentions any information generalizable beyond the context of the current conversation."""
         try:
             response = await self._client.add(
-                self._connection.container_tag,
+                self._connection.namespace,
                 content=memory,
                 id=self._connection.custom_id,
             )
@@ -173,7 +173,7 @@ class SupermemoryTools:
         """Get user profile containing static memories (permanent facts) and dynamic memories (recent context). Optionally include search results by providing a query."""
         try:
             response, search = await _fetch_profile_and_search(
-                self._client, self._connection.container_tag, query=query
+                self._client, self._connection.namespace, query=query
             )
             result: dict[str, Any] = {
                 "success": True,

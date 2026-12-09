@@ -38,7 +38,7 @@ async def test_async_middleware():
         openai_with_memory = with_supermemory(
             openai_client,
             OpenAIMiddlewareOptions(
-                container_tag="test-user-123",
+                namespace="test-user-123",
                 custom_id="test-integration",
                 mode="profile",
                 verbose=True,
@@ -89,7 +89,7 @@ def test_sync_middleware():
         openai_with_memory = with_supermemory(
             openai_client,
             OpenAIMiddlewareOptions(
-                container_tag="test-user-sync-123",
+                namespace="test-user-sync-123",
                 custom_id="test-integration-sync",
                 mode="profile",
                 verbose=True
@@ -128,7 +128,7 @@ def test_error_handling():
         openai_client = OpenAI(api_key="fake-key")
 
         # This should raise SupermemoryConfigurationError
-        with_supermemory(openai_client, OpenAIMiddlewareOptions(container_tag="test-user", custom_id="test-conv"))
+        with_supermemory(openai_client, OpenAIMiddlewareOptions(namespace="test-user", custom_id="test-conv"))
 
         print("❌ Should have raised SupermemoryConfigurationError")
 
@@ -159,7 +159,7 @@ def test_background_tasks():
         wrapped_client = with_supermemory(
             openai_client,
             OpenAIMiddlewareOptions(
-                container_tag="test-background-tasks",
+                namespace="test-background-tasks",
                 custom_id="test-background",
                 add_memory="always",
                 verbose=True

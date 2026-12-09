@@ -171,10 +171,8 @@ A Bun + Turbo monorepo. The `supermemory` SDKs on npm and PyPI are built in sepa
 - Bump versions in `packages/tools/package.json`, `packages/memory-graph/package.json` or
   `packages/*-python/pyproject.toml` unless asked. The `publish-*.yml` workflows publish when those change on `main`.
 - Edit the workflows in `.github/workflows/` unless asked.
-- Migrate the Python packages to the v5 SDK unless asked. `openai-sdk-python`, `pipecat-sdk-python` and
-  `cartesia-sdk-python` pin `supermemory<5` (the 3.x SDK) on purpose, and `livekit-sdk-python` still makes uncapped 3.x
-  SDK calls; all of them use `container_tag`. `agent-framework-python` 2.0 is already on v5 (`supermemory>=5.0.0,<6`)
-  and passes its `container_tag` as the namespace.
+- Remove the deprecated `container_tag` aliases from the Python packages unless asked. Every `packages/*-python`
+  package is on the v5 SDK (`supermemory>=5.0.0,<6`) and calls only `/ns/{namespace}` routes.
 - Commit `.env` files, API keys or credentials.
 
 ### Repository map
@@ -192,7 +190,7 @@ A Bun + Turbo monorepo. The `supermemory` SDKs on npm and PyPI are built in sepa
 | `packages/agent-framework-python/` | `supermemory-agent-framework`: Microsoft Agent Framework integration |
 | `packages/pipecat-sdk-python/` | `supermemory-pipecat`: Pipecat integration |
 | `packages/cartesia-sdk-python/` | `supermemory-cartesia`: Cartesia Line integration |
-| `packages/livekit-sdk-python/` | `supermemory-livekit` (not on PyPI yet): LiveKit Agents integration |
+| `packages/livekit-sdk-python/` | `supermemory-livekit`: LiveKit Agents integration |
 | `packages/docs-test/` | Runs the code samples from the docs |
 | `skills/` | Copy of the supermemory skill (v5 API). The source is [supermemoryai/skills](https://github.com/supermemoryai/skills); change it there first |
 
