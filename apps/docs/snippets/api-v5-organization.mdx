@@ -63,6 +63,7 @@ await supermemory.organization.update({
 ### Removed public operations
 
 - Bucket suggestion is not part of v5.
+- `chunkSize` is not part of v5. Chunk size is fixed, so drop it from your settings calls.
 - Organization data reset is not part of v5.
 - Namespace-owned profile buckets are managed through `/ns/{namespace}/profile/buckets`.
 
