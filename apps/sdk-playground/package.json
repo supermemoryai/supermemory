@@ -21,7 +21,7 @@
     "@supermemory/tools": "workspace:*",
     "ai": "^5.0.113",
     "next": "^16.3.3",
-    "openai": "^4.104.0",
+    "openai": "^7.27.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "supermemory": "^5.0.0"
