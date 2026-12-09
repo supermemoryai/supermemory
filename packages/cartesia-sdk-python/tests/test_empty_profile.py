@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import types
 import unittest
+import warnings
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -42,12 +43,15 @@ def _install_test_stubs() -> None:
 
 _install_test_stubs()
 
+from supermemory_cartesia import agent as agent_module
 from supermemory_cartesia.agent import SupermemoryCartesiaAgent
+from supermemory_cartesia.exceptions import ConfigurationError
 
 
 class _MockSupermemoryClient:
-    def __init__(self, response):
+    def __init__(self, response, search_response=None):
         self.profile = AsyncMock(return_value=response)
+        self.search = AsyncMock(return_value=search_response)
 
 
 class TestSupermemoryCartesiaNullProfile(unittest.IsolatedAsyncioTestCase):
@@ -55,11 +59,11 @@ class TestSupermemoryCartesiaNullProfile(unittest.IsolatedAsyncioTestCase):
         agent = SupermemoryCartesiaAgent(
             agent=SimpleNamespace(),
             api_key="mock_key",
-            container_tag="user-123",
+            namespace="user-123",
             custom_id="conversation-456",
         )
 
-        response = SimpleNamespace(profile=None, search_results=None)
+        response = SimpleNamespace(profile=None)
         agent._supermemory_client = _MockSupermemoryClient(response)
 
         result = await agent._retrieve_memories("Hello world")
@@ -77,7 +81,7 @@ class TestSupermemoryCartesiaNullProfile(unittest.IsolatedAsyncioTestCase):
         agent = SupermemoryCartesiaAgent(
             agent=SimpleNamespace(),
             api_key="mock_key",
-            container_tag="user-123",
+            namespace="user-123",
             custom_id="conversation-456",
             config=SupermemoryCartesiaAgent.MemoryConfig(mode="query"),
         )
@@ -109,7 +113,7 @@ class TestSupermemoryCartesiaNullProfile(unittest.IsolatedAsyncioTestCase):
         agent = SupermemoryCartesiaAgent(
             agent=wrapped_agent,
             api_key="mock_key",
-            container_tag="user-123",
+            namespace="user-123",
             custom_id="conversation-456",
             add_memory="never",
         )
@@ -123,6 +127,75 @@ class TestSupermemoryCartesiaNullProfile(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(outputs, ["partial"])
         self.assertEqual(wrapped_agent.calls, 1)
+
+
+class TestSupermemoryCartesiaNamespace(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        agent_module._container_tag_warned = False
+        agent_module._container_tags_warned = False
+
+    def _agent(self, **kwargs):
+        return SupermemoryCartesiaAgent(
+            agent=SimpleNamespace(), api_key="mock_key", custom_id="conversation-456", **kwargs
+        )
+
+    async def test_v5_calls_use_namespace(self) -> None:
+        agent = self._agent(namespace="user-123")
+        profile = SimpleNamespace(
+            profile=SimpleNamespace(static=[SimpleNamespace(memory="Likes tea")], dynamic=[])
+        )
+        search = SimpleNamespace(results=[SimpleNamespace(memory="Lives in Paris")])
+        client = _MockSupermemoryClient(profile, search)
+        client.add = AsyncMock()
+        agent._supermemory_client = client
+
+        result = await agent._retrieve_memories("Where do I live?")
+        await agent._store_messages([{"role": "user", "content": "Hi"}])
+
+        client.profile.assert_awaited_once_with("user-123")
+        client.search.assert_awaited_once_with(
+            "user-123",
+            query="Where do I live?",
+            search_mode="memories",
+            limit=10,
+            threshold=0.1,
+        )
+        client.add.assert_awaited_once_with(
+            "user-123",
+            content="User: Hi",
+            id="conversation-456",
+            metadata={"platform": "cartesia"},
+        )
+        self.assertEqual(result["profile"]["static"], ["Likes tea"])
+        self.assertEqual(len(result["search_results"]), 1)
+
+    def test_container_tag_alias_warns_once(self) -> None:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            first = self._agent(container_tag="user-123")
+            second = self._agent(container_tag="user-123", namespace="user-123")
+
+        self.assertEqual(first.namespace, "user-123")
+        self.assertEqual(second.container_tag, "user-123")
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        self.assertEqual(len(deprecations), 1)
+        self.assertIn("container_tag is deprecated, use namespace", str(deprecations[0].message))
+
+    def test_conflicting_namespace_and_container_tag_raise(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            self._agent(namespace="user-123", container_tag="user-456")
+
+    def test_missing_namespace_raises(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            self._agent()
+
+    def test_container_tags_warns_and_keeps_primary_namespace(self) -> None:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            agent = self._agent(namespace="user-123", container_tags=["org-acme"])
+
+        self.assertEqual(agent.namespace, "user-123")
+        self.assertEqual(len([w for w in caught if "container_tags" in str(w.message)]), 1)
 
 
 if __name__ == "__main__":

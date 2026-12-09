@@ -1,7 +1,7 @@
 ---
 title: "Codex"
 sidebarTitle: "Codex"
-description: "Persistent memory for the OpenAI Codex CLI with the codex-supermemory plugin."
+description: "codex-supermemory gives the OpenAI Codex CLI memory: hooks recall context and capture completed turns, and MCP tools search, save, list and forget."
 icon: "/images/codex.svg"
 ---
 
@@ -147,12 +147,12 @@ Create `~/.codex/supermemory.json` to override defaults:
 | `apiVersion` | auto | `v5` or `legacy`. The hosted API uses v5; custom URLs default to `legacy`. Set `v5` to use v5 with a self-hosted server 0.0.9 or newer |
 | `similarityThreshold` | `0.6` | Minimum match score for recall (0–1) |
 | `maxMemories` | `5` | Max memories injected per prompt |
-| `maxProfileItems` | `5` | Max profile facts injected per prompt |
+| `maxProfileItems` | `5` | Max profile facts from each profile section (persistent and recent) |
 | `injectProfile` | `true` | Include user profile in context |
 | `projectContainerTag` | auto (per repo) | Override the unified project container |
 | `recallMode` | `"direct"` | `"direct"`, `"advisory"`, or `"off"` |
 | `recallDirective` | built-in | Context injected when `recallMode` is `"advisory"` |
-| `signalExtraction` | `false` | Only capture turns with signal keywords |
+| `signalExtraction` | `false` | Legacy API only: capture only turns with signal keywords. On v5 the whole session is sent |
 | `debug` | `false` | Write debug logs to `~/.codex-supermemory.log` |
 
 ## Logging

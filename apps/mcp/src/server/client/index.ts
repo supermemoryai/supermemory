@@ -4,7 +4,6 @@ import type {
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
 	ListResponsePagination,
-	SearchResponseResultsItem,
 } from "supermemory"
 import {
 	type DocumentMemoryEntry,
@@ -26,9 +25,16 @@ const NAMESPACE_PAGE_LIMIT = 100
 export const GRAPH_PAGE_LIMIT = 100
 // v4 defaults; v5 lowered the threshold to 0.3.
 const SEARCH_THRESHOLD = 0.6
+const MEMORY_LIMIT = 10
+const PASSAGE_LIMIT = 5
+const PASSAGE_CHARS = 2000
+const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
-	"Out of credits. Top up or upgrade at https://console.supermemory.ai/billing"
+	"Out of credits. This Supermemory account has no credits left, so calls like this one are refused until someone tops up or upgrades at https://console.supermemory.ai/billing. Retrying will not help: stop and tell the user. Calls work again within a minute of a top-up."
+const CREDIT_REFUSAL_TTL_MS = 60_000
+const CREDIT_REFUSAL_MAX_ENTRIES = 1000
+const creditRefusals = new Map<string, number>()
 
 export type {
 	DocumentMemoryEntry,
@@ -63,13 +69,19 @@ export interface DocumentsListResponse {
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
-export type Memory =
-	| { id: string; memory: string; similarity: number; documentId?: string }
-	| { id: string; chunk: string; similarity: number; documentId?: string }
-
-export interface SearchResult {
-	results: Memory[]
-	total: number
+interface SearchResult {
+	results: {
+		id: string
+		text: string
+		similarity: number
+		documentId?: string
+	}[]
+	passages: {
+		text: string
+		similarity: number
+		documentId: string | null
+		title: string | null
+	}[]
 	timing: number
 }
 
@@ -82,32 +94,8 @@ export interface ProfileResponse {
 	profile: Profile
 }
 
-export function getMemoryText(m: Memory): string {
-	return "memory" in m ? m.memory : m.chunk
-}
-
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
-}
-
-function mapSearchResults(results: SearchResponseResultsItem[]): Memory[] {
-	return results.map((result) => {
-		const documentId = result.included?.document?.id
-		if (result.chunk && !result.memory) {
-			return {
-				id: result.id,
-				similarity: result.similarity,
-				chunk: limitByChars(result.chunk),
-				...(documentId && { documentId }),
-			}
-		}
-		return {
-			id: result.id,
-			similarity: result.similarity,
-			memory: limitByChars(result.memory ?? ""),
-			...(documentId && { documentId }),
-		}
-	})
 }
 
 function mapDocumentSummary(
@@ -146,6 +134,45 @@ function objectProperty(value: unknown, key: string): unknown {
 	return value && typeof value === "object"
 		? Reflect.get(value, key)
 		: undefined
+}
+
+function retryAfterSeconds(error: unknown): number | undefined {
+	const headers = objectProperty(
+		objectProperty(error, "rawResponse"),
+		"headers",
+	)
+	if (!(headers instanceof Headers)) return undefined
+	const seconds = Number(headers.get("Retry-After"))
+	return Number.isInteger(seconds) && seconds > 0 ? seconds : undefined
+}
+
+function apiErrorText(
+	status: number,
+	message: string | undefined,
+	retryAfter?: number,
+): string | undefined {
+	switch (status) {
+		case 400:
+		case 422:
+			return message || "Invalid request. Check your input."
+		case 401:
+			return "Authentication failed. Please re-authenticate."
+		case 402:
+			return OUT_OF_CREDITS_MESSAGE
+		case 403:
+			return (
+				message ||
+				"Access forbidden. This connection may be read-only or scoped to specific spaces — reconnect with broader access, or check your account status."
+			)
+		case 404:
+			return "Not found."
+		case 429:
+			return retryAfter
+				? `Rate limit exceeded. Wait ${retryAfter} seconds before trying again.`
+				: "Rate limit exceeded. Please wait and try again."
+		default:
+			return status >= 500 ? "Server error. Please try again later." : undefined
+	}
 }
 
 // Unwrap {"error": "..."} bodies so users see the real reason, not raw JSON.
@@ -265,6 +292,7 @@ export class SupermemoryClient {
 	async createMemory(
 		content: string,
 	): Promise<{ id: string; status: string; namespace: string }> {
+		this.refuseWhileOutOfCredits("Create memory request")
 		try {
 			const result = await this.client.add(this.namespace, {
 				content,
@@ -286,6 +314,7 @@ export class SupermemoryClient {
 		errors: { id: string; error: string }[]
 		namespace: string
 	}> {
+		this.refuseWhileOutOfCredits("Forget memory request")
 		try {
 			const result = await this.client.memories.forget(
 				this.namespace,
@@ -305,21 +334,46 @@ export class SupermemoryClient {
 		}
 	}
 
-	async search(query: string, limit = 10): Promise<SearchResult> {
+	async search(
+		query: string,
+		searchMode: "hybrid" | "memories" = "hybrid",
+		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
+	): Promise<SearchResult> {
+		this.refuseWhileOutOfCredits("Search request")
 		try {
-			const result = await this.client.search(this.namespace, {
-				query,
-				limit,
-				searchMode: "memories",
-				threshold: SEARCH_THRESHOLD,
-				include: { documents: true },
-			})
-			const results = mapSearchResults(result.results)
-			return {
-				results,
-				total: results.length,
-				timing: result.searchTime,
+			const result = await this.client.search(
+				this.namespace,
+				{
+					query,
+					limit,
+					searchMode,
+					threshold: SEARCH_THRESHOLD,
+					include: { documents: true },
+				},
+				searchMode === "hybrid" ? { maxRetries: 0 } : undefined,
+			)
+			const results: SearchResult["results"] = []
+			const passages: SearchResult["passages"] = []
+			for (const hit of result.results) {
+				const document = hit.included?.document
+				if (hit.memory) {
+					if (results.length >= MEMORY_LIMIT) continue
+					results.push({
+						id: hit.id,
+						text: limitByChars(hit.memory),
+						similarity: hit.similarity,
+						...(document?.id && { documentId: document.id }),
+					})
+				} else if (hit.chunk && passages.length < PASSAGE_LIMIT) {
+					passages.push({
+						text: limitByChars(hit.chunk, PASSAGE_CHARS),
+						similarity: hit.similarity,
+						documentId: document?.id ?? null,
+						title: document?.title ? limitByChars(document.title, 200) : null,
+					})
+				}
 			}
+			return { results, passages, timing: result.searchTime }
 		} catch (error) {
 			this.handleOperationError("Search request", error)
 		}
@@ -330,6 +384,7 @@ export class SupermemoryClient {
 			return { profile: { static: [], dynamic: [] } }
 		}
 
+		this.refuseWhileOutOfCredits("Profile request")
 		try {
 			const result = await this.client.profile(this.namespace)
 			return {
@@ -509,32 +564,27 @@ export class SupermemoryClient {
 				typeof statusCode === "number"
 					? extractApiErrorMessage(objectProperty(error, "body"))
 					: extractApiErrorMessage(objectProperty(error, "message"))
-			switch (status) {
-				case 400:
-				case 422:
-					throw new Error(message || "Invalid request. Check your input.")
-				case 401:
-					throw new Error("Authentication failed. Please re-authenticate.")
-				case 402:
-					throw new Error(OUT_OF_CREDITS_MESSAGE)
-				case 403:
-					throw new Error(
-						message ||
-							"Access forbidden. This connection may be read-only or scoped to specific spaces — reconnect with broader access, or check your account status.",
-					)
-				case 404:
-					throw new Error("Not found.")
-				case 429:
-					throw new Error("Rate limit exceeded. Please wait and try again.")
-				default:
-					if (status >= 500) {
-						throw new Error("Server error. Please try again later.")
-					}
-			}
+			const text = apiErrorText(status, message, retryAfterSeconds(error))
+			if (text) throw Object.assign(new Error(text), { status })
 		}
 
 		if (error instanceof Error) throw error
 		throw new Error(`Unexpected error: ${String(error)}`)
+	}
+
+	// A caller that ignores the refusal keeps calling, so repeats within a minute are answered here instead of by the API.
+	private refuseWhileOutOfCredits(operation: string): void {
+		const key = `${this.bearerToken}:${operation}`
+		const expiresAt = creditRefusals.get(key)
+		if (expiresAt === undefined) return
+		if (expiresAt <= Date.now()) {
+			creditRefusals.delete(key)
+			return
+		}
+		throw Object.assign(
+			new Error(`${operation} failed: ${OUT_OF_CREDITS_MESSAGE}`),
+			{ status: 402 },
+		)
 	}
 
 	private handleOperationError(operation: string, error: unknown): never {
@@ -545,7 +595,19 @@ export class SupermemoryClient {
 				handledError instanceof Error
 					? handledError.message
 					: String(handledError)
-			throw new Error(`${operation} failed: ${message}`)
+			const status = objectProperty(handledError, "status")
+			if (status === 402) {
+				if (creditRefusals.size >= CREDIT_REFUSAL_MAX_ENTRIES) {
+					creditRefusals.clear()
+				}
+				creditRefusals.set(
+					`${this.bearerToken}:${operation}`,
+					Date.now() + CREDIT_REFUSAL_TTL_MS,
+				)
+			}
+			throw Object.assign(new Error(`${operation} failed: ${message}`), {
+				status,
+			})
 		}
 	}
 }

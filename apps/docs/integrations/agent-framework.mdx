@@ -16,16 +16,16 @@ Microsoft's [Agent Framework](https://github.com/microsoft/agent-framework) is a
 
 ## Setup
 
-Install adapter version `>=2.0.0,<3` with the OpenAI client package:
+Install adapter version `>=2.1.0,<3` with the OpenAI client package:
 
 ```bash
-pip install "supermemory-agent-framework>=2.0.0,<3" agent-framework-openai
+pip install "supermemory-agent-framework>=2.1.0,<3" agent-framework-openai
 ```
 
 Or with uv:
 
 ```bash
-uv add "supermemory-agent-framework>=2.0.0,<3" agent-framework-openai
+uv add "supermemory-agent-framework>=2.1.0,<3" agent-framework-openai
 ```
 
 The adapter requires `supermemory>=5.0.0,<6`. The OpenAI examples also require the separate `agent-framework-openai` package and use its current `OpenAIChatClient` Responses API client. Older supported framework cores can have different OpenAI client names and model arguments.
@@ -44,14 +44,14 @@ OPENAI_API_KEY=your-openai-api-key
 
 ## Connection
 
-All integration points share a single `AgentSupermemory` connection. This ensures the same API client, container tag, and conversation ID are used across middleware, tools, and context providers.
+All integration points share a single `AgentSupermemory` connection. This ensures the same API client, namespace, and conversation ID are used across middleware, tools, and context providers.
 
 ```python
 from supermemory_agent_framework import AgentSupermemory
 
 conn = AgentSupermemory(
     api_key="your-supermemory-api-key",  # or set SUPERMEMORY_API_KEY env var
-    container_tag="user-123",            # memory scope (e.g., user ID)
+    namespace="user-123",                # memory scope (e.g., user ID)
     conversation_id="session-abc",       # optional, auto-generated if omitted
     entity_context="The user is a Python developer.",  # optional
 )
@@ -62,7 +62,7 @@ conn = AgentSupermemory(
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | env var | Supermemory API key. Falls back to `SUPERMEMORY_API_KEY` |
-| `container_tag` | `str` | `"msft_agent_chat"` | Memory scope (e.g., user ID) |
+| `namespace` | `str` | `"msft_agent_chat"` | v5 namespace that scopes memories (e.g., user ID) |
 | `conversation_id` | `str` | auto-generated | Groups messages into a conversation |
 | `entity_context` | `str` | `None` | Custom context about the user, prepended to memories |
 
@@ -76,7 +76,7 @@ provider = SupermemoryContextProvider(conn, mode="full")
 
 ### Existing callers and data
 
-Keep the existing `container_tag` and `conversation_id` arguments. The adapter sends the container tag as the v5 namespace and the unchanged `conversation_<conversation_id>` as the document `id`. Choose a distinct container tag per user or tenant: the default `msft_agent_chat` scope is shared. Repeated writes append/diff into the same conversation document; they do not replace previous turns. `entity_context` remains context prepended to retrieved memories, not an ingestion setting.
+The adapter calls the v5 `/ns/{namespace}/...` routes and sends the unchanged `conversation_<conversation_id>` as the document `id`. Choose a distinct namespace per user or tenant: the default `msft_agent_chat` scope is shared. `container_tag` still works but is deprecated; it maps to the same namespace string, so existing memories stay visible. Repeated writes append/diff into the same conversation document; they do not replace previous turns. `entity_context` remains context prepended to retrieved memories, not an ingestion setting.
 
 Existing Agent Framework session exports remain loadable because the provider does not change its scoped state. Reconstruct the connection with the same identifiers after loading a session; connections and API credentials are not part of provider state. This adapter migration does not move existing server-side data. Confirm old data is available in the corresponding v5 namespace using the [v5 migration guide](/migration/api-v5); the adapter does not delete or rewrite legacy data.
 
@@ -93,7 +93,7 @@ from agent_framework.openai import OpenAIChatClient
 from supermemory_agent_framework import AgentSupermemory, SupermemoryContextProvider
 
 async def main():
-    conn = AgentSupermemory(container_tag="user-123")
+    conn = AgentSupermemory(namespace="user-123")
 
     provider = SupermemoryContextProvider(conn, mode="full")
 
@@ -140,7 +140,7 @@ from agent_framework.openai import OpenAIChatClient
 from supermemory_agent_framework import AgentSupermemory, SupermemoryTools
 
 async def main():
-    conn = AgentSupermemory(container_tag="user-123")
+    conn = AgentSupermemory(namespace="user-123")
     tools = SupermemoryTools(conn)
 
     agent = OpenAIChatClient(model="gpt-5").as_agent(
@@ -184,7 +184,7 @@ from supermemory_agent_framework import (
 )
 
 async def main():
-    conn = AgentSupermemory(container_tag="user-123")
+    conn = AgentSupermemory(namespace="user-123")
 
     middleware = SupermemoryChatMiddleware(
         conn,
@@ -243,7 +243,7 @@ from supermemory_agent_framework import (
 
 async def main():
     conn = AgentSupermemory(
-        container_tag="customer-456",
+        namespace="customer-456",
         conversation_id="support-session-789",
         entity_context="Enterprise customer on the Pro plan.",
     )

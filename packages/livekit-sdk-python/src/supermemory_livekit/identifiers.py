@@ -1,4 +1,4 @@
-"""Map LiveKit identities onto Supermemory container tags and custom ids."""
+"""Map LiveKit identities onto Supermemory namespaces and document ids."""
 
 import hashlib
 import re
@@ -8,7 +8,7 @@ _MAX_LEN = 100
 
 
 def to_identifier(value: str) -> str:
-    """Return a stable container tag or custom id, hashing only when sanitizing."""
+    """Return a stable namespace or document id, hashing only when sanitizing."""
     raw = value.strip()
     if not raw:
         raise ValueError("identifier is empty")

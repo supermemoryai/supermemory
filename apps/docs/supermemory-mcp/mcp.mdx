@@ -1,6 +1,6 @@
 ---
 title: "Overview"
-description: "Give every MCP-compatible assistant shared memory, team spaces, and interactive workflows"
+description: "The Supermemory MCP server gives every MCP-compatible assistant one shared memory. Search and save knowledge, upload source files and work in spaces."
 icon: "/icons/hugeicons/ai-brain-01.svg"
 ---
 
@@ -46,7 +46,7 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 | Tool | Use it for | Inputs | Result |
 | --- | --- | --- | --- |
-| `search_memory` | Semantic recall from one space | `query` (required), `namespace` | Matching memories with memory IDs and source document IDs |
+| `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
 | `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
@@ -58,11 +58,13 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 ### Search
 
-`search_memory` accepts a natural-language query and returns semantically relevant memories. It does not include the space profile. Use `get_profile` when the assistant needs stable facts or recent context that search did not return.
+`search_memory` uses one [metered search](/overview/billing) to find both extracted memories and document passages, including uploads indexed as SuperRAG. Ask one question; you don't need to know how the source was ingested. The text response separates matching memories from passages and shows their sources when available.
+
+For structured responses, `results` and `total` still refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. This option changes the output format, not the search. Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document` to read the source.
 
 Use the retrieval tools for different questions:
 
-- Use `search_memory` to answer a question from remembered context.
+- Use `search_memory` to find a remembered fact or a relevant passage from a source.
 - Use `get_profile` for who-the-user-is, preferences, and recent context.
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
 - Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
@@ -71,7 +73,11 @@ Use the retrieval tools for different questions:
 
 ### Save or forget
 
-`add_memory` saves the supplied `content`. Use `forget_memory` when a fact is outdated or should be removed: find the memory IDs with `search_memory`, then pass them in `ids`. If you pass only `content`, an exact text match is forgotten; otherwise nothing is forgotten and the closest memories are returned with their IDs so you can choose. Space-aware tools use the active space unless you pass `namespace`. The deprecated `containerTag` input and `add_memory` with `action: "forget"` remain supported for existing clients. Because the legacy action can remove information, `add_memory` retains its destructive safety annotation.
+`add_memory` saves the supplied `content`. To forget an extracted fact, pass its memory ID to `forget_memory`. If a memory and its source passage have nearly identical text, search may return only the passage and its document ID. Use `list_memories` in the same namespace to look for the fact and get its memory ID. Pure SuperRAG content has no extracted memory to forget.
+
+`forget_memory` also accepts `content` instead of IDs. It searches memories only and forgets an exact text match among the closest five candidates; otherwise it deletes nothing and returns any candidates with their IDs. Forgetting a memory does not delete its source document, so the original passage can still be returned.
+
+Space-aware tools use the active space unless you pass `namespace`. `add_memory` only adds information, so it is annotated as non-destructive; `forget_memory` is the only tool that removes memories and carries the destructive annotation. The deprecated `containerTag` input remains supported for existing clients.
 
 If the content is already final, the assistant should use `add_memory`. If you want to review, edit, or choose a space before saving, it should open the `guided-save` widget instead.
 

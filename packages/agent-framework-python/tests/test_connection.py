@@ -1,11 +1,13 @@
 """Tests for AgentSupermemory connection class."""
 
 import os
+import warnings
 from unittest.mock import patch
 
 import pytest
 
 from supermemory_agent_framework import AgentSupermemory, SupermemoryConfigurationError
+from supermemory_agent_framework import connection as connection_module
 
 
 class TestAgentSupermemory:
@@ -31,6 +33,33 @@ class TestAgentSupermemory:
     def test_custom_container_tag(self) -> None:
         conn = AgentSupermemory(api_key="test-key", container_tag="user-123")
         assert conn.container_tag == "user-123"
+
+    def test_namespace(self) -> None:
+        conn = AgentSupermemory(api_key="test-key", namespace="user-123")
+        assert conn.namespace == "user-123"
+        assert conn.container_tag == "user-123"
+
+    def test_container_tag_alias_warns_once(self) -> None:
+        connection_module._container_tag_warned = False
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            conn = AgentSupermemory(api_key="test-key", container_tag="user-123")
+            assert conn.namespace == "user-123"
+            assert conn.container_tag == "user-123"
+            AgentSupermemory(api_key="test-key", container_tag="user-456")
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(deprecations) == 1
+        assert "container_tag is deprecated, use namespace" in str(deprecations[0].message)
+
+    def test_container_tag_alias_matching_namespace(self) -> None:
+        conn = AgentSupermemory(
+            api_key="test-key", namespace="user-123", container_tag="user-123"
+        )
+        assert conn.namespace == "user-123"
+
+    def test_conflicting_namespace_and_container_tag(self) -> None:
+        with pytest.raises(SupermemoryConfigurationError):
+            AgentSupermemory(api_key="test-key", namespace="a", container_tag="b")
 
     def test_auto_generates_conversation_id(self) -> None:
         conn = AgentSupermemory(api_key="test-key")
