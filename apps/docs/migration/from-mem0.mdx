@@ -186,6 +186,27 @@ await client.add("user_alice", {
 
 </CodeGroup>
 
+### Keeping original dates
+
+When you import historical records, send each record's original date as `date`. Without it, Supermemory treats the content as written on the day you import it.
+
+```bash
+curl -X POST "https://api.supermemory.ai/ns/user_alice/document"   -H "Authorization: Bearer $SUPERMEMORY_API_KEY"   -H "Content-Type: application/json"   -d '{
+    "id": "legacy-note-42",
+    "date": "2023-06-24",
+    "content": "I bought a Vespa yesterday."
+  }'
+```
+
+Map the source fields like this:
+
+- `date`: the date the source record was written, in ISO 8601 (`2023-06-24` or a full timestamp). Use only a date you trust from the source system. If a record has no date, leave `date` out. Don't guess one from a filename and don't use the migration date.
+- `id`: the record's existing identifier, so re-running the import updates the same document instead of adding a copy. An `id` doesn't carry a date.
+
+`date` also works on each item in `POST /ns/{namespace}/document/batch`; see [Backfill historical data](/ingestion/batch-ingest-historical-data).
+
+The document date and the date of what it describes can differ. This note was written on June 24, 2023, and "yesterday" means June 23, 2023. Memory generation reads relative dates against the document date ([mono#4084](https://github.com/supermemoryai/mono/pull/4084)), so the memory "The user bought a Vespa." is placed on June 23, 2023. This applies to documents processed from now on. It doesn't change timestamps already stored or repair memories created earlier.
+
 ### Searching memories
 
 <CodeGroup>
@@ -233,7 +254,7 @@ client.delete(memory_id="mem_123")
 ```
 
 ```typescript Supermemory
-await client.documents.delete("user_alice", {
+await client.memories.forget("user_alice", {
   ids: ["mem_123"],
 });
 ```
