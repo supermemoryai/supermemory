@@ -96,10 +96,10 @@ console.log("openai@${major}: withSupermemory and tools OK")
 const work = await mkdtemp(path.join(tmpdir(), "sm-tools-openai-compat-"))
 try {
 	await $`bun run build`.cwd(ROOT).quiet()
-	const packed = await $`npm pack --silent --pack-destination ${work}`
+	const packed = await $`bun pm pack --quiet --destination ${work}`
 		.cwd(ROOT)
 		.text()
-	const tarball = path.join(work, packed.trim().split("\n").at(-1) ?? "")
+	const tarball = path.resolve(work, packed.trim().split("\n").at(-1) ?? "")
 
 	for (const major of VERSIONS) {
 		const app = path.join(work, `openai-v${major}`)
@@ -132,12 +132,12 @@ try {
 			}),
 		)
 		await Bun.write(path.join(app, "app.ts"), fixture(major))
-		await $`npm install --silent --no-audit --no-fund`.cwd(app).quiet()
+		await $`bun install`.cwd(app).quiet()
 		const installed = (
 			await Bun.file(path.join(app, "node_modules/openai/package.json")).json()
 		).version
 		if (installed.split(".")[0] !== major)
-			throw new Error(`openai@${major}: npm installed openai@${installed}`)
+			throw new Error(`openai@${major}: bun installed openai@${installed}`)
 		const nested = await Bun.file(
 			path.join(
 				app,
@@ -148,7 +148,7 @@ try {
 			throw new Error(
 				`openai@${installed}: a second copy of openai was installed under @supermemory/tools`,
 			)
-		const tsc = await $`npx tsc -p .`.cwd(app).nothrow().quiet()
+		const tsc = await $`bunx tsc -p .`.cwd(app).nothrow().quiet()
 		if (tsc.exitCode !== 0)
 			throw new Error(`openai@${installed}: typecheck failed\n${tsc.stdout}`)
 		await $`bun app.ts`.cwd(app)
