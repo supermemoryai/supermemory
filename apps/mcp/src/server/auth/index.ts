@@ -147,7 +147,184 @@ export async function validateApiKey(
 	}
 }
 
+const GRANT_CACHE_TTL_MS = 60_000
+const GRANT_STALE_LIMIT_MS = 5 * 60_000
+const GRANT_CHECK_TIMEOUT_MS = 3_000
+const GRANT_CHECK_RETRY_MS = 15_000
+const GRANT_CHECK_ABANDONED_MS = GRANT_CHECK_TIMEOUT_MS + 1_000
+const GRANT_CHECK_POLL_MS = 20
+const GRANT_CACHE_MAX_ENTRIES = 1000
+const GRANT_REVOKED_CODE = "grant_revoked"
+
+type GrantAnswer =
+	| { active: false }
+	| { active: true; verifiedAt: number; recheckAt: number }
+type GrantCheck = { askedAt: number; refused?: boolean; unanswered?: boolean }
+type GrantReply = { answer: boolean | null; bodyRead?: Promise<void> }
+
+const grantCache = new Map<string, GrantAnswer>()
+const grantChecks = new Map<string, GrantCheck>()
+
+async function tokenDigest(token: string): Promise<string> {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(token),
+	)
+	return btoa(String.fromCharCode(...new Uint8Array(digest)))
+}
+
+// Cancelling an unread answer resets the connection and the API logs an error, so the rest is read and thrown away.
+async function discardBody(response: Response) {
+	await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
+}
+
+// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; a null answer means unknown.
+async function askGrantState(
+	token: string,
+	apiUrl: string,
+): Promise<GrantReply> {
+	try {
+		let bodyRead: Promise<void> | undefined
+		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
+			method: "GET",
+			headers: { Authorization: `Bearer ${token}` },
+			redirect: "manual",
+			signal: AbortSignal.timeout(GRANT_CHECK_TIMEOUT_MS),
+		})
+		if (response.status === 401) {
+			const body: unknown = await response.json().catch(() => null)
+			const code = (body as { code?: unknown } | null)?.code
+			if (code === GRANT_REVOKED_CODE) return { answer: false }
+		} else {
+			bodyRead = discardBody(response)
+			if (response.ok) return { answer: true, bodyRead }
+		}
+		console.warn(
+			`Grant check unanswered: session endpoint returned ${response.status}`,
+		)
+		return { answer: null, bodyRead }
+	} catch (error) {
+		console.warn(
+			`Grant check unanswered: ${error instanceof Error ? error.message : String(error)}`,
+		)
+		return { answer: null }
+	}
+}
+
+function rememberGrant(key: string, answer: GrantAnswer) {
+	grantCache.delete(key)
+	const oldest = grantCache.keys().next()
+	if (grantCache.size >= GRANT_CACHE_MAX_ENTRIES && !oldest.done) {
+		grantCache.delete(oldest.value)
+	}
+	grantCache.set(key, answer)
+}
+
+// A refusal is final for its token, and an unanswered check can only keep a recent confirmation, never create one.
+function settleGrantCheck(
+	key: string,
+	cached: GrantAnswer | undefined,
+	check: GrantCheck,
+	answer: boolean | null,
+): boolean {
+	const known = grantCache.get(key) ?? cached
+	let entry = known
+	if (answer === false || check.refused) {
+		entry = { active: false }
+	} else if (answer) {
+		const recheckAt = check.askedAt + GRANT_CACHE_TTL_MS
+		entry = { active: true, verifiedAt: check.askedAt, recheckAt }
+	} else if (known?.active) {
+		const retryAt = Date.now() + GRANT_CHECK_RETRY_MS
+		entry = { ...known, recheckAt: Math.max(known.recheckAt, retryAt) }
+	}
+
+	const stale =
+		entry?.active && Date.now() >= entry.verifiedAt + GRANT_STALE_LIMIT_MS
+	if (!entry || stale) {
+		check.unanswered = true
+		throw new TransientAuthError("Grant check unanswered")
+	}
+	rememberGrant(key, entry)
+	return entry.active
+}
+
+// A live check is never evicted, so two requests cannot both lead one token's check before it is abandoned.
+function claimGrantCheck(key: string): GrantCheck {
+	const check: GrantCheck = { askedAt: Date.now() }
+	grantChecks.delete(key)
+	for (const [other, { askedAt }] of grantChecks) {
+		if (check.askedAt < askedAt + GRANT_CHECK_ABANDONED_MS) break
+		grantChecks.delete(other)
+	}
+	if (grantChecks.size >= GRANT_CACHE_MAX_ENTRIES) {
+		throw new TransientAuthError("Too many grant checks in flight")
+	}
+	grantChecks.set(key, check)
+	return check
+}
+
+// Requests for one token share a check by polling for its result in the cache; awaiting another request's promise can hang a Worker.
+async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
+	const key = await tokenDigest(token)
+	const giveUpAt = Date.now() + 2 * GRANT_CHECK_ABANDONED_MS
+	let joined: GrantCheck | undefined
+	for (;;) {
+		const now = Date.now()
+		const cached = grantCache.get(key)
+		if (cached && !cached.active) return false
+		if (
+			cached &&
+			now < cached.recheckAt &&
+			now < cached.verifiedAt + GRANT_STALE_LIMIT_MS
+		) {
+			return true
+		}
+		if (joined?.unanswered || now >= giveUpAt) {
+			throw new TransientAuthError("Grant check unanswered")
+		}
+
+		joined = grantChecks.get(key)
+		if (joined && now < joined.askedAt + GRANT_CHECK_ABANDONED_MS) {
+			await new Promise((resolve) => setTimeout(resolve, GRANT_CHECK_POLL_MS))
+			continue
+		}
+
+		const check = claimGrantCheck(key)
+		const { answer, bodyRead } = await askGrantState(token, apiUrl)
+		try {
+			const current = grantChecks.get(key)
+			if (current === check) {
+				grantChecks.delete(key)
+				return settleGrantCheck(key, cached, check, answer)
+			}
+			if (answer === false) {
+				if (current) current.refused = true
+				rememberGrant(key, { active: false })
+				return false
+			}
+			joined = undefined
+		} finally {
+			await bodyRead
+		}
+	}
+}
+
 export async function validateOAuthToken(
+	token: string,
+	apiUrl: string,
+	audience: string,
+	keySet?: JWTVerifyGetKey,
+): Promise<AuthUser | null> {
+	const user = await verifyOAuthClaims(token, apiUrl, audience, keySet)
+	if (!user) return null
+	if (await isGrantActive(token, apiUrl)) return user
+
+	console.warn("OAuth token rejected: grant is no longer active")
+	return null
+}
+
+async function verifyOAuthClaims(
 	token: string,
 	apiUrl: string,
 	audience: string,

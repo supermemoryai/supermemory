@@ -180,11 +180,11 @@ class TestMemoryOperationsUnit:
 
     @pytest.mark.asyncio
     async def test_add_memory_uses_client_add(self):
-        """add_memory must call client.add (memories.add was removed in supermemory 3.50)."""
+        """add_memory must call the v5 client.add with the namespace."""
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
 
-        tools = SupermemoryTools("test-key", {"container_tags": ["unit-tag"]})
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
         tools.client.add = AsyncMock(
             return_value=SimpleNamespace(
                 id="doc_123",
@@ -198,20 +198,19 @@ class TestMemoryOperationsUnit:
         assert result["success"] is True
         assert result["memory"]["id"] == "doc_123"
         tools.client.add.assert_awaited_once_with(
+            "unit-ns",
             content="User likes tea",
-            container_tags=["unit-tag"],
+            dreaming="instant",
         )
 
     @pytest.mark.asyncio
-    async def test_search_memories_uses_search_memories_hybrid(self):
-        """V4 search must use the primary singular tag and hybrid mode."""
+    async def test_search_memories_uses_v5_search_hybrid(self):
+        """Search must query the namespace in hybrid mode."""
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
 
-        tools = SupermemoryTools(
-            "test-key", {"container_tags": ["primary-tag", "secondary-tag"]}
-        )
-        tools.client.search.memories = AsyncMock(
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.search = AsyncMock(
             return_value=SimpleNamespace(
                 results=[SimpleNamespace(model_dump=lambda: {"memory": "likes tea"})]
             )
@@ -224,35 +223,43 @@ class TestMemoryOperationsUnit:
 
         assert result["success"] is True
         assert result["count"] == 1
-        tools.client.search.memories.assert_awaited_once()
-        kwargs = tools.client.search.memories.await_args.kwargs
-        assert kwargs["q"] == "tea"
-        assert kwargs["container_tag"] == "primary-tag"
-        assert "container_tags" not in kwargs
+        tools.client.search.assert_awaited_once()
+        args = tools.client.search.await_args.args
+        kwargs = tools.client.search.await_args.kwargs
+        assert args == ("unit-ns",)
+        assert kwargs["query"] == "tea"
         assert "include_full_docs" not in kwargs
         assert kwargs["limit"] == 3
         assert kwargs["search_mode"] == "hybrid"
 
     @pytest.mark.asyncio
-    async def test_get_profile_uses_client_profile(self):
-        """get_profile must call client.profile with container tag and optional query."""
+    async def test_get_profile_uses_profile_and_separate_search(self):
+        """get_profile reads the v5 profile and runs a memories search for the query."""
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
 
-        tools = SupermemoryTools("test-key", {"container_tags": ["unit-tag"]})
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
         tools.client.profile = AsyncMock(
             return_value=SimpleNamespace(
-                profile={"static": ["likes tea"], "dynamic": []},
-                search_results={"results": []},
+                profile={"static": [{"id": "m1", "memory": "likes tea"}], "dynamic": []},
+            )
+        )
+        tools.client.search = AsyncMock(
+            return_value=SimpleNamespace(
+                results=[{"id": "m1", "memory": "likes tea"}], search_time=4
             )
         )
 
         result = await tools.get_profile(query="tea")
 
         assert result["success"] is True
-        tools.client.profile.assert_awaited_once_with(
-            container_tag="unit-tag",
-            q="tea",
+        assert result["search_results"] == {
+            "results": [{"id": "m1", "memory": "likes tea"}],
+            "timing": 4,
+        }
+        tools.client.profile.assert_awaited_once_with("unit-ns")
+        tools.client.search.assert_awaited_once_with(
+            "unit-ns", query="tea", search_mode="memories", threshold=0.6
         )
 
     @pytest.mark.asyncio
@@ -261,44 +268,135 @@ class TestMemoryOperationsUnit:
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
 
-        tools = SupermemoryTools("test-key", {"container_tags": ["unit-tag"]})
-        tools.client.profile = AsyncMock(
-            return_value=SimpleNamespace(profile=None, search_results=None)
-        )
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.profile = AsyncMock(return_value=SimpleNamespace(profile=None))
+        tools.client.search = AsyncMock()
 
         result = await tools.get_profile()
 
         assert result["success"] is True
         assert result["profile"] == {"static": [], "dynamic": []}
         assert result["search_results"] is None
+        tools.client.search.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_document_list_uses_client_documents_list(self):
-        """document_list must call client.documents.list with container tag."""
+    async def test_document_list_uses_client_list(self):
+        """document_list must list documents in the namespace."""
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
 
-        tools = SupermemoryTools("test-key", {"container_tags": ["unit-tag"]})
-        tools.client.documents.list = AsyncMock(
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.list = AsyncMock(
             return_value=SimpleNamespace(
-                memories=[{"id": "doc_1"}],
-                pagination={"page": 1},
+                documents=[{"id": "doc_1"}],
+                pagination={"currentPage": 2},
             )
         )
 
         result = await tools.document_list(limit=5, page=2)
 
         assert result["success"] is True
-        tools.client.documents.list.assert_awaited_once_with(
-            container_tags=["unit-tag"],
-            limit=5,
-            page=2,
+        assert result["documents"] == [{"id": "doc_1"}]
+        tools.client.list.assert_awaited_once_with(
+            "unit-ns", "documents", limit=5, page=2
         )
+
+    @pytest.mark.asyncio
+    async def test_document_delete_scopes_to_namespace(self):
+        """document_delete resolves the document inside the namespace before deleting it."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        documents = SimpleNamespace(
+            get=AsyncMock(
+                return_value=SimpleNamespace(
+                    id="doc_1", system=SimpleNamespace(status="done")
+                )
+            ),
+            delete=AsyncMock(return_value=SimpleNamespace(count=1, errors=[])),
+        )
+        tools.client = SimpleNamespace(documents=documents)
+
+        result = await tools.document_delete("custom-id")
+
+        assert result["success"] is True
+        documents.get.assert_awaited_once_with("unit-ns", "custom-id")
+        documents.delete.assert_awaited_once_with("unit-ns", ids=["doc_1"])
+
+    @pytest.mark.asyncio
+    async def test_document_delete_refuses_processing_documents(self):
+        """A document that is still processing is not deleted."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        documents = SimpleNamespace(
+            get=AsyncMock(
+                return_value=SimpleNamespace(
+                    id="doc_1", system=SimpleNamespace(status="queued")
+                )
+            ),
+            delete=AsyncMock(),
+        )
+        tools.client = SimpleNamespace(documents=documents)
+
+        result = await tools.document_delete("doc_1")
+
+        assert result["success"] is False
+        assert "processing" in result["error"]
+        documents.delete.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_memory_forget_by_id(self):
+        """memory_forget forgets the exact ID inside the namespace."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        memories = SimpleNamespace(
+            forget=AsyncMock(return_value=SimpleNamespace(count=1, errors=[]))
+        )
+        tools.client = SimpleNamespace(memories=memories)
+
+        with pytest.warns(DeprecationWarning, match="reason"):
+            result = await tools.memory_forget(memory_id="mem_1", reason="outdated")
+
+        assert result["success"] is True
+        memories.forget.assert_awaited_once_with("unit-ns", ids=["mem_1"])
+
+    @pytest.mark.asyncio
+    async def test_memory_forget_by_content_forgets_only_exact_matches(self):
+        """Content forgetting previews matches and forgets only exact text matches."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        memories = SimpleNamespace(
+            forget_matching=AsyncMock(
+                return_value=SimpleNamespace(
+                    matches=[
+                        SimpleNamespace(id="mem_1", memory="Likes  tea"),
+                        SimpleNamespace(id="mem_2", memory="Likes green tea"),
+                    ]
+                )
+            ),
+            forget=AsyncMock(return_value=SimpleNamespace(count=1, errors=[])),
+        )
+        tools.client = SimpleNamespace(memories=memories)
+
+        result = await tools.memory_forget(memory_content="likes tea")
+
+        assert result["success"] is True
+        memories.forget_matching.assert_awaited_once_with(
+            "unit-ns", query="likes tea", dry_run=True
+        )
+        memories.forget.assert_awaited_once_with("unit-ns", ids=["mem_1"])
 
     @pytest.mark.asyncio
     async def test_memory_forget_requires_id_or_content(self):
         """memory_forget must reject calls without memory_id or memory_content."""
-        tools = SupermemoryTools("test-key", {"container_tags": ["unit-tag"]})
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
         result = await tools.memory_forget()
 
         assert result["success"] is False
@@ -318,6 +416,64 @@ class TestMemoryOperationsUnit:
             )
 
 
+class TestNamespaceAliases:
+    """Deprecated project_id and container_tags map onto one namespace."""
+
+    @pytest.fixture(autouse=True)
+    def reset_warnings(self, monkeypatch):
+        from supermemory_openai import tools as tools_module
+
+        monkeypatch.setattr(tools_module, "_warned_aliases", set())
+
+    def test_default_namespace(self):
+        assert SupermemoryTools("test-key").namespace == "sm_project_default"
+
+    def test_container_tags_use_first_tag_and_warn_once(self):
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            first = SupermemoryTools("test-key", {"container_tags": ["a", "b"]})
+            second = SupermemoryTools("test-key", {"container_tags": ["a"]})
+
+        assert first.namespace == second.namespace == "a"
+        assert first.container_tags == ["a"]
+        deprecations = [w for w in caught if w.category is DeprecationWarning]
+        assert len(deprecations) == 1
+        assert "container_tags is deprecated, use namespace" in str(
+            deprecations[0].message
+        )
+
+    def test_project_id_maps_to_sm_project_namespace(self):
+        with pytest.warns(DeprecationWarning, match="project_id is deprecated"):
+            tools = SupermemoryTools("test-key", {"project_id": "personal"})
+
+        assert tools.namespace == "sm_project_personal"
+
+    def test_matching_namespace_and_alias_are_accepted(self):
+        with pytest.warns(DeprecationWarning):
+            tools = SupermemoryTools(
+                "test-key", {"namespace": "a", "container_tags": ["a"]}
+            )
+
+        assert tools.namespace == "a"
+
+    def test_conflicting_namespace_and_alias_raise(self):
+        from supermemory_openai.exceptions import SupermemoryConfigurationError
+
+        with pytest.warns(DeprecationWarning):
+            with pytest.raises(SupermemoryConfigurationError):
+                SupermemoryTools(
+                    "test-key", {"namespace": "a", "project_id": "other"}
+                )
+
+    def test_empty_namespace_raises(self):
+        from supermemory_openai.exceptions import SupermemoryConfigurationError
+
+        with pytest.raises(SupermemoryConfigurationError):
+            SupermemoryTools("test-key", {"namespace": " "})
+
+
 class TestMemoryOperations:
     """Test memory operations."""
 
@@ -325,7 +481,7 @@ class TestMemoryOperations:
     async def test_search_memories(self, test_api_key: str, test_base_url: str):
         """Test searching memories."""
         config: SupermemoryToolsConfig = {
-            "project_id": "test-search",
+            "namespace": "test-search",
         }
         if test_base_url:
             config["base_url"] = test_base_url
@@ -352,7 +508,7 @@ class TestMemoryOperations:
     async def test_add_memory(self, test_api_key: str, test_base_url: str):
         """Test adding memory."""
         config: SupermemoryToolsConfig = {
-            "container_tags": ["test-add-memory"],
+            "namespace": "test-add-memory",
         }
         if test_base_url:
             config["base_url"] = test_base_url
@@ -488,7 +644,7 @@ class TestOpenAIIntegration:
     ):
         """Test handling multiple tool calls."""
         tools_config: SupermemoryToolsConfig = {
-            "container_tags": ["test-multi-tools"],
+            "namespace": "test-multi-tools",
         }
         if test_base_url:
             tools_config["base_url"] = test_base_url
