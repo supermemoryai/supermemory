@@ -121,7 +121,7 @@ await supermemory.connectors.sync("user-123", "PTzGiUYei7pgzg5buzZHgA")
 
 If documents consistently fail:
 - Read `latestRun.error` and `include: "syncs"` for the failed items
-- Check if files are over 50MB (may timeout)
+- Files over 50MB, or zip and gzip files over 256MB unzipped, fail as content too large and are not retried
 - Verify you have permission to access the documents
 - Ensure the document type is supported
 

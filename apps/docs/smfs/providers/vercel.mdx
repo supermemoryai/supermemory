@@ -1,6 +1,6 @@
 ---
 title: "Vercel AI SDK"
-description: "Give your AI agent persistent memory using SMFS with the Vercel AI SDK"
+description: "Give a Vercel AI SDK agent persistent memory with SMFS: mount it as a filesystem on a long-lived Node server, or use the Bash Tool on serverless functions."
 ---
 
 This guide is about the [Vercel AI SDK](https://ai-sdk.dev) — the TypeScript
@@ -11,7 +11,7 @@ your code actually runs:
   etc.): you can mount SMFS as a real filesystem on the server.
 - **Vercel Functions / serverless / edge**: there's no long-lived process to
   hold a FUSE mount, so use the [Bash Tool](/smfs/bash-tool)
-  (`@supermemory/bash`) instead. The container becomes the filesystem; no mount
+  (`@supermemory/bash`) instead. The namespace becomes the filesystem; no mount
   needed.
 
 ## How it works
@@ -33,7 +33,7 @@ graph LR
 ### Vercel functions / serverless (Bash tool)
 
 The agent runs inside `generateText` and accesses memory through `@supermemory/bash`,
-which proxies bash commands to your Supermemory container over HTTP. No mount,
+which proxies bash commands to your Supermemory namespace over HTTP. No mount,
 no FUSE, no long-lived process required.
 
 ```mermaid
@@ -102,7 +102,7 @@ python3 agent.py
 
 ## Pattern B: Vercel AI SDK + Bash tool (serverless-friendly)
 
-`@supermemory/bash` exposes your Supermemory container as a single agent tool
+`@supermemory/bash` exposes a Supermemory namespace as a single agent tool
 — `run_bash(command)` — without mounting anything. It runs anywhere TypeScript
 runs, including Vercel Functions, edge runtimes, and Lambda.
 
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
 
   const { bash, toolDescription } = await createBash({
     apiKey: process.env.SUPERMEMORY_API_KEY!,
-    containerTag: "my_agent",
+    namespace: "my_agent",
   });
 
   const result = await generateText({
@@ -150,7 +150,7 @@ A few things worth calling out:
   surface (semantic `sgrep`, `cat`, `ls`, redirects, etc.). Hand it straight
   to the model — don't roll your own.
 - **No timeout/abort plumbing.** `bash.exec` already runs against the
-  container over HTTPS, so it returns when the command returns. No event-loop
+  namespace over HTTPS, so it returns when the command returns. No event-loop
   blocking and no FUSE.
 
 See the [Bash Tool reference](/smfs/bash-tool) for the full command surface,

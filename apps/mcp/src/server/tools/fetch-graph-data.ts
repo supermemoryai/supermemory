@@ -11,6 +11,7 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"fetch-graph-data",
 		{
+			title: "Fetch Graph Data",
 			description: "Fetch documents with memories for graph display",
 			inputSchema: z.object({
 				namespace: optionalNamespaceSchema,

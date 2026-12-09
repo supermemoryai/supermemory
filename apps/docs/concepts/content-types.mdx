@@ -1,7 +1,7 @@
 ---
 title: "Supported content types"
 sidebarTitle: "Multi-modal ingestion"
-description: "All the content formats Supermemory can ingest and process"
+description: "Every format Supermemory can ingest: text, URLs, PDFs, Office and Google Workspace files, code, images, audio, video, JSON and CSV, plus content limits."
 icon: "/icons/hugeicons/files-01.svg"
 ---
 
@@ -224,9 +224,11 @@ For files, `uploadFile` detects type from the file itself in most cases. `fileTy
 
 | Type | Max Size |
 |------|----------|
-| Text | 1MB |
+| Text | 50MB |
 | Files | 50MB |
-| URLs | Fetched content up to 10MB |
+| URLs | Fetched content up to 50MB |
+
+Zip and gzip content (for example DOCX, XLSX or `.gz` files) is also rejected when it unzips to more than 256MB. Content over a limit returns `413` with a message naming the size; in a batch, only the oversized item fails.
 
 **Typical processing time:** text is near-instant; PDFs take 1-5s; images 2-10s; video 10s+; webpages 1-3s. Text content is split on sentence boundaries, with about 200 characters of overlap carried between chunks.
 
