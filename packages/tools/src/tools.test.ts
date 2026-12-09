@@ -27,8 +27,14 @@ describe("@supermemory/tools", () => {
 
 	describe("aiSdk module", () => {
 		describe("client initialization", () => {
-			it("should create tools with default configuration", () => {
-				const config: SupermemoryToolsConfig = {}
+			it("should throw when no namespace is configured", () => {
+				expect(() =>
+					aiSdk.supermemoryTools(testApiKey, {} as SupermemoryToolsConfig),
+				).toThrow("non-empty namespace")
+			})
+
+			it("should create tools with only a namespace", () => {
+				const config: SupermemoryToolsConfig = { namespace: "user_test" }
 				const tools = aiSdk.supermemoryTools(testApiKey, config)
 
 				expect(tools).toBeDefined()
@@ -43,6 +49,7 @@ describe("@supermemory/tools", () => {
 
 			it("should create tools with custom baseUrl", () => {
 				const config: SupermemoryToolsConfig = {
+					namespace: "user_test",
 					baseUrl: testBaseUrl,
 				}
 				const tools = aiSdk.supermemoryTools(testApiKey, config)

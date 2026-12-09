@@ -265,7 +265,7 @@ export const createSupermemoryContext = (
 		apiKey,
 		id,
 		verbose = false,
-		mode = "profile",
+		mode = "full",
 		addMemory = "always",
 		baseUrl,
 		includeToolCalls = false,

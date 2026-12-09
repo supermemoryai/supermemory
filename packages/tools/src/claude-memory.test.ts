@@ -72,7 +72,7 @@ describe("ClaudeMemoryTool view_range", () => {
 	beforeEach(() => {
 		documentsGetMock.mockReset()
 		mockDocument(FILE_CONTENT)
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it("returns the final line when end is the -1 'to end of file' sentinel", async () => {
@@ -127,7 +127,7 @@ describe("ClaudeMemoryTool exact-file matching", () => {
 	beforeEach(() => {
 		documentsGetMock.mockReset()
 		updateMock.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it("view finds the exact file even when a neighbour is listed first", async () => {
@@ -176,7 +176,9 @@ describe("ClaudeMemoryTool path collisions", () => {
 	it("does not serve a file whose path only normalizes to the same ID", async () => {
 		documentsGetMock.mockReset()
 		mockDocuments([{ ...FILE_DOCUMENT, filePath: "/memories/notes_txt" }])
-		const tool = new ClaudeMemoryTool("test-api-key")
+		const tool = new ClaudeMemoryTool("test-api-key", {
+			namespace: "user_test",
+		})
 
 		const result = await tool.handleCommand({
 			command: "view",
@@ -195,7 +197,7 @@ describe("ClaudeMemoryTool insert line semantics", () => {
 		documentsGetMock.mockReset()
 		updateMock.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
 		mockDocument(FILE_CONTENT)
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	// The memory_20250818 spec: insert_text is inserted AFTER line insert_line,
@@ -269,7 +271,7 @@ describe("ClaudeMemoryTool str_replace replacement literalness", () => {
 		documentsGetMock.mockReset()
 		updateMock.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
 		mockDocument(FILE_CONTENT)
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it.each([
@@ -298,7 +300,7 @@ describe("ClaudeMemoryTool path traversal", () => {
 	beforeEach(() => {
 		documentsGetMock.mockReset()
 		mockDocument(FILE_CONTENT)
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it.each([
@@ -324,7 +326,7 @@ describe("ClaudeMemoryTool path IDs", () => {
 		documentsGetMock.mockReset()
 		updateMock.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
 		mockDocuments([])
-		tool = new ClaudeMemoryTool("test-api-key")
+		tool = new ClaudeMemoryTool("test-api-key", { namespace: "user_test" })
 	})
 
 	it("gives paths that used to collide distinct IDs", async () => {

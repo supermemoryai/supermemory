@@ -3,6 +3,7 @@ import {
 	createOpenAIMiddleware,
 	type OpenAIMiddlewareOptions,
 } from "./middleware"
+import { getNamespace } from "../tools-shared"
 
 /**
  * Wraps an OpenAI client with SuperMemory middleware to automatically inject relevant memories
@@ -24,7 +25,7 @@ import {
  * @param options.namespace - Required. The namespace for memory search (e.g., user ID, project ID)
  * @param options.id - Required. ID that groups messages into a single document for contextual memory generation
  * @param options.verbose - Optional flag to enable detailed logging of memory search and injection process (default: false)
- * @param options.mode - Optional mode for memory search: "profile" (default), "query", or "full"
+ * @param options.mode - Optional mode for memory search: "profile", "query", or "full" (default)
  * @param options.addMemory - Optional mode for memory addition: "always" (default), "never"
  * @param options.apiKey - Optional Supermemory API key; falls back to SUPERMEMORY_API_KEY
  * @param options.baseUrl - Optional base URL for the Supermemory API (default: "https://api.supermemory.ai")
@@ -41,7 +42,7 @@ import {
  *   apiKey: process.env.OPENAI_API_KEY,
  * })
  * const openaiWithSupermemory = withSupermemory(openai, {
- *   namespace: "user-123",
+ *   namespace: `user_${userId}`,
  *   id: "conversation-456",
  *   mode: "full",
  *   addMemory: "always"
@@ -76,11 +77,7 @@ export function withSupermemory(
 		)
 	}
 
-	if (!options.namespace) {
-		throw new Error(
-			"namespace is required — provide a non-empty string to identify the user or project",
-		)
-	}
+	const namespace = getNamespace(options)
 
 	if (!options.id) {
 		throw new Error(
@@ -88,9 +85,8 @@ export function withSupermemory(
 		)
 	}
 
-	const { namespace } = options
 	const verbose = options.verbose ?? false
-	const mode = options.mode ?? "profile"
+	const mode = options.mode ?? "full"
 	const addMemory = options.addMemory ?? "always"
 
 	const openaiWithSupermemory = createOpenAIMiddleware(

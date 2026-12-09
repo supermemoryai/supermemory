@@ -9,6 +9,15 @@ type PrepareArgs = Parameters<
 describe("VoltAgent memory context", () => {
 	afterEach(() => vi.unstubAllGlobals())
 
+	it("requires a namespace at construction", () => {
+		expect(() =>
+			createSupermemoryHooks("", {
+				id: "conversation-a",
+				apiKey: "sm_test_key",
+			}),
+		).toThrow("non-empty namespace")
+	})
+
 	it("appends the profile to the system message and leaves the user turns untouched", async () => {
 		const fetchMock = vi.fn(async () =>
 			jsonResponse(profileBody(["Fresh profile fact"])),
