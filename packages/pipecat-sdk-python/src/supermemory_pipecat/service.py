@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import warnings
 from collections import OrderedDict, deque
 from importlib.metadata import version as _package_version
 from typing import Any, Dict, List, Literal, Optional, Tuple
@@ -58,6 +59,7 @@ _OWNED_BLOCK_PATTERN = re.compile(r"(?:\n\n)?<user_memories>\n.*?\n</user_memori
 RECALL_TIMEOUT_SECONDS = 3.0
 SOURCE = "pipecat-python"
 _MAX_TURNS_PER_CONVERSATION = 500
+_container_tag_warned = False
 _EMPTY_PROFILE: Dict[str, List[str]] = {"static": [], "dynamic": []}
 
 
@@ -269,7 +271,7 @@ class SupermemoryPipecatService(FrameProcessor):
             raise ConfigurationError("user_id is required")
 
         self.user_id = user_id
-        self.container_tag = user_id
+        self.namespace = user_id
         self.session_id = session_id
         self.params = params or SupermemoryPipecatService.InputParams()
 
@@ -295,6 +297,19 @@ class SupermemoryPipecatService(FrameProcessor):
         self._latest_storable_context: List[Dict[str, Any]] = []
         self._storage_queue: deque[List[Dict[str, Any]]] = deque()
         self._storage_worker_task: Optional[asyncio.Task[None]] = None
+
+    @property
+    def container_tag(self) -> str:
+        """Deprecated alias for namespace."""
+        global _container_tag_warned
+        if not _container_tag_warned:
+            _container_tag_warned = True
+            warnings.warn(
+                "supermemory-pipecat: container_tag is deprecated, use namespace",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return self.namespace
 
     async def _retrieve_memories(self, query: str, include_profile: bool = True) -> Dict[str, Any]:
         """Retrieve the profile and search results within RECALL_TIMEOUT_SECONDS.

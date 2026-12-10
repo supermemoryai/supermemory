@@ -37,6 +37,7 @@ from openai.types import CompletionUsage
 
 from supermemory_openai.exceptions import (
     SupermemoryAPIError,
+    SupermemoryConfigurationError,
     SupermemoryNetworkError,
 )
 
@@ -114,13 +115,13 @@ class TestMiddlewareInitialization:
         """Test basic middleware initialization."""
         with patch.dict(os.environ, {"SUPERMEMORY_API_KEY": "test-key"}):
             options = OpenAIMiddlewareOptions(
-                container_tag="user-123",
+                namespace="user-123",
                 custom_id="test-conv"
             )
             wrapped_client = with_supermemory(mock_openai_client, options)
 
             assert isinstance(wrapped_client, SupermemoryOpenAIWrapper)
-            assert wrapped_client._container_tag == "user-123"
+            assert wrapped_client._namespace == "user-123"
             assert wrapped_client._options.mode == "profile"
             assert wrapped_client._options.verbose is False
             assert wrapped_client._options.add_memory == "always"  # New default
@@ -128,7 +129,7 @@ class TestMiddlewareInitialization:
     def test_with_supermemory_with_options(self, mock_openai_client):
         """Test middleware initialization with options."""
         options = OpenAIMiddlewareOptions(
-            container_tag="user-123",
+            namespace="user-123",
             custom_id="conv-456",
             verbose=True,
             mode="full",
@@ -149,7 +150,7 @@ class TestMiddlewareInitialization:
 
         with patch.dict(os.environ, {}, clear=True):
             options = OpenAIMiddlewareOptions(
-                container_tag="user-123",
+                namespace="user-123",
                 custom_id="test-conv"
             )
             with pytest.raises(SupermemoryConfigurationError, match="SUPERMEMORY_API_KEY"):
@@ -161,7 +162,7 @@ class TestMiddlewareInitialization:
 
         with patch.dict(os.environ, {"SUPERMEMORY_API_KEY": "test-key"}):
             options = OpenAIMiddlewareOptions(
-                container_tag="user-123",
+                namespace="user-123",
                 custom_id="test-conv"
             )
             wrapped_client = with_supermemory(mock_openai_client, options)
@@ -189,7 +190,7 @@ class TestMemoryInjection:
 
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", mode="profile")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", mode="profile")
                 )
 
                 messages = [
@@ -232,7 +233,7 @@ class TestMemoryInjection:
 
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", mode="query")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", mode="query")
                 )
 
                 messages = [
@@ -267,7 +268,7 @@ class TestMemoryInjection:
 
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", mode="full")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", mode="full")
                 )
 
                 messages = [
@@ -308,7 +309,7 @@ class TestMemoryInjection:
 
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv")
                 )
 
                 messages = [
@@ -373,7 +374,7 @@ class TestMemoryInjection:
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
                     OpenAIMiddlewareOptions(
-                        container_tag="user-123", custom_id="test-conv", mode="full"
+                        namespace="user-123", custom_id="test-conv", mode="full"
                     ),
                 )
 
@@ -423,7 +424,7 @@ class TestMemoryStorage:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     )
 
                     messages = [
@@ -457,7 +458,7 @@ class TestMemoryStorage:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="never")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="never")
                     )
 
                     await wrapped_client.chat.completions.create(
@@ -485,7 +486,7 @@ class TestSyncAsyncCompatibility:
 
                 wrapped_client = with_supermemory(
                     mock_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv")
                 )
 
                 # This should work for sync clients too
@@ -512,7 +513,7 @@ class TestSyncAsyncCompatibility:
 
                     wrapped_client = with_supermemory(
                         mock_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv")
                     )
 
                     # This should work even when called from async context
@@ -544,7 +545,7 @@ class TestSyncAsyncCompatibility:
 
                     wrapped_client = with_supermemory(
                         mock_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     )
 
                     # Should not raise exception, should continue with main request
@@ -576,7 +577,7 @@ class TestErrorHandling:
 
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
-                    OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv")
+                    OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv")
                 )
 
                 # Should not raise exception, should fall back gracefully
@@ -600,7 +601,7 @@ class TestErrorHandling:
         with patch.dict(os.environ, {"SUPERMEMORY_API_KEY": "test-key"}):
             wrapped_client = with_supermemory(
                 mock_async_openai_client,
-                OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", mode="query")
+                OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", mode="query")
             )
 
             messages = [
@@ -638,7 +639,7 @@ class TestLogging:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", verbose=True)
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", verbose=True)
                     )
 
                     await wrapped_client.chat.completions.create(
@@ -666,7 +667,7 @@ class TestLogging:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", verbose=False)
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", verbose=False)
                     )
 
                     await wrapped_client.chat.completions.create(
@@ -704,7 +705,7 @@ class TestBackgroundTaskManagement:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     )
 
                     # Make a request that should create a background task
@@ -750,7 +751,7 @@ class TestBackgroundTaskManagement:
                     # Use async context manager
                     async with with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     ) as wrapped_client:
                         await wrapped_client.chat.completions.create(
                             model="gpt-4",
@@ -785,7 +786,7 @@ class TestBackgroundTaskManagement:
 
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     )
 
                     await wrapped_client.chat.completions.create(
@@ -818,7 +819,7 @@ class TestBackgroundTaskManagement:
                     # Use sync context manager
                     with with_supermemory(
                         mock_openai_client,
-                        OpenAIMiddlewareOptions(container_tag="user-123", custom_id="test-conv", add_memory="always")
+                        OpenAIMiddlewareOptions(namespace="user-123", custom_id="test-conv", add_memory="always")
                     ) as wrapped_client:
                         wrapped_client.chat.completions.create(
                             model="gpt-4",
@@ -873,7 +874,7 @@ class TestMemorySearchFailOpen:
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
                     OpenAIMiddlewareOptions(
-                        container_tag="user-123",
+                        namespace="user-123",
                         custom_id="test-conv",
                         add_memory="never",
                     ),
@@ -915,7 +916,7 @@ class TestMemorySearchFailOpen:
                 wrapped_client = with_supermemory(
                     mock_async_openai_client,
                     OpenAIMiddlewareOptions(
-                        container_tag="user-123",
+                        namespace="user-123",
                         custom_id="test-conv",
                         add_memory="never",
                     ),
@@ -958,7 +959,7 @@ class TestMemorySearchFailOpen:
                 wrapped_client = with_supermemory(
                     mock_openai_client,
                     OpenAIMiddlewareOptions(
-                        container_tag="user-123",
+                        namespace="user-123",
                         custom_id="test-conv",
                         add_memory="never",
                     ),
@@ -1000,7 +1001,7 @@ class TestMemorySearchFailOpen:
                     wrapped_client = with_supermemory(
                         mock_openai_client,
                         OpenAIMiddlewareOptions(
-                            container_tag="user-123",
+                            namespace="user-123",
                             custom_id="test-conv",
                             add_memory="never",
                         ),
@@ -1036,7 +1037,7 @@ class TestMemorySearchFailOpen:
                 wrapped_client = with_supermemory(
                     mock_openai_client,
                     OpenAIMiddlewareOptions(
-                        container_tag="user-123",
+                        namespace="user-123",
                         custom_id="test-conv",
                         add_memory="never",
                     ),
@@ -1079,7 +1080,7 @@ class TestMemorySearchFailOpen:
                     wrapped_client = with_supermemory(
                         mock_async_openai_client,
                         OpenAIMiddlewareOptions(
-                            container_tag="user-123", custom_id="test-conv"
+                            namespace="user-123", custom_id="test-conv"
                         ),
                     )
 
@@ -1117,7 +1118,7 @@ class TestMemorySearchFailOpen:
                         wrapped_client = with_supermemory(
                             mock_openai_client,
                             OpenAIMiddlewareOptions(
-                                container_tag="user-123", custom_id="test-conv"
+                                namespace="user-123", custom_id="test-conv"
                             ),
                         )
 
@@ -1160,6 +1161,92 @@ class TestProfileSearchFallback:
                 result = await search
 
         assert result.profile["static"] == ["Prefers vegetarian food"]
+
+    @pytest.mark.asyncio
+    async def test_recall_uses_v5_namespace_routes(self):
+        """Profile and search requests go to /ns/{namespace}/... with v5 bodies."""
+        response = Mock(status_code=200)
+        response.json.return_value = {"profile": {"static": [], "dynamic": []}}
+
+        with patch.dict(sys.modules, {"aiohttp": None}):
+            with patch.object(requests, "post", return_value=response) as post:
+                await supermemory_profile_search(
+                    "user:123", "", "test-key", "http://localhost:6767/"
+                )
+                response.json.return_value = {"results": [], "searchTime": 1}
+                result = await supermemory_profile_search(
+                    "user:123",
+                    "favorite food",
+                    "test-key",
+                    "http://localhost:6767",
+                    include_profile=False,
+                )
+
+        profile_call, search_call = post.call_args_list
+        assert profile_call.args[0] == "http://localhost:6767/ns/user%3A123/profile"
+        assert profile_call.kwargs["json"] == {}
+        assert search_call.args[0] == "http://localhost:6767/ns/user%3A123/search"
+        assert search_call.kwargs["json"]["query"] == "favorite food"
+        assert search_call.kwargs["json"]["searchMode"] == "memories"
+        assert result.search_results == {"results": [], "searchTime": 1}
+
+
+class TestNamespaceAlias:
+    """container_tag keeps working as a deprecated alias for namespace."""
+
+    @pytest.fixture(autouse=True)
+    def reset_warning(self, monkeypatch):
+        from supermemory_openai import middleware
+
+        monkeypatch.setattr(middleware, "_container_tag_warned", False)
+
+    def test_namespace_needs_no_warning(self):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            options = OpenAIMiddlewareOptions(namespace="user-123", custom_id="c")
+
+        assert options.namespace == "user-123"
+        assert options.container_tag is None
+
+    def test_positional_first_argument_is_the_namespace(self):
+        assert OpenAIMiddlewareOptions("user-123", "c").namespace == "user-123"
+
+    def test_container_tag_maps_to_namespace_and_warns_once(self):
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            first = OpenAIMiddlewareOptions(container_tag="user-123", custom_id="c")
+            OpenAIMiddlewareOptions(container_tag="user-456", custom_id="c")
+
+        assert first.namespace == "user-123"
+        assert first.container_tag == "user-123"
+        deprecations = [w for w in caught if w.category is DeprecationWarning]
+        assert len(deprecations) == 1
+        assert str(deprecations[0].message) == (
+            "supermemory-openai-sdk: container_tag is deprecated, use namespace"
+        )
+
+    def test_same_namespace_and_container_tag_are_accepted(self):
+        with pytest.warns(DeprecationWarning):
+            options = OpenAIMiddlewareOptions(
+                namespace="user-123", container_tag="user-123", custom_id="c"
+            )
+
+        assert options.namespace == "user-123"
+
+    def test_conflicting_namespace_and_container_tag_raise(self):
+        with pytest.warns(DeprecationWarning):
+            with pytest.raises(SupermemoryConfigurationError):
+                OpenAIMiddlewareOptions(
+                    namespace="user-123", container_tag="user-456", custom_id="c"
+                )
+
+    def test_namespace_is_required(self):
+        with pytest.raises(TypeError, match="namespace"):
+            OpenAIMiddlewareOptions(custom_id="c")
 
 
 def _recall_response(*args: Any, include_profile: bool = True, **kwargs: Any) -> Mock:
@@ -1217,7 +1304,7 @@ class TestCacheSafeTurns:
             return with_supermemory(
                 client,
                 OpenAIMiddlewareOptions(
-                    container_tag="user-123",
+                    namespace="user-123",
                     custom_id="test-conv",
                     **{"mode": "full", "add_memory": "never", **options},
                 ),
@@ -1481,7 +1568,7 @@ class TestCacheSafeTurns:
         release = threading.Event()
         uploads: list[tuple[str, Any]] = []
 
-        async def slow_add_memory(client, container_tag, content, custom_id, logger):
+        async def slow_add_memory(client, namespace, content, custom_id, logger):
             uploads.append((content, custom_id))
             await asyncio.to_thread(release.wait, 5)
 
@@ -1536,13 +1623,111 @@ class TestCacheSafeTurns:
             )
         ]
 
+    def test_stream_without_choice_zero_does_not_save_an_empty_reply(self):
+        chunk = self._chunks()[0]
+        chunk.choices[0].index = 1
+        finish = Mock()
+        assert list(
+            SupermemoryOpenAIWrapper._observed_stream(iter([chunk]), finish)
+        ) == [chunk]
+        finish.assert_not_called()
+
+    @pytest.mark.parametrize("primary_calls_tool", [False, True])
+    def test_stream_capture_follows_choice_zero(self, primary_calls_tool):
+        import json
+        import httpx
+
+        def choice(index, delta, reason=None):
+            return {"index": index, "delta": delta, "finish_reason": reason}
+
+        tool = {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "weather", "arguments": "{}"},
+                }
+            ]
+        }
+        events = [
+            [choice(0, {"role": "assistant", "content": "It is "})],
+            [
+                choice(1, {"role": "assistant", "content": "Cloudy."}),
+                choice(0, {"content": "sunny"}),
+            ],
+            [choice(1, {}, "stop")],
+            [
+                choice(
+                    0,
+                    tool if primary_calls_tool else {"content": "."},
+                    "tool_calls" if primary_calls_tool else "stop",
+                )
+            ],
+            [],
+        ]
+        body = (
+            "".join(
+                "data: "
+                + json.dumps(
+                    {
+                        "id": "stream",
+                        "object": "chat.completion.chunk",
+                        "created": 1,
+                        "model": "test",
+                        "choices": choices,
+                    }
+                )
+                + "\n\n"
+                for choices in events
+            )
+            + "data: [DONE]\n\n"
+        )
+        transport = httpx.MockTransport(
+            lambda _: httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, text=body
+            )
+        )
+        upload = AsyncMock()
+        with OpenAI(
+            api_key="test", http_client=httpx.Client(transport=transport)
+        ) as client, patch(
+            "supermemory_openai.middleware.supermemory_profile_search",
+            new=AsyncMock(side_effect=_recall_response),
+        ), patch(
+            "supermemory_openai.middleware.add_memory_tool", new=upload
+        ):
+            wrapped = self._wrap(client, add_memory="always")
+            response = wrapped.chat.completions.create(
+                model="test",
+                messages=[{"role": "user", "content": "Weather?"}],
+                n=2,
+                stream=True,
+            )
+            assert [[c.index for c in chunk.choices] for chunk in response] == [
+                [0],
+                [1, 0],
+                [1],
+                [0],
+                [],
+            ]
+            wrapped.wait_for_background_captures()
+
+        if primary_calls_tool:
+            upload.assert_not_awaited()
+        else:
+            upload.assert_awaited_once()
+            assert (
+                upload.await_args.args[2] == "User: Weather?\n\nAssistant: It is sunny."
+            )
+
     def test_stream_closed_at_the_stop_chunk_is_saved_once(self, mock_openai_client):
         stream = Stream.__new__(Stream)
         stream._iterator = iter(self._chunks())
         mock_openai_client.chat.completions.create = Mock(return_value=stream)
         uploads: list[str] = []
 
-        async def add_memory(client, container_tag, content, custom_id, logger):
+        async def add_memory(client, namespace, content, custom_id, logger):
             uploads.append(content)
 
         with patch(
@@ -1579,7 +1764,7 @@ class TestCacheSafeTurns:
         mock_async_openai_client.chat.completions.create = AsyncMock(return_value=stream)
         uploads: list[str] = []
 
-        async def add_memory(client, container_tag, content, custom_id, logger):
+        async def add_memory(client, namespace, content, custom_id, logger):
             uploads.append(content)
 
         with patch(

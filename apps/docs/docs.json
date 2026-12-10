@@ -76,6 +76,10 @@
 	"navbar": {
 		"links": [
 			{
+				"href": "https://supermemory.ai/pricing/",
+				"label": "Pricing"
+			},
+			{
 				"href": "https://supermemory.ai/changelog/",
 				"label": "Changelog"
 			},
@@ -451,6 +455,7 @@
 											"GET /ns/{namespace}/document/{id}",
 											"GET /ns/{namespace}/memories/{id}",
 											"POST /ns/{namespace}/list/{type}",
+											"POST /ns/{namespace}/graph",
 											"DELETE /ns/{namespace}/document",
 											"DELETE /ns/{namespace}/memories",
 											"DELETE /ns/{namespace}/memories/semantic"
@@ -1254,6 +1259,36 @@
 			"destination": "/connectors/overview",
 			"permanent": true,
 			"source": "/connectors"
+		},
+		{
+			"source": "/docs/:slug*",
+			"destination": "/:slug*",
+			"permanent": true
+		},
+		{
+			"source": "/memory-graph/troubleshooting",
+			"destination": "/integrations/memory-graph",
+			"permanent": true
+		},
+		{
+			"source": "/concepts/memory-graph",
+			"destination": "/concepts/graph-memory",
+			"permanent": true
+		},
+		{
+			"source": "/integrations/mcp",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/supermemory-mcp/overview",
+			"destination": "/supermemory-mcp/mcp",
+			"permanent": true
+		},
+		{
+			"source": "/self-host",
+			"destination": "/self-hosting/overview",
+			"permanent": true
 		}
 	],
 	"styling": {

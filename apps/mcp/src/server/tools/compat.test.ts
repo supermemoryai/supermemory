@@ -78,7 +78,7 @@ describe("containerTag compatibility", () => {
 		expect(namespaceArg({})).toBeUndefined()
 	})
 
-	it("accepts containerTag input and ignores unknown keys", () => {
+	it("accepts containerTag input alongside unknown keys", () => {
 		const { deps, tools } = fakeDeps()
 		addMemory.register(deps)
 		const tool = tools.get("add_memory")
@@ -180,5 +180,47 @@ describe("containerTag compatibility", () => {
 				writableNamespaces: ["ns"],
 			}),
 		).toMatchObject({ activeTag: "ns", writableTags: ["ns"] })
+	})
+})
+
+describe("add_memory safety", () => {
+	it("is annotated as an additive, non-destructive write", () => {
+		const { deps, tools } = fakeDeps()
+		addMemory.register(deps)
+		const config = tools.get("add_memory")?.config as {
+			annotations?: Record<string, boolean>
+		}
+		expect(config.annotations).toMatchObject({
+			readOnlyHint: false,
+			destructiveHint: false,
+		})
+	})
+
+	it("refuses a legacy forget instead of saving or deleting", async () => {
+		const { deps, tools, client } = fakeDeps()
+		addMemory.register(deps)
+		const tool = tools.get("add_memory")
+		if (!tool) throw new Error("add_memory not registered")
+		const args = tool.config.inputSchema.parse({
+			content: "hi",
+			action: "forget",
+		}) as Record<string, unknown>
+		const result = await tool.cb(args, {})
+		expect(result.isError).toBe(true)
+		expect(client.createMemory).not.toHaveBeenCalled()
+	})
+
+	it("still saves when a legacy client sends action save", async () => {
+		const { deps, tools, client } = fakeDeps()
+		addMemory.register(deps)
+		const tool = tools.get("add_memory")
+		if (!tool) throw new Error("add_memory not registered")
+		const args = tool.config.inputSchema.parse({
+			content: "hi",
+			action: "save",
+		}) as Record<string, unknown>
+		const result = await tool.cb(args, {})
+		expect(result.isError).toBeFalsy()
+		expect(client.createMemory).toHaveBeenCalledWith("hi")
 	})
 })

@@ -1,7 +1,6 @@
 import { z } from "zod"
-import { getMemoryText } from "../client"
 import { optionalNamespaceSchema } from "../namespace"
-import { MEMORY_TOOL_ANNOTATIONS } from "./annotations"
+import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
 	legacyNamespaceInput,
 	namespaceArg,
@@ -80,16 +79,14 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 			)
 		}
 
-		const search = await deps
+		const { results } = await deps
 			.getClient(namespace)
-			.search(content, CANDIDATE_LIMIT)
-		const candidates = search.results
-			.filter((r) => "memory" in r)
-			.map((r) => ({
-				id: r.id,
-				text: getMemoryText(r),
-				similarity: r.similarity,
-			}))
+			.search(content, "memories", CANDIDATE_LIMIT)
+		const candidates = results.map(({ id, text, similarity }) => ({
+			id,
+			text,
+			similarity,
+		}))
 		const exact = candidates.find((c) => c.text === content)
 		if (exact) return await forgetIds(deps, namespace, [exact.id])
 
@@ -123,15 +120,18 @@ export function register(deps: ToolDeps) {
 	deps.server.registerTool(
 		"forget_memory",
 		{
+			title: "Forget Memory",
 			description:
-				"Forget memories by ID in the user's ACTIVE space. Find the IDs with search_memory first, then pass them in ids. If you pass only content, an exact text match is forgotten; otherwise nothing is forgotten and the closest memories are returned with their IDs so you can choose. Use when information is outdated or the user asks to remove it. Pass namespace only to override the active space.",
+				"Forget extracted memories, not source documents. Use memory IDs from search_memory or list_memories in the same space. Without an ID, pass content: an exact match among the closest memories is forgotten; otherwise nothing is forgotten and matching candidates are returned for review. Pass namespace to override the active space.",
 			inputSchema: z.object({
 				ids: z
 					.array(z.string().trim().min(1))
 					.min(1)
 					.max(MAX_IDS)
 					.optional()
-					.describe("IDs of the memories to forget, from search_memory"),
+					.describe(
+						"Memory IDs from search_memory or list_memories, never document IDs",
+					),
 				content: z
 					.string()
 					.max(200000, "Content exceeds maximum length")
@@ -143,7 +143,7 @@ export function register(deps: ToolDeps) {
 				...legacyNamespaceInput,
 			}),
 			outputSchema: forgetMemoryOutputSchema,
-			annotations: MEMORY_TOOL_ANNOTATIONS,
+			annotations: DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS,
 		},
 		async (args) => forgetMemory(deps, args),
 	)
