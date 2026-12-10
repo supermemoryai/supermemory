@@ -299,6 +299,7 @@ async function chatOpenAiTools(
 			const toolMessages = await executeToolCalls(choice.tool_calls)
 			for (let i = 0; i < choice.tool_calls.length; i++) {
 				const call = choice.tool_calls[i]
+				if (call.type !== "function") continue
 				const rawContent = toolMessages[i]?.content
 				const raw =
 					typeof rawContent === "string"
