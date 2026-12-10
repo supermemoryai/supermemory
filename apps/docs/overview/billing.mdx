@@ -89,6 +89,8 @@ Search is primarily metered as **`sm_search_queries`** (one unit per gated searc
 
 Blocking metered cloud calls can return **402** (payment required) when the applicable balance or quota is exhausted. Billing exclusions, unlimited contracts, disabled billing, and gate configuration can differ. The current v5 profile route does not install a search-query billing gate; this is not a guarantee of future pricing.
 
+A search on a namespace that doesn't exist returns an empty result right away and isn't charged. The same applies to legacy v3/v4 search and to legacy `POST /v4/profile` with `q`.
+
 ---
 
 <span id="full-discount-on-already-seen-tokens-diff-billing" />
@@ -217,6 +219,8 @@ Overrides can be applied per org in metadata (`featureOverrides`) for enterprise
   "details": "You've run out of credits. Top up to continue."
 }
 ```
+
+Coding-agent plugin session saves are the exception. When credits run out, the save is still accepted and the raw session trace is kept, but the turn isn't processed into memory or charged. The document shows the turn as failed with the reason "Out of credits". Those turns don't become memories after you top up.
 
 - **429** — the API key's own request rate limit (500 requests per minute by default), not a plan quota. The response carries a `Retry-After` header and `{ "code": "RATE_LIMITED", "retryAfterSeconds": … }`.
 

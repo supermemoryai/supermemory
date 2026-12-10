@@ -112,14 +112,25 @@ Chunk size is fixed on v5. Supermemory decides how to split each document, so th
 
 Show "Log in to **YourApp**" instead of "Log in to Supermemory" when users connect external services. See [Connectors Overview](/connectors/overview) for the full list of supported integrations.
 
-Set your own OAuth app per provider with `PATCH /organization/connector-credentials`. This needs an API key from an org admin or owner. Send `clientId`, `clientSecret` and `enabled: true` together: Supermemory uses your app only when it's enabled and its credentials are stored.
+Set your own OAuth app per provider with `PATCH /organization/connector-credentials` (`supermemory.organization.patchOrganizationConnectorCredentials()` in the TypeScript SDK from 5.1.3). This needs an API key from an org admin or owner. Send `clientId`, `clientSecret` and `enabled: true` together: Supermemory uses your app only when it's enabled and its credentials are stored.
 
 <AccordionGroup>
   <Accordion title="Google Drive">
     1. Create OAuth credentials in [Google Cloud Console](https://console.cloud.google.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/google-drive`
 
-    ```bash
+    <CodeGroup>
+    ```typescript TypeScript
+    await supermemory.organization.patchOrganizationConnectorCredentials({
+      "google-drive": {
+        clientId: "YOUR_CLIENT_ID",
+        clientSecret: "YOUR_CLIENT_SECRET",
+        enabled: true,
+      },
+    });
+    ```
+
+    ```bash cURL
     curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
       -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
       -H "Content-Type: application/json" \
@@ -131,12 +142,24 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
         }
       }'
     ```
+    </CodeGroup>
   </Accordion>
   <Accordion title="Notion">
     1. Create integration at [Notion Developers](https://developers.notion.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/notion`
 
-    ```bash
+    <CodeGroup>
+    ```typescript TypeScript
+    await supermemory.organization.patchOrganizationConnectorCredentials({
+      notion: {
+        clientId: "YOUR_CLIENT_ID",
+        clientSecret: "YOUR_CLIENT_SECRET",
+        enabled: true,
+      },
+    });
+    ```
+
+    ```bash cURL
     curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
       -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
       -H "Content-Type: application/json" \
@@ -148,12 +171,24 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
         }
       }'
     ```
+    </CodeGroup>
   </Accordion>
   <Accordion title="OneDrive">
     1. Register app in [Azure Portal](https://portal.azure.com/)
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/onedrive`
 
-    ```bash
+    <CodeGroup>
+    ```typescript TypeScript
+    await supermemory.organization.patchOrganizationConnectorCredentials({
+      onedrive: {
+        clientId: "YOUR_CLIENT_ID",
+        clientSecret: "YOUR_CLIENT_SECRET",
+        enabled: true,
+      },
+    });
+    ```
+
+    ```bash cURL
     curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
       -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
       -H "Content-Type: application/json" \
@@ -165,12 +200,24 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
         }
       }'
     ```
+    </CodeGroup>
   </Accordion>
   <Accordion title="GitHub">
     1. Create an OAuth App in GitHub under Settings → Developer settings → OAuth Apps
     2. Redirect URI: `https://api.supermemory.ai/v3/connections/auth/callback/github`
 
-    ```bash
+    <CodeGroup>
+    ```typescript TypeScript
+    await supermemory.organization.patchOrganizationConnectorCredentials({
+      github: {
+        clientId: "YOUR_CLIENT_ID",
+        clientSecret: "YOUR_CLIENT_SECRET",
+        enabled: true,
+      },
+    });
+    ```
+
+    ```bash cURL
     curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
       -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
       -H "Content-Type: application/json" \
@@ -182,6 +229,7 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
         }
       }'
     ```
+    </CodeGroup>
   </Accordion>
 </AccordionGroup>
 

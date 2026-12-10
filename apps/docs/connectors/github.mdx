@@ -433,7 +433,18 @@ For white-label deployments or custom branding you can connect with your own Git
 The callback URL keeps working after the v3 and v4 API shutdown on December 31, 2026. After configuration, all new GitHub connectors will use your custom OAuth app instead of Supermemory's default app.
 </Note>
 
-```bash
+<CodeGroup>
+```typescript TypeScript
+await supermemory.organization.patchOrganizationConnectorCredentials({
+  github: {
+    clientId: "YOUR_CLIENT_ID",
+    clientSecret: "YOUR_CLIENT_SECRET",
+    enabled: true,
+  },
+});
+```
+
+```bash cURL
 curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
   -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
   -H "Content-Type: application/json" \
@@ -445,3 +456,4 @@ curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
     }
   }'
 ```
+</CodeGroup>

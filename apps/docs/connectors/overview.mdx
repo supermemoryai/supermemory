@@ -431,7 +431,18 @@ By default, Supermemory uses its own OAuth applications to connect to third-part
 3. Set the redirect URL to `https://api.supermemory.ai/v3/connections/auth/callback/{provider}` (for example, `.../auth/callback/google-drive`).
 4. Save the credentials with `PATCH /organization/connector-credentials`, using an API key from an org admin or owner. The provider keys are `google-drive`, `notion`, `onedrive` and `github`. Send `clientId`, `clientSecret` and `enabled: true` together: Supermemory uses your app only when it's enabled and its credentials are stored.
 
-   ```bash
+   <CodeGroup>
+   ```typescript TypeScript
+   await supermemory.organization.patchOrganizationConnectorCredentials({
+     "google-drive": {
+       clientId: "YOUR_CLIENT_ID",
+       clientSecret: "YOUR_CLIENT_SECRET",
+       enabled: true,
+     },
+   });
+   ```
+
+   ```bash cURL
    curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
      -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
      -H "Content-Type: application/json" \
@@ -443,13 +454,20 @@ By default, Supermemory uses its own OAuth applications to connect to third-part
        }
      }'
    ```
+   </CodeGroup>
 
 5. Check the result with `GET /organization/connector-credentials`. Each provider returns `clientId`, `hasClientSecret` and `enabled`. The client secret is never returned.
 
-   ```bash
+   <CodeGroup>
+   ```typescript TypeScript
+   const credentials = await supermemory.organization.getOrganizationConnectorCredentials();
+   ```
+
+   ```bash cURL
    curl "https://api.supermemory.ai/organization/connector-credentials" \
      -H "Authorization: Bearer $SUPERMEMORY_API_KEY"
    ```
+   </CodeGroup>
 
 Providers and fields you leave out stay unchanged. To switch a provider back to Supermemory's app, send `"enabled": false`, which also clears its stored client ID and secret.
 

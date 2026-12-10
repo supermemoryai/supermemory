@@ -50,6 +50,8 @@ DELETE /ns/project_alpha?moveTo=project_archive
 
 `moveTo` is a query parameter. This returns `202` with `status: "queued"` and `operationId`. The destination must differ from the source. Do not treat acceptance as completed migration.
 
+If the source namespace has chat threads, member or access grants, or settings the destination doesn't share (`supportingContext`, profile buckets or memory filesystem paths), the move returns `409` with `code: "namespace_move_unsafe"` and changes nothing. The error message lists what would be lost. Remove or copy those first, then retry.
+
 Legacy merge takes exactly two tags and can merge both into a new target; v5 moves one source namespace per request. Run multi-source migrations sequentially and record each operation independently.
 
 ### With the SDK
