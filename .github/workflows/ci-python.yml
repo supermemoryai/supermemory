@@ -330,7 +330,7 @@ jobs:
           - python-version: "3.13"
             dependency-lane: current-dependencies
             supermemory-version: "5.0.1"
-            pydantic-ai-version: "2.78.0"
+            pydantic-ai-version: "2.80.0"
     defaults:
       run:
         working-directory: packages/pydantic-ai-python
