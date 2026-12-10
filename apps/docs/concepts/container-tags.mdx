@@ -3,7 +3,7 @@ title: "Namespaces"
 sidebarTitle: "Namespaces"
 description: "Namespaces, formerly container tags, are the isolation boundary that partitions memories by user, project, or any logical scope"
 icon: "/icons/hugeicons/folder-01.svg"
-keywords: ["container tag", "container tags", "containerTag", "containerTags", "namespace"]
+keywords: ["container tag", "container tags", "containerTag", "containerTags", "namespace", "create namespace", "new namespace", "rename namespace", "space"]
 ---
 
 A **namespace** is the primary way you organize and isolate memories in Supermemory. It is a string identifier you choose, and it scopes every call: add, search, list, update, and delete all happen inside one namespace.
@@ -74,7 +74,7 @@ A namespace is an **opaque identifier you choose**. Supermemory does not parse m
 There is no create step. A namespace appears the first time you add a document or memory to a new name:
 
 - **API and SDKs**: `POST /ns/{namespace}/document` (`supermemory.add(namespace, ...)`) creates it, as in the example above.
-- **Console**: type a new name in any namespace picker and choose **New: <name>**. It's created when you add to it.
+- **Console**: on **Import**, type a new name in the namespace picker and pick it. It's created when the first document is saved.
 - **Plugins**: set a new namespace in the plugin's config. It's created on the first save.
 
 <Note>
@@ -103,6 +103,8 @@ curl -X DELETE "https://api.supermemory.ai/ns/acme_support?moveTo=acme_helpdesk"
 
 - The move is queued and returns an `operationId`.
 - It needs an org admin or owner with write access to both namespaces.
+- It returns `409` while documents in the namespace are still processing. Retry once they finish.
+- It returns `409` with code `namespace_move_unsafe` when the old namespace has chat threads, member access grants, or settings (`supportingContext`, `memoryFilesystemPaths`, `profileBuckets`) the new name doesn't share. Nothing is moved; remove or copy those first.
 - Update anything that still uses the old name: your code, plugin configs, and scoped API keys.
 
 ---
@@ -252,6 +254,22 @@ Pick a naming scheme that maps onto the isolation boundaries your application ac
 <Tip>
 Keep namespaces **deterministic** — derive them directly from IDs you already have (a user ID, a tenant ID) so you can always reconstruct the right namespace at query time without a lookup.
 </Tip>
+
+---
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="What is a namespace?">
+    A name you choose, like `user_alex` or `acme_support`, that keeps one user's, project's, or tenant's memories separate from everyone else's.
+  </Accordion>
+  <Accordion title="How do I create a namespace?">
+    You don't need to. Add a document to a new name with `POST /ns/{namespace}/document` (or `supermemory.add(namespace, ...)`) and the namespace is created on that first write. It then shows up in the console's Namespaces list. See [Creating a namespace](#creating-a-namespace).
+  </Accordion>
+  <Accordion title="How do I rename a namespace?">
+    Move its content into the new name with `DELETE /ns/{old}?moveTo={new}`. See [Renaming a namespace](#renaming-a-namespace).
+  </Accordion>
+</AccordionGroup>
 
 ---
 
