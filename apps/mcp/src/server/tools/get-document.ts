@@ -12,24 +12,9 @@ import {
 	getDocumentOutputSchema,
 	type GetDocumentOutput,
 } from "./output-schemas"
-import {
-	capResults,
-	MAX_RESULT_CHARS,
-	resultFits,
-	textContent,
-	type ToolDeps,
-} from "./types"
+import { capResult, textContent, type ToolDeps } from "./types"
 
-const METADATA_LIMITS = [
-	{ title: Number.POSITIVE_INFINITY, summary: 4_000 },
-	{ title: 500, summary: 500 },
-]
-
-const isHighSurrogate = (text: string, index: number) =>
-	/[\uD800-\uDBFF]/.test(text.charAt(index))
-
-const isLowSurrogate = (text: string, index: number) =>
-	/[\uDC00-\uDFFF]/.test(text.charAt(index))
+const PART_BYTES = 24_000
 
 export function register(deps: ToolDeps) {
 	const inputSchema = z.object({
@@ -46,7 +31,7 @@ export function register(deps: ToolDeps) {
 			.min(0)
 			.optional()
 			.describe(
-				"Where to start reading content, in UTF-16 code units (default 0). Long content comes back in slices; pass nextOffset from the previous call to read the rest. Passing offset also returns contentLength and nextOffset.",
+				"Character position to start reading from. Pass 0 on the first call, then nextOffset from the previous result.",
 			),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
@@ -57,37 +42,34 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Get Document",
 			description:
-				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long content comes back in slices that fit client tool result limits: when contentTruncated is true, call again with the offset named in the text. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
+				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long documents come back in parts of about 24 KB: pass offset (0 on the first call) and, while nextOffset is not null, call again with offset set to nextOffset. To find one passage, use search_memory in the same space instead of reading every part. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,
 			outputSchema: getDocumentOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
 		},
-		capResults(
-			deps,
-			"This document's details are too large to return. Use search_memory to find the passage you need.",
-			async (args: z.infer<typeof inputSchema>) => {
+		async (args) => {
+			try {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 				const document = await client.getDocument(args.documentId)
-				return documentResults(
-					document,
-					namespace,
-					args.offset ?? 0,
-					args.offset !== undefined,
+				return capResult(
+					documentResult(document, namespace, args.offset),
+					"This document's details are too large to return. Use search_memory in the same space to find the passage you need.",
 				)
-			},
-		),
+			} catch (error) {
+				return deps.errorResult(error)
+			}
+		},
 	)
 }
 
-// Yields the longest slice from offset that fits the cap with full metadata, then with trimmed metadata.
-function* documentResults(
+function documentResult(
 	document: DocumentDetails,
 	namespace: string,
-	offset: number,
-	paged: boolean,
+	requestedOffset: number | undefined,
 ) {
 	const full = document.content || null
+	let offset = requestedOffset ?? 0
 	if (!full && offset > 0) {
 		throw new Error("This document has no content to page through.")
 	}
@@ -98,78 +80,56 @@ function* documentResults(
 	}
 	if (
 		full &&
-		isLowSurrogate(full, offset) &&
-		isHighSurrogate(full, offset - 1)
+		/[\uDC00-\uDFFF]/.test(full.charAt(offset)) &&
+		/[\uD800-\uDBFF]/.test(full.charAt(offset - 1))
 	) {
-		throw new Error(
-			`Offset ${offset} is inside a character; use ${offset - 1} or the nextOffset from the previous call.`,
-		)
+		offset -= 1
 	}
-
-	for (const limits of METADATA_LIMITS) {
-		const shown: DocumentDetails = {
-			...document,
-			title:
-				document.title && document.title.length > limits.title
-					? compactText(document.title, limits.title)
-					: document.title,
-			summary:
-				document.summary == null
-					? document.summary
-					: compactText(document.summary, limits.summary),
-		}
-		const resultFor = (end: number) => {
-			const slice: DocumentSlice = {
-				content: full ? full.slice(offset, end) : null,
-				offset,
-				contentLength: full?.length ?? 0,
-				nextOffset: full && end < full.length ? end : null,
-			}
-			const structuredContent: GetDocumentOutput = withLegacyNamespace({
-				namespace,
-				document: {
-					id: shown.id,
-					title: shown.title,
-					type: shown.type,
-					status: shown.system.status,
-					dreamingStatus: shown.system.dreamingStatus,
-					createdAt: shown.system.createdAt,
-					updatedAt: shown.system.updatedAt,
-					summary: shown.summary,
-					content: slice.content,
-					contentTruncated: slice.nextOffset !== null,
-					...(paged && {
-						contentLength: slice.contentLength,
-						nextOffset: slice.nextOffset,
-					}),
-				},
-			})
-			return {
-				content: [textContent(formatDocument(shown, slice))],
-				structuredContent,
-			}
-		}
-		const fits = (end: number) => resultFits(resultFor(end))
-
-		if (
-			!full ||
-			(full.length - offset <= MAX_RESULT_CHARS / 2 && fits(full.length))
-		) {
-			yield resultFor(full?.length ?? 0)
-			continue
-		}
-		const boundary = (end: number) =>
-			isHighSurrogate(full, end - 1) && isLowSurrogate(full, end)
-				? end - 1
-				: end
-		let low = offset
-		let high = Math.min(full.length - 1, offset + MAX_RESULT_CHARS)
-		while (low < high) {
-			const middle = Math.ceil((low + high) / 2)
-			if (fits(boundary(middle))) low = middle
-			else high = middle - 1
-		}
-		const end = boundary(low)
-		if (end > offset) yield resultFor(end)
+	const end = full
+		? offset +
+			new TextEncoder().encodeInto(
+				full.slice(offset, offset + PART_BYTES + 1),
+				new Uint8Array(PART_BYTES),
+			).read
+		: 0
+	const shown: DocumentDetails = {
+		...document,
+		title:
+			document.title && document.title.length > 500
+				? compactText(document.title, 500)
+				: document.title,
+		summary:
+			document.summary && document.summary.length > 4_000
+				? compactText(document.summary, 4_000)
+				: document.summary,
+	}
+	const slice: DocumentSlice = {
+		content: full ? full.slice(offset, end) : null,
+		offset,
+		contentLength: full?.length ?? 0,
+		nextOffset: full && end < full.length ? end : null,
+	}
+	const structuredContent: GetDocumentOutput = withLegacyNamespace({
+		namespace,
+		document: {
+			id: shown.id,
+			title: shown.title,
+			type: shown.type,
+			status: shown.system.status,
+			dreamingStatus: shown.system.dreamingStatus,
+			createdAt: shown.system.createdAt,
+			updatedAt: shown.system.updatedAt,
+			summary: shown.summary,
+			content: slice.content,
+			contentTruncated: slice.nextOffset !== null,
+			...(requestedOffset !== undefined && {
+				contentLength: slice.contentLength,
+				nextOffset: slice.nextOffset,
+			}),
+		},
+	})
+	return {
+		content: [textContent(formatDocument(shown, slice))],
+		structuredContent,
 	}
 }

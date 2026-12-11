@@ -51,7 +51,7 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
-| `get_document` | Read the available content of one document | `documentId` (required), `offset`, `namespace` | Document metadata, summary, and one slice of content; with `offset`, also `contentLength` and `nextOffset` |
+| `get_document` | Read the available content of one document | `documentId` (required), `offset`, `namespace` | Document metadata, summary, and up to 24 KB of content; with `offset`, also `contentLength` and `nextOffset` |
 | `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
 | `list_spaces` | List accessible spaces and resolve a space name to its key | `page`, `limit` | Formatted list plus structured `spaces` and `count` fields; with `page` or `limit`, also `pagination` |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
@@ -69,11 +69,11 @@ Use the retrieval tools for different questions:
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
 - Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
 
-`list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` defaults to 100 spaces per page, which is also its maximum. When more pages remain, the text response names the next `page` and `limit` to call.
+`list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` returns 100 spaces per page by default, which is also its maximum. Pass `page: 1` on the first call to get `pagination`, then call again with the next `page` until `currentPage` reaches `totalPages`.
 
-`get_document` returns long content in slices, so each result stays within client tool result limits (about 150,000 characters on claude.ai and Claude Desktop). When `contentTruncated` is true, call it again with the `offset` named in the text, or the `nextOffset` from the previous result. Offsets count UTF-16 code units, and slices never split a character. If a document's title and summary leave no room for content, they are shortened to about 500 characters each; summaries are otherwise shortened to about 4,000. `list_spaces` shortens space descriptions to about 500 characters, or leaves them out, when a page would be too large.
+`get_document` returns long content in parts of up to 24 KB, so each result stays well within client tool result limits. Pass `offset: 0` on the first call and, while `nextOffset` is not null, call again with `offset` set to `nextOffset`. Offsets count UTF-16 code units, and parts never split a character. Titles are shortened to about 500 characters, summaries to about 4,000 and space descriptions to about 200.
 
-Pages and slices are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and slices can mix two versions of a document.
+Pages and parts are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and parts can mix two versions of a document.
 
 Calls without `page`, `limit` or `offset` return the same structured fields as before these arguments existed, so clients that saved the older tool list keep working. Before following a continuation, such a client must refresh its tool list, usually by reconnecting the server. Otherwise it rejects the added `pagination`, `contentLength` and `nextOffset` fields.
 

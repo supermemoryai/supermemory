@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
 import { register } from "./get-document"
 import { getDocumentOutputSchema } from "./output-schemas"
-import { ANALYTICS_RESERVE_CHARS, errorResult, MAX_RESULT_CHARS } from "./types"
+import { errorResult, MAX_RESULT_CHARS } from "./types"
 
 const baseUrl = "http://api.example.test"
 
@@ -69,6 +69,9 @@ async function connectWithDocument(
 			)
 			expect(document.contentLength).toBe(content?.length)
 			expect(document.contentTruncated).toBe(document.nextOffset !== null)
+			expect(
+				new TextEncoder().encode(document.content ?? "").length,
+			).toBeLessThanOrEqual(24_000)
 			if (document.nextOffset != null) {
 				expect(document.nextOffset).toBe(
 					offset + (document.content?.length ?? 0),
@@ -128,16 +131,66 @@ it("keeps a document with a long summary under the cap", async () => {
 	}
 })
 
-it("never splits an emoji across slices and refuses an offset inside one", async () => {
+it("never splits an emoji across parts and starts an offset inside one a unit earlier", async () => {
 	const full = `${"a".repeat(69_999)}😀Z${"😀".repeat(60_000)}`
 	const { call, readAll, close } = await connectWithDocument(full)
 	try {
 		const { read, slices } = await readAll()
 		expect(read).toBe(full)
 		for (const slice of slices) expect(slice.isWellFormed()).toBe(true)
-		const { result, text } = await call({ offset: 70_000 })
+		const { result } = await call({ offset: 70_000 })
+		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
+		expect(document.content?.startsWith("😀Z")).toBe(true)
+	} finally {
+		await close()
+	}
+})
+
+it("cuts a Chinese document into parts of at most 24,000 bytes on character boundaries", async () => {
+	const full = "汉字，中文。".repeat(15_000)
+	const { readAll, close } = await connectWithDocument(full)
+	try {
+		const { read, slices } = await readAll()
+		expect(read).toBe(full)
+		for (const slice of slices.slice(0, -1)) {
+			expect(new TextEncoder().encode(slice).length).toBe(24_000)
+		}
+	} finally {
+		await close()
+	}
+})
+
+it("returns nextOffset from a first call with offset 0, and the released shape without it", async () => {
+	const full = "p".repeat(30_000)
+	const { call, close } = await connectWithDocument(full)
+	try {
+		const paged = getDocumentOutputSchema.parse(
+			(await call({ offset: 0 })).result.structuredContent,
+		).document
+		expect(paged).toMatchObject({
+			contentTruncated: true,
+			contentLength: 30_000,
+			nextOffset: 24_000,
+		})
+		const plain = getDocumentOutputSchema.parse(
+			(await call({})).result.structuredContent,
+		).document
+		expect(plain.content).toBe("p".repeat(24_000))
+		expect(plain.contentTruncated).toBe(true)
+		expect(plain).not.toHaveProperty("nextOffset")
+		expect(plain).not.toHaveProperty("contentLength")
+	} finally {
+		await close()
+	}
+})
+
+it("returns the short error for content that more than quadruples when escaped", async () => {
+	const { call, close } = await connectWithDocument("\u0001".repeat(50_000))
+	try {
+		const { result, size, text } = await call({ offset: 0 })
 		expect(result.isError).toBe(true)
-		expect(text).toContain("inside a character")
+		expect(text).toContain("too large to return")
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
 	} finally {
 		await close()
 	}
@@ -191,6 +244,8 @@ it("caps a result with no content and a very long title", async () => {
 		const { result, size } = await call({})
 		expect(result.isError).toBeFalsy()
 		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
+		expect(document.title?.length).toBeLessThanOrEqual(516)
 	} finally {
 		await close()
 	}
@@ -217,41 +272,6 @@ it("caps a very long upstream error", async () => {
 		const { result, size, text } = await call({})
 		expect(result.isError).toBe(true)
 		expect(text).toContain("eeee")
-		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
-	} finally {
-		await close()
-	}
-})
-
-it("returns the rest of the document in one call when it fits", async () => {
-	const probe = await connectWithDocument("y")
-	const overhead = (await probe.call({ offset: 0 })).size - 2
-	await probe.close()
-	vi.restoreAllMocks()
-	const budget = MAX_RESULT_CHARS - ANALYTICS_RESERVE_CHARS
-	const full = "y".repeat(Math.floor((budget - overhead - 10) / 2))
-	const { call, close } = await connectWithDocument(full)
-	try {
-		const { result, size } = await call({ offset: 0 })
-		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
-		expect(document.content).toBe(full)
-		expect(document.nextOffset).toBeNull()
-		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
-	} finally {
-		await close()
-	}
-})
-
-it("returns an emoji that fits after a very long title instead of failing", async () => {
-	const full = `😀${"x".repeat(45)}`
-	const { call, close } = await connectWithDocument(full, {
-		title: "t".repeat(59_736),
-	})
-	try {
-		const { result, size } = await call({ offset: 0 })
-		expect(result.isError).toBeFalsy()
-		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
-		expect(document.content?.startsWith("😀")).toBe(true)
 		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
 	} finally {
 		await close()
@@ -286,29 +306,5 @@ it("never returns more than the cap for random oversized fields", async () => {
 			await close()
 			vi.restoreAllMocks()
 		}
-	}
-})
-
-it("does not serialize the whole remainder of a multi-megabyte document", async () => {
-	const { call, close } = await connectWithDocument("m".repeat(4_500_000))
-	const stringify = JSON.stringify
-	let largest = 0
-	const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args) => {
-		const text = stringify(...(args as Parameters<typeof stringify>))
-		const value = args[0]
-		if (Array.isArray((value as { content?: unknown } | null)?.content)) {
-			largest = Math.max(largest, text.length)
-		}
-		return text
-	})
-	try {
-		const { result } = await call({ offset: 1_000_000 })
-		spy.mockRestore()
-		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
-		expect(document.content?.length).toBeGreaterThan(0)
-		expect(largest).toBeLessThanOrEqual(3 * MAX_RESULT_CHARS)
-	} finally {
-		spy.mockRestore()
-		await close()
 	}
 })

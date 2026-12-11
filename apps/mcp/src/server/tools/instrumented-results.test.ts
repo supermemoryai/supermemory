@@ -35,12 +35,13 @@ it("keeps results under the cap after analytics adds its conversation block", as
 				},
 			})
 		}
+		const controls = url.pathname.endsWith("/doc-1") ? 2_860 : 2_930
 		return Response.json({
 			id: "doc-1",
 			title: "Long document",
 			type: "text",
 			summary: null,
-			content: "a".repeat(450_001),
+			content: `${"\u0001".repeat(controls)}${'"'.repeat(21_140)}`,
 			url: null,
 			metadata: {},
 			system: {
@@ -82,12 +83,16 @@ it("keeps results under the cap after analytics adds its conversation block", as
 			["list_spaces", {}],
 			["get_document", { documentId: "doc-1" }],
 			["get_document", { documentId: "doc-1", offset: 0 }],
+			["get_document", { documentId: "doc-2", offset: 0 }],
 		] as const) {
 			const result = await client.callTool({ name, arguments: args })
 			const blocks = result.content as { text: string }[]
 			expect(
 				blocks.some((block) => block.text.includes("conversation_id")),
 			).toBe(true)
+			expect(result.isError === true).toBe(
+				JSON.stringify(args).includes("doc-2"),
+			)
 			expect(JSON.stringify(result).length).toBeLessThanOrEqual(
 				MAX_RESULT_CHARS,
 			)
