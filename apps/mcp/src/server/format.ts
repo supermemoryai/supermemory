@@ -5,9 +5,12 @@ import type {
 } from "./client"
 
 const MAX_LIST_FIELD_CHARS = 500
-const MAX_DOCUMENT_CONTENT_CHARS = 70_000
+const MAX_DOCUMENT_SUMMARY_CHARS = 4_000
 
-function compactText(value: string, maxChars = MAX_LIST_FIELD_CHARS): string {
+export function compactText(
+	value: string,
+	maxChars = MAX_LIST_FIELD_CHARS,
+): string {
 	const text = value.replace(/\s+/g, " ").trim()
 	return text.length > maxChars
 		? `${text.slice(0, maxChars)} ... [truncated]`
@@ -137,43 +140,23 @@ export function formatMemoryEntriesList(
 	return parts.join("\n")
 }
 
-export function getDocumentContent(
-	document: DocumentDetails,
-	offset = 0,
-): {
+export interface DocumentSlice {
 	content: string | null
-	truncated: boolean
+	offset: number
 	contentLength: number
 	nextOffset: number | null
-} {
-	const content = document.content?.trim() ? document.content : null
-	if (!content) {
-		if (offset > 0) {
-			throw new Error("This document has no content to page through.")
-		}
-		return {
-			content: null,
-			truncated: false,
-			contentLength: 0,
-			nextOffset: null,
-		}
-	}
-	if (offset >= content.length) {
-		throw new Error(
-			`Offset ${offset} is past the end of this document's content (${content.length} characters).`,
-		)
-	}
-	const end = offset + MAX_DOCUMENT_CONTENT_CHARS
-	const nextOffset = end < content.length ? end : null
-	return {
-		content: content.slice(offset, end),
-		truncated: nextOffset !== null,
-		contentLength: content.length,
-		nextOffset,
-	}
 }
 
-export function formatDocument(document: DocumentDetails, offset = 0): string {
+export function documentSummary(document: DocumentDetails): string | null {
+	return document.summary?.trim()
+		? compactText(document.summary, MAX_DOCUMENT_SUMMARY_CHARS)
+		: document.summary
+}
+
+export function formatDocument(
+	document: DocumentDetails,
+	slice: DocumentSlice,
+): string {
 	const title = document.title?.trim() || "(untitled)"
 	const parts = [
 		`# ${title}`,
@@ -189,14 +172,12 @@ export function formatDocument(document: DocumentDetails, offset = 0): string {
 		`Updated: ${document.system.updatedAt}`,
 	]
 
-	if (document.summary?.trim()) {
-		parts.push("", "## Summary", compactText(document.summary, 4_000))
+	const summary = documentSummary(document)
+	if (summary?.trim()) {
+		parts.push("", "## Summary", summary)
 	}
 
-	const { content, contentLength, nextOffset } = getDocumentContent(
-		document,
-		offset,
-	)
+	const { content, offset, contentLength, nextOffset } = slice
 	if (content) {
 		parts.push("", "## Content", content)
 		if (offset > 0 || nextOffset !== null) {

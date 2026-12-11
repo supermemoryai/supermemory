@@ -70,8 +70,8 @@ export const getDocumentOutputSchema = z.object({
 		summary: z.string().nullable(),
 		content: z.string().nullable(),
 		contentTruncated: z.boolean(),
-		contentLength: z.number().int().nonnegative(),
-		nextOffset: z.number().int().nonnegative().nullable(),
+		contentLength: z.number().int().nonnegative().optional(),
+		nextOffset: z.number().int().nonnegative().nullable().optional(),
 	}),
 })
 

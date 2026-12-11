@@ -34,6 +34,15 @@ export function textContent(text: string): TextContent {
 	return { type: "text", text }
 }
 
+export const MAX_RESULT_CHARS = 120_000
+
+export function resultChars(result: CallToolResult): number {
+	return JSON.stringify({
+		content: result.content,
+		structuredContent: result.structuredContent,
+	}).length
+}
+
 export const ERROR_STATUS_META_KEY = "ai.supermemory/error-status"
 
 export function errorResult(error: unknown): CallToolResult {

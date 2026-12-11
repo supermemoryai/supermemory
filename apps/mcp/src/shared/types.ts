@@ -87,7 +87,7 @@ export const paginationSchema = z.object({
 export const listSpacesOutputSchema = z.object({
 	spaces: z.array(spaceSummarySchema),
 	count: z.number().int().nonnegative(),
-	pagination: paginationSchema,
+	pagination: paginationSchema.optional(),
 })
 
 export const memoryRelationSchema = z.enum(["updates", "extends", "derives"])

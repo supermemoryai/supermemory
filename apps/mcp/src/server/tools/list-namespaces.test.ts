@@ -4,15 +4,18 @@ import { afterEach, expect, it, vi } from "vitest"
 import { listSpacesOutputSchema } from "../../shared/types"
 import { SupermemoryClient } from "../client"
 import { register } from "./list-namespaces"
-import { errorResult } from "./types"
+import { errorResult, MAX_RESULT_CHARS } from "./types"
 
 const baseUrl = "http://api.example.test"
 
-async function connectWithNamespaces(total: number) {
+async function connectWithNamespaces(
+	total: number,
+	description: string | null = null,
+) {
 	const stored = Array.from({ length: total }, (_, i) => ({
 		id: `ns-id-${i}`,
 		namespace: `space-${i}`,
-		description: null,
+		description,
 		documentCount: i,
 		memoryCount: 0,
 		system: {
@@ -57,10 +60,17 @@ async function connectWithNamespaces(total: number) {
 			arguments: args,
 		})
 		const text = (result.content as { text: string }[])[0]?.text ?? ""
+		const size = JSON.stringify({
+			content: result.content,
+			structuredContent: result.structuredContent,
+		}).length
 		return {
 			result,
 			text,
-			output: listSpacesOutputSchema.parse(result.structuredContent),
+			size,
+			output: listSpacesOutputSchema
+				.partial({ pagination: true })
+				.parse(result.structuredContent),
 		}
 	}
 	return { call, fetchSpy, close: () => client.close() }
@@ -78,7 +88,9 @@ it("pages through more than 100 spaces to the last page", async () => {
 		for (;;) {
 			const { output, text } = await call({ page })
 			seen.push(...output.spaces.map((space) => space.namespace))
-			if (output.pagination.currentPage >= output.pagination.totalPages) {
+			const { pagination } = output
+			if (!pagination) throw new Error("A paged call returns pagination")
+			if (pagination.currentPage >= pagination.totalPages) {
 				expect(output.spaces).toHaveLength(50)
 				expect(text).not.toContain("More available")
 				break
@@ -116,16 +128,54 @@ it("honours a smaller limit and reports the page past the end as empty", async (
 	}
 })
 
+it("follows the next-page hint with a smaller limit to every space", async () => {
+	const { call, close } = await connectWithNamespaces(25)
+	try {
+		const seen: string[] = []
+		let args: Record<string, unknown> = { limit: 10 }
+		for (;;) {
+			const { output, text } = await call(args)
+			seen.push(...output.spaces.map((space) => space.namespace))
+			const hint = text.match(/call list_spaces with page: (\d+), limit: (\d+)/)
+			if (!hint) break
+			args = { page: Number(hint[1]), limit: Number(hint[2]) }
+		}
+		expect(seen).toEqual(Array.from({ length: 25 }, (_, i) => `space-${i}`))
+	} finally {
+		await close()
+	}
+})
+
+it("keeps 100 spaces with long descriptions under the cap", async () => {
+	const { call, close } = await connectWithNamespaces(
+		100,
+		'"quoted"\n'.repeat(200),
+	)
+	try {
+		for (const args of [{}, { page: 1 }]) {
+			const { result, size, output } = await call(args)
+			expect(result.isError).toBeFalsy()
+			expect(output.count).toBe(100)
+			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		}
+	} finally {
+		await close()
+	}
+})
+
 it("returns an empty first page when the account has no spaces", async () => {
 	const { call, close } = await connectWithNamespaces(0)
 	try {
-		const { output, text } = await call({})
-		expect(output).toEqual({
-			spaces: [],
-			count: 0,
-			pagination: { currentPage: 1, limit: 100, totalItems: 0, totalPages: 0 },
-		})
+		const { result, text } = await call({})
+		expect(result.structuredContent).toEqual({ spaces: [], count: 0 })
 		expect(text).toBe("No spaces found.")
+		const paged = await call({ page: 1 })
+		expect(paged.output.pagination).toEqual({
+			currentPage: 1,
+			limit: 100,
+			totalItems: 0,
+			totalPages: 0,
+		})
 	} finally {
 		await close()
 	}
