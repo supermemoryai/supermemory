@@ -15,6 +15,7 @@ import type {
 import {
 	createSupermemoryContext,
 	enhanceMessagesWithMemories,
+	resolveOperationNamespace,
 	saveConversation,
 } from "./middleware"
 
@@ -50,7 +51,8 @@ const getOutputText = (output: unknown): string => {
  * These hooks intercept the agent lifecycle to inject memories
  * before LLM calls and save conversations after completion.
  *
- * @param namespace - The namespace (e.g. user ID) for scoping memories
+ * @param namespace - The namespace for scoping memories. Requests that name a user (VoltAgent's
+ *   `userId`) use that user's namespace unless `options.sharedNamespace` is set.
  * @param options - Configuration options for memory behavior
  * @returns VoltAgent hooks object with onPrepareMessages and onEnd
  *
@@ -88,10 +90,15 @@ export function createSupermemoryHooks(
 					agentName: args.agent.name,
 				})
 
+				const namespace = await resolveOperationNamespace(
+					ctx,
+					args.context?.userId,
+				)
 				const enhancedMessages = await enhanceMessagesWithMemories(
 					preparedMessages,
 					ctx,
 					args.context?.conversationId ?? ctx.id,
+					namespace,
 				)
 
 				ctx.logger.debug("Messages enhanced with memories", {
@@ -137,7 +144,11 @@ export function createSupermemoryHooks(
 					return
 				}
 
-				await saveConversation(messages, ctx)
+				const namespace = await resolveOperationNamespace(
+					ctx,
+					args.context?.userId,
+				)
+				await saveConversation(messages, ctx, namespace)
 			} catch (error) {
 				ctx.logger.error("Error in onEnd", {
 					error: error instanceof Error ? error.message : "Unknown error",

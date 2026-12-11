@@ -21,7 +21,9 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
 	agentConfig: T
 
 	/**
-	 * Required. The namespace (e.g. user ID) for scoping memories (e.g., "user-123")
+	 * Required. The namespace for scoping memories (e.g., "user-123"). Requests that name a
+	 * user (VoltAgent's `userId`) use that user's namespace instead, unless `sharedNamespace`
+	 * is set.
 	 */
 	namespace: string
 }
