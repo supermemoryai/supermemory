@@ -75,7 +75,7 @@ Use the retrieval tools for different questions:
 
 Pages and parts are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and parts can mix two versions of a document.
 
-Calls without `page`, `limit` or `offset` return the same structured fields as before these arguments existed, so clients that saved the older tool list keep working. Before following a continuation, such a client must refresh its tool list, usually by reconnecting the server. Otherwise it rejects the added `pagination`, `contentLength` and `nextOffset` fields.
+Complete results return the same structured fields as before these arguments existed. When more remains, `get_document` also returns `contentLength` and `nextOffset` and `list_spaces` returns `pagination`, even without paging arguments. A client that saved the older tool list rejects those added fields with a schema error until it refreshes its tool list, usually by reconnecting the server.
 
 ### Save or forget
 

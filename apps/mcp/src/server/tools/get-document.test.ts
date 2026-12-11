@@ -165,7 +165,7 @@ it("reads a Chinese document in full parts on character boundaries", async () =>
 	}
 })
 
-it("returns nextOffset from a first call with offset 0, and the released shape without it", async () => {
+it("returns nextOffset whenever more remains, with or without offset", async () => {
 	const full = "p".repeat(30_000)
 	const { call, close } = await connectWithDocument(full)
 	try {
@@ -182,10 +182,11 @@ it("returns nextOffset from a first call with offset 0, and the released shape w
 			(await call({})).result.structuredContent,
 		).document
 		expect(plain.content).toBe("p".repeat(plain.content?.length ?? 0))
-		expect(plain.content?.length).toBeGreaterThan(23_000)
-		expect(plain.contentTruncated).toBe(true)
-		expect(plain).not.toHaveProperty("nextOffset")
-		expect(plain).not.toHaveProperty("contentLength")
+		expect(plain).toMatchObject({
+			contentTruncated: true,
+			contentLength: 30_000,
+			nextOffset: plain.content?.length,
+		})
 	} finally {
 		await close()
 	}
@@ -251,6 +252,10 @@ it("returns whitespace-only content instead of reporting it absent", async () =>
 it("returns a short document whole, without a paging note", async () => {
 	const { call, close } = await connectWithDocument("Short note.")
 	try {
+		const plain = await call({})
+		expect(plain.result.structuredContent).not.toHaveProperty(
+			"document.nextOffset",
+		)
 		const { result, text } = await call({ offset: 0 })
 		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
 		expect(document).toMatchObject({

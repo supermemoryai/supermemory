@@ -20,9 +20,12 @@ export const namespaceArg = (args: {
 	containerTag?: string
 }) => args.namespace ?? args.containerTag
 
-// Released tool lists have strict output schemas without paging fields, so only callers that asked for paging get them.
-export const pagingFields = <T extends object>(asked: boolean, fields: T) =>
-	asked ? fields : {}
+// Released tool lists have strict output schemas without paging fields, so a complete result for a caller that did not page keeps that shape.
+export const pagingFields = <T extends object>(
+	asked: boolean,
+	more: boolean,
+	fields: T,
+) => (asked || more ? fields : {})
 
 export function withLegacyNamespace<T extends { namespace: string }>(value: T) {
 	return { ...value, containerTag: value.namespace }

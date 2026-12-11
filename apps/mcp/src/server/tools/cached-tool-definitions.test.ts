@@ -50,8 +50,8 @@ afterEach(() => {
 	vi.restoreAllMocks()
 })
 
-it("keeps the released result shapes for calls without paging arguments", async () => {
-	const content = "a".repeat(450_001)
+it("keeps the released shape for complete results and adds cursors only to incomplete ones", async () => {
+	let totalSpaces = 50
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const url = new URL(new Request(input, init).url)
 		if (url.pathname === "/ns") {
@@ -67,17 +67,19 @@ it("keeps the released result shapes for calls without paging arguments", async 
 				pagination: {
 					currentPage: 1,
 					limit: 50,
-					totalItems: 150,
-					totalPages: 3,
+					totalItems: totalSpaces,
+					totalPages: Math.ceil(totalSpaces / 50),
 				},
 			})
 		}
 		return Response.json({
 			id: "doc-1",
-			title: "Long document",
+			title: "Document",
 			type: "text",
 			summary: null,
-			content,
+			content: url.pathname.endsWith("/long")
+				? "a".repeat(450_001)
+				: "Short note.",
 			url: null,
 			metadata: {},
 			system: {
@@ -92,29 +94,28 @@ it("keeps the released result shapes for calls without paging arguments", async 
 		const spaces = await client.callTool({ name: "list_spaces", arguments: {} })
 		expect(spaces.isError).toBeFalsy()
 		expect(spaces.structuredContent).not.toHaveProperty("pagination")
+		totalSpaces = 150
 		await expect(
-			client.callTool({ name: "list_spaces", arguments: { page: 1 } }),
-		).rejects.toThrow()
-		expect((spaces.content as { text: string }[])[0]?.text).toContain(
-			"call list_spaces with page: 2, limit: 50",
+			client.callTool({ name: "list_spaces", arguments: {} }),
+		).rejects.toThrow(
+			"Structured content does not match the tool's output schema: data must NOT have additional properties",
 		)
 
-		const document = await client.callTool({
+		const short = await client.callTool({
 			name: "get_document",
-			arguments: { documentId: "doc-1" },
+			arguments: { documentId: "short" },
 		})
-		expect(document.isError).toBeFalsy()
-		const shown = (
-			document.structuredContent as {
-				document: { content: string; contentTruncated: boolean }
-			}
-		).document
-		expect(shown.contentTruncated).toBe(true)
-		expect(content.startsWith(shown.content ?? "")).toBe(true)
-		expect(document.structuredContent).not.toHaveProperty("document.nextOffset")
-		expect((document.content as { text: string }[])[0]?.text).toContain(
-			`call get_document with offset: ${shown.content?.length}`,
-		)
+		expect(short.isError).toBeFalsy()
+		expect(short.structuredContent).toMatchObject({
+			document: { content: "Short note.", contentTruncated: false },
+		})
+		expect(short.structuredContent).not.toHaveProperty("document.nextOffset")
+		await expect(
+			client.callTool({
+				name: "get_document",
+				arguments: { documentId: "long" },
+			}),
+		).rejects.toThrow("data/document must NOT have additional properties")
 	} finally {
 		await client.close()
 	}

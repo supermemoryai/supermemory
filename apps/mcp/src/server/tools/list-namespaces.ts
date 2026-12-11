@@ -57,7 +57,11 @@ export function register(deps: ToolDeps) {
 					totalItems: page.totalItems,
 					totalPages: page.totalPages,
 				}
-				const pageFields = pagingFields(paged, { pagination })
+				const pageFields = pagingFields(
+					paged,
+					pagination.currentPage < pagination.totalPages,
+					{ pagination },
+				)
 
 				if (namespaces.length === 0) {
 					const text =

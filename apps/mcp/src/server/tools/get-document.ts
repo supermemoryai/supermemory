@@ -123,10 +123,14 @@ function documentResult(
 				summary: shown.summary,
 				content: slice.content,
 				contentTruncated: slice.nextOffset !== null,
-				...pagingFields(requestedOffset !== undefined, {
-					contentLength: slice.contentLength,
-					nextOffset: slice.nextOffset,
-				}),
+				...pagingFields(
+					requestedOffset !== undefined,
+					slice.nextOffset !== null,
+					{
+						contentLength: slice.contentLength,
+						nextOffset: slice.nextOffset,
+					},
+				),
 			},
 		})
 	let end = 0
