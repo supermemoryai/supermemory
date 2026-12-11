@@ -12,7 +12,7 @@ export function compactText(
 ): string {
 	const text = value.replace(/\s+/g, " ").trim()
 	return text.length > maxChars
-		? `${text.slice(0, maxChars)} ... [truncated]`
+		? `${text.slice(0, maxChars).replace(/[\uD800-\uDBFF]$/, "")} ... [truncated]`
 		: text
 }
 

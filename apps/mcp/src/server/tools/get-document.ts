@@ -15,7 +15,7 @@ import {
 import {
 	capResults,
 	MAX_RESULT_CHARS,
-	resultChars,
+	resultFits,
 	textContent,
 	type ToolDeps,
 } from "./types"
@@ -149,10 +149,12 @@ function* documentResults(
 				structuredContent,
 			}
 		}
-		const fits = (end: number) =>
-			resultChars(resultFor(end)) <= MAX_RESULT_CHARS
+		const fits = (end: number) => resultFits(resultFor(end))
 
-		if (!full || fits(full.length)) {
+		if (
+			!full ||
+			(full.length - offset <= MAX_RESULT_CHARS / 2 && fits(full.length))
+		) {
 			yield resultFor(full?.length ?? 0)
 			continue
 		}

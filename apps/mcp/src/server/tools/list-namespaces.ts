@@ -99,8 +99,12 @@ export function register(deps: ToolDeps) {
 							updatedAt: entry.updatedAt,
 						})),
 					)
+					const note =
+						descriptionChars === 0
+							? ["", "Descriptions are left out to keep this result small."]
+							: []
 					return {
-						content: [textContent(parts.join("\n"))],
+						content: [textContent([...parts, ...note].join("\n"))],
 						structuredContent: { spaces, count: spaces.length, ...pageFields },
 					}
 				}

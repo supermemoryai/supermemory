@@ -35,10 +35,14 @@ export function textContent(text: string): TextContent {
 }
 
 export const MAX_RESULT_CHARS = 120_000
+export const ANALYTICS_RESERVE_CHARS = 500
 const MAX_ERROR_CHARS = 2_000
 
-export function resultChars(result: CallToolResult): number {
-	return JSON.stringify(result).length
+// PostHog analytics appends a conversation_id block after this check, so leave room for it.
+export function resultFits(result: CallToolResult): boolean {
+	return (
+		JSON.stringify(result).length <= MAX_RESULT_CHARS - ANALYTICS_RESERVE_CHARS
+	)
 }
 
 // Every return of a capped tool, errors included, passes here: the first candidate under the cap wins, else a short error.
@@ -51,12 +55,12 @@ export function capResults<Args>(
 		let last: CallToolResult | undefined
 		try {
 			for (const candidate of await handler(args)) {
-				if (resultChars(candidate) <= MAX_RESULT_CHARS) return candidate
+				if (resultFits(candidate)) return candidate
 				last = candidate
 			}
 		} catch (error) {
 			last = deps.errorResult(error)
-			if (resultChars(last) <= MAX_RESULT_CHARS) return last
+			if (resultFits(last)) return last
 		}
 		if (!last?.isError) return deps.errorResult(new Error(tooLarge))
 		const [first] = last.content

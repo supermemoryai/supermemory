@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
 import { register } from "./get-document"
 import { getDocumentOutputSchema } from "./output-schemas"
-import { errorResult, MAX_RESULT_CHARS } from "./types"
+import { ANALYTICS_RESERVE_CHARS, errorResult, MAX_RESULT_CHARS } from "./types"
 
 const baseUrl = "http://api.example.test"
 
@@ -228,7 +228,8 @@ it("returns the rest of the document in one call when it fits", async () => {
 	const overhead = (await probe.call({ offset: 0 })).size - 2
 	await probe.close()
 	vi.restoreAllMocks()
-	const full = "y".repeat(Math.floor((MAX_RESULT_CHARS - overhead - 10) / 2))
+	const budget = MAX_RESULT_CHARS - ANALYTICS_RESERVE_CHARS
+	const full = "y".repeat(Math.floor((budget - overhead - 10) / 2))
 	const { call, close } = await connectWithDocument(full)
 	try {
 		const { result, size } = await call({ offset: 0 })
@@ -285,5 +286,29 @@ it("never returns more than the cap for random oversized fields", async () => {
 			await close()
 			vi.restoreAllMocks()
 		}
+	}
+})
+
+it("does not serialize the whole remainder of a multi-megabyte document", async () => {
+	const { call, close } = await connectWithDocument("m".repeat(4_500_000))
+	const stringify = JSON.stringify
+	let largest = 0
+	const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args) => {
+		const text = stringify(...(args as Parameters<typeof stringify>))
+		const value = args[0]
+		if (Array.isArray((value as { content?: unknown } | null)?.content)) {
+			largest = Math.max(largest, text.length)
+		}
+		return text
+	})
+	try {
+		const { result } = await call({ offset: 1_000_000 })
+		spy.mockRestore()
+		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
+		expect(document.content?.length).toBeGreaterThan(0)
+		expect(largest).toBeLessThanOrEqual(3 * MAX_RESULT_CHARS)
+	} finally {
+		spy.mockRestore()
+		await close()
 	}
 })

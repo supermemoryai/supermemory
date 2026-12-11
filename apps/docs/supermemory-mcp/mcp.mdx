@@ -71,7 +71,7 @@ Use the retrieval tools for different questions:
 
 `list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` defaults to 100 spaces per page, which is also its maximum. When more pages remain, the text response names the next `page` and `limit` to call.
 
-`get_document` returns long content in slices, so each result stays within client tool result limits (about 150,000 characters on claude.ai and Claude Desktop). When `contentTruncated` is true, call it again with the `offset` named in the text, or the `nextOffset` from the previous result. Offsets count UTF-16 code units, and slices never split a character.
+`get_document` returns long content in slices, so each result stays within client tool result limits (about 150,000 characters on claude.ai and Claude Desktop). When `contentTruncated` is true, call it again with the `offset` named in the text, or the `nextOffset` from the previous result. Offsets count UTF-16 code units, and slices never split a character. If a document's title and summary leave no room for content, they are shortened to about 500 characters each; summaries are otherwise shortened to about 4,000. `list_spaces` shortens space descriptions to about 500 characters, or leaves them out, when a page would be too large.
 
 Pages and slices are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and slices can mix two versions of a document.
 
