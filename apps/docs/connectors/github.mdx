@@ -419,7 +419,7 @@ Trigger a manual synchronization for all selected repositories. The call returns
 
 ### Custom OAuth application
 
-For white-label deployments or custom branding you can connect with your own GitHub OAuth app. Custom OAuth credentials are an organization setting and are not part of the v5 connector routes. See [Custom OAuth Applications](/connectors/overview#custom-oauth-applications).
+For white-label deployments or custom branding you can connect with your own GitHub OAuth app. Custom OAuth credentials are an organization setting. See [Custom OAuth Applications](/connectors/overview#custom-oauth-applications).
 
 <Note>
 **Setting up a GitHub OAuth App:**
@@ -428,6 +428,32 @@ For white-label deployments or custom branding you can connect with your own Git
 2. Click "New OAuth App"
 3. Set Authorization callback URL to: `https://api.supermemory.ai/v3/connections/auth/callback/github`
 4. Copy the Client ID and generate a Client Secret
+5. Save them with `PATCH /organization/connector-credentials`, using an API key from an org admin or owner (example below)
 
-After configuration, all new GitHub connectors will use your custom OAuth app instead of Supermemory's default app.
+The callback URL keeps working after the v3 and v4 API shutdown on December 31, 2026. After configuration, all new GitHub connectors will use your custom OAuth app instead of Supermemory's default app.
 </Note>
+
+<CodeGroup>
+```typescript TypeScript
+await supermemory.organization.patchOrganizationConnectorCredentials({
+  github: {
+    clientId: "YOUR_CLIENT_ID",
+    clientSecret: "YOUR_CLIENT_SECRET",
+    enabled: true,
+  },
+});
+```
+
+```bash cURL
+curl -X PATCH "https://api.supermemory.ai/organization/connector-credentials" \
+  -H "Authorization: Bearer $SUPERMEMORY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "github": {
+      "clientId": "YOUR_CLIENT_ID",
+      "clientSecret": "YOUR_CLIENT_SECRET",
+      "enabled": true
+    }
+  }'
+```
+</CodeGroup>

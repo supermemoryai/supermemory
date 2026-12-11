@@ -74,6 +74,7 @@ URL values are positional (`namespace` first, then `id` where there is one); eve
 | Legacy memory forget routes | `DELETE /ns/{namespace}/memories...` | `supermemory.memories.forget` / `supermemory.memories.forgetMatching` |
 | Container-tag settings and lifecycle | `/namespaces` and `/ns/{namespace}` | `supermemory.namespaces.list` / `get` / `update` / `delete` |
 | `GET/PATCH /v3/settings` | `GET/PATCH /organization` | `supermemory.organization.get` / `update` |
+| Connector OAuth fields on `GET/PATCH /v3/settings` | `GET/PATCH /organization/connector-credentials` | `supermemory.organization.getOrganizationConnectorCredentials` / `patchOrganizationConnectorCredentials` (TypeScript 5.1.3+) |
 
 ### Connectors
 
