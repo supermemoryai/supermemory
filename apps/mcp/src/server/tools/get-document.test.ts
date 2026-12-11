@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { McpServer } from "@modelcontextprotocol/server"
 import { afterEach, expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
+import { jsonPrefixEnd } from "../format"
 import { register } from "./get-document"
 import { getDocumentOutputSchema } from "./output-schemas"
 import {
@@ -350,5 +351,52 @@ it("never returns more than the cap for random oversized fields", async () => {
 			await close()
 			vi.restoreAllMocks()
 		}
+	}
+})
+
+it("counts each code point at the bytes JSON.stringify gives the text that is sent", () => {
+	for (const char of [
+		"a",
+		'"',
+		"\\",
+		"/",
+		"\b",
+		"\t",
+		"\n",
+		"\f",
+		"\r",
+		"\u000b",
+		"\u0000",
+		"\u001f",
+		"\u007f",
+		"\u0080",
+		"é",
+		"\u07ff",
+		"\u0800",
+		"\u2028",
+		"\uffff",
+		"😀",
+		"\uD800",
+		"\uDC00",
+	]) {
+		const bytes = Buffer.byteLength(JSON.stringify(char.toWellFormed())) - 2
+		expect(jsonPrefixEnd(char, 0, bytes)).toBe(char.length)
+		expect(jsonPrefixEnd(char, 0, bytes - 1)).toBe(0)
+	}
+})
+
+it("sends an upstream error with a lone surrogate as well-formed text", async () => {
+	const { call, close } = await connectWithDocument("unused", {
+		upstream: Response.json(
+			{ error: `${"e".repeat(12)}\uD800x` },
+			{ status: 400 },
+		),
+	})
+	try {
+		const { result, text } = await call({})
+		expect(result.isError).toBe(true)
+		expect(text).toBe(`Error: ${"e".repeat(12)}\uFFFDx`)
+	} finally {
+		await close()
 	}
 })

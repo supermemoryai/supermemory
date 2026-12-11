@@ -10,6 +10,7 @@ import { optionalNamespaceSchema } from "../namespace"
 import {
 	legacyNamespaceInput,
 	namespaceArg,
+	pagingFields,
 	withLegacyNamespace,
 } from "./compat"
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./annotations"
@@ -43,7 +44,7 @@ export function register(deps: ToolDeps) {
 			.min(0)
 			.optional()
 			.describe(
-				"Character position to start reading from. Pass 0 on the first call, then nextOffset from the previous result.",
+				"Character position to start reading from. Always pass 0 on the first call, then copy document.nextOffset from the previous result. Never guess or add to an offset.",
 			),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
@@ -54,7 +55,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Get Document",
 			description:
-				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long documents come back in parts of up to 24 KB: pass offset (0 on the first call) and, while nextOffset is not null, call again with offset set to nextOffset. To find one passage, use search_memory in the same space instead of reading every part. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
+				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long documents come back in parts. Always include offset: 0 on the FIRST call. If contentTruncated is true but nextOffset is missing, repeat the first call with offset: 0. Parts vary in length: never guess or add to an offset; copy the returned document.nextOffset until it is null. To find one passage, use search_memory in the same space instead of reading every part. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,
 			outputSchema: getDocumentOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -80,7 +81,7 @@ function documentResult(
 	namespace: string,
 	requestedOffset: number | undefined,
 ) {
-	const full = document.content ? document.content.toWellFormed() : null
+	const full = document.content || null
 	let offset = requestedOffset ?? 0
 	if (!full && offset > 0) {
 		throw new Error("This document has no content to page through.")
@@ -102,14 +103,14 @@ function documentResult(
 		title: document.title && clipText(document.title, 500),
 		summary: document.summary && clipText(document.summary, 4_000),
 	}
-	const resultFor = (end: number) => {
-		const slice: DocumentSlice = {
-			content: full ? full.slice(offset, end) : null,
-			offset,
-			contentLength: full?.length ?? 0,
-			nextOffset: full && end < full.length ? end : null,
-		}
-		const structuredContent: GetDocumentOutput = withLegacyNamespace({
+	const sliceTo = (end: number): DocumentSlice => ({
+		content: full ? full.slice(offset, end).toWellFormed() : null,
+		offset,
+		contentLength: full?.length ?? 0,
+		nextOffset: full && end < full.length ? end : null,
+	})
+	const structuredFor = (slice: DocumentSlice): GetDocumentOutput =>
+		withLegacyNamespace({
 			namespace,
 			document: {
 				id: shown.id,
@@ -122,20 +123,21 @@ function documentResult(
 				summary: shown.summary,
 				content: slice.content,
 				contentTruncated: slice.nextOffset !== null,
-				...(requestedOffset !== undefined && {
+				...pagingFields(requestedOffset !== undefined, {
 					contentLength: slice.contentLength,
 					nextOffset: slice.nextOffset,
 				}),
 			},
 		})
-		return {
-			content: [textContent(formatDocument(shown, slice))],
-			structuredContent,
-		}
+	let end = 0
+	if (full) {
+		const envelope = jsonByteLength(structuredFor(sliceTo(offset)))
+		end = jsonPrefixEnd(full, offset, MAX_STRUCTURED_BYTES - envelope - 20)
+		if (end === offset) throw new Error(TOO_LARGE)
 	}
-	if (!full) return resultFor(0)
-	const envelope = jsonByteLength(resultFor(offset).structuredContent)
-	const end = jsonPrefixEnd(full, offset, MAX_STRUCTURED_BYTES - envelope - 20)
-	if (end === offset) throw new Error(TOO_LARGE)
-	return resultFor(end)
+	const slice = sliceTo(end)
+	return {
+		content: [textContent(formatDocument(shown, slice))],
+		structuredContent: structuredFor(slice),
+	}
 }

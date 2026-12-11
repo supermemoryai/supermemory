@@ -3,7 +3,7 @@ import { listSpacesOutputSchema } from "../../shared/types"
 import { clipText } from "../format"
 import { emptySpacesMessage } from "../space"
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./annotations"
-import { withLegacyNamespaces } from "./compat"
+import { pagingFields, withLegacyNamespaces } from "./compat"
 import { capResult, textContent, type ToolDeps } from "./types"
 
 const TOO_LARGE =
@@ -17,7 +17,7 @@ export function register(deps: ToolDeps) {
 			.min(1)
 			.optional()
 			.describe(
-				"Page number (1-based, default 1). Pass 1 on the first call to also get pagination.",
+				"Page number (1-based). Always pass 1 on the first call, then pagination.currentPage + 1.",
 			),
 		limit: z
 			.number()
@@ -35,7 +35,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "List Spaces",
 			description:
-				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access. Up to 50 spaces come back per page: pass page (1 on the first call) and, while pagination.currentPage is below pagination.totalPages, call again with page increased by one and the same limit.",
+				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access. Up to 50 spaces come back per page. Always include page: 1 on the FIRST call. If pagination is missing, repeat the call with page: 1. While pagination.currentPage is below pagination.totalPages, call again with page increased by one and the same limit.",
 			inputSchema,
 			outputSchema: listSpacesOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -46,13 +46,18 @@ export function register(deps: ToolDeps) {
 				const { namespaces, pagination: page } = await deps
 					.getClient()
 					.listNamespacePage(args.page ?? 1, args.limit ?? 50)
+				if (namespaces.some((entry) => !entry.namespace.isWellFormed())) {
+					throw new Error(
+						"The API returned a space key that is not valid text.",
+					)
+				}
 				const pagination = {
 					currentPage: page.currentPage,
 					limit: page.limit ?? args.limit ?? 50,
 					totalItems: page.totalItems,
 					totalPages: page.totalPages,
 				}
-				const pageFields = paged ? { pagination } : {}
+				const pageFields = pagingFields(paged, { pagination })
 
 				if (namespaces.length === 0) {
 					const text =
@@ -88,7 +93,7 @@ export function register(deps: ToolDeps) {
 				const spaces = withLegacyNamespaces(
 					namespaces.map((entry) => ({
 						namespace: entry.namespace,
-						description: entry.description && clipText(entry.description, 128),
+						description: entry.description && clipText(entry.description, 116),
 						documentCount: entry.documentCount,
 						memoryCount: entry.memoryCount,
 						updatedAt: entry.updatedAt,

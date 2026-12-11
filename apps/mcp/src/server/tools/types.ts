@@ -61,8 +61,8 @@ export function errorResult(error: unknown): CallToolResult {
 		error instanceof Error ? error.message : "An unexpected error occurred"
 	const message =
 		full.length > MAX_ERROR_CHARS
-			? `${full.slice(0, MAX_ERROR_CHARS).replace(/[\uD800-\uDBFF]$/, "")} ... [truncated]`
-			: full
+			? `${full.slice(0, MAX_ERROR_CHARS).toWellFormed()} ... [truncated]`
+			: full.toWellFormed()
 	const status =
 		error instanceof Error ? Reflect.get(error, "status") : undefined
 	return {

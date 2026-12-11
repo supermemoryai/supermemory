@@ -18,7 +18,7 @@ export function compactText(
 
 const TRUNCATED = " ... [truncated]"
 
-// UTF-8 bytes a code point takes once JSON.stringify escapes it, which is what clients size results by.
+// UTF-8 bytes a code point takes once JSON.stringify escapes it; a lone surrogate is costed as the U+FFFD it is sent as.
 function jsonBytes(code: number): number {
 	if (
 		code === 0x22 ||
@@ -27,7 +27,7 @@ function jsonBytes(code: number): number {
 	) {
 		return 2
 	}
-	if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) return 6
+	if (code < 0x20) return 6
 	if (code < 0x80) return 1
 	if (code < 0x800) return 2
 	return code < 0x10000 ? 3 : 4

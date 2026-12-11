@@ -20,22 +20,25 @@ async function connectWithNamespaces(
 		name = (i: number) => `space-${i}`,
 		upstream,
 		session,
+		count = (i: number) => i,
+		updatedAt = "2026-12-01T00:00:00.000Z",
+		claimedTotal = total,
 	}: {
 		name?: (i: number) => string
 		upstream?: Response
 		session?: unknown
+		count?: (i: number) => number
+		updatedAt?: string
+		claimedTotal?: number
 	} = {},
 ) {
 	const stored = Array.from({ length: total }, (_, i) => ({
 		id: `ns-id-${i}`,
 		namespace: name(i),
 		description,
-		documentCount: i,
-		memoryCount: 0,
-		system: {
-			createdAt: "2026-12-01T00:00:00.000Z",
-			updatedAt: "2026-12-01T00:00:00.000Z",
-		},
+		documentCount: count(i),
+		memoryCount: count(i),
+		system: { createdAt: updatedAt, updatedAt },
 	}))
 	const fetchSpy = vi
 		.spyOn(globalThis, "fetch")
@@ -50,8 +53,8 @@ async function connectWithNamespaces(
 				pagination: {
 					currentPage: page,
 					limit,
-					totalItems: total,
-					totalPages: Math.ceil(total / limit),
+					totalItems: claimedTotal,
+					totalPages: Math.ceil(claimedTotal / limit),
 				},
 			})
 		})
@@ -160,16 +163,19 @@ it("follows the next-page hint with a smaller limit to every space", async () =>
 	}
 })
 
-it("returns a default page of 50 worst-case spaces whole, with descriptions cut to 128 bytes", async () => {
+it("returns a default page of 50 worst-case spaces whole, with descriptions cut to 116 bytes", async () => {
 	const name = (i: number) =>
 		`tenant-${String(i).padStart(3, "0")}`.padEnd(100, "z")
 	for (const [description, kept] of [
-		["汉".repeat(200), "汉".repeat(37)],
-		['"quoted"\n'.repeat(200), `${'"quoted"\n'.repeat(9)}"qu`],
-		["\u0001".repeat(200), "\u0001".repeat(18)],
+		["汉".repeat(200), "汉".repeat(33)],
+		['"quoted"\n'.repeat(200), `${'"quoted"\n'.repeat(8)}"qu`],
+		["\u0001".repeat(200), "\u0001".repeat(16)],
 	]) {
 		const { call, close } = await connectWithNamespaces(120, description, {
 			name,
+			count: () => Number.MAX_SAFE_INTEGER,
+			updatedAt: "+275760-09-13T00:00:00.000Z",
+			claimedTotal: Number.MAX_SAFE_INTEGER,
 		})
 		try {
 			for (const args of [{}, { page: 1 }]) {
@@ -215,6 +221,21 @@ it("returns an empty first page when the account has no spaces", async () => {
 			totalItems: 0,
 			totalPages: 0,
 		})
+	} finally {
+		await close()
+	}
+})
+
+it("rejects a space key that is not valid text instead of changing it", async () => {
+	const { call, close } = await connectWithNamespaces(3, null, {
+		name: (i) => (i === 1 ? "bad-\uD800" : `space-${i}`),
+	})
+	try {
+		const { result, text } = await call({})
+		expect(result.isError).toBe(true)
+		expect(text).toBe(
+			"Error: The API returned a space key that is not valid text.",
+		)
 	} finally {
 		await close()
 	}
