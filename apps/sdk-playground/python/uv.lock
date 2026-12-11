@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 
 [[package]]
@@ -1164,24 +1164,22 @@ wheels = [
 
 [[package]]
 name = "supermemory"
-version = "3.56.0"
+version = "5.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio" },
-    { name = "distro" },
     { name = "httpx" },
     { name = "pydantic" },
-    { name = "sniffio" },
+    { name = "pydantic-core" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/43/3a7619a697554555d37254bd1e63ff2bf1262bae8ab569eba57f823af3e4/supermemory-3.56.0.tar.gz", hash = "sha256:3cceb35465e79762c2213a56d2d17b38c554924ba19fd29e24ce09701f4b377d", size = 175386, upload-time = "2026-07-24T16:29:16.695Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/26/b1cf2715a7c47404ce3218192b9f25ede496ae740867cb63ac2f13cda2a9/supermemory-5.0.1.tar.gz", hash = "sha256:1d7088fa4e01d756334d8d16924b959af4680d2be9b23e16f11b6df4d642aea8", size = 302762, upload-time = "2026-10-26T02:25:47.011Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/2a/0d8ac89c73f540caa38ced4df3b824abae11481243c60f6ef750103c973d/supermemory-3.56.0-py3-none-any.whl", hash = "sha256:334e5cd1a8743ed9b90aa25ad0e63266f6376b4d44d5bdfc5cc4f15fc19d72f9", size = 156297, upload-time = "2026-07-24T16:29:15.491Z" },
+    { url = "https://files.pythonhosted.org/packages/81/ae/0d5b2c9f495ca24a4b42c66823de53d13a15432d04f67ecd84f3b2bdb011/supermemory-5.0.1-py3-none-any.whl", hash = "sha256:462b87e91f156840576066fbea3ea64aad455d232710e087d44885c6b19e3e09", size = 267537, upload-time = "2026-10-26T02:25:45.587Z" },
 ]
 
 [[package]]
 name = "supermemory-openai-sdk"
-version = "1.0.11"
+version = "1.2.0"
 source = { editable = "../../../packages/openai-sdk-python" }
 dependencies = [
     { name = "openai" },
@@ -1200,7 +1198,7 @@ requires-dist = [
     { name = "aiohttp", marker = "extra == 'async'", specifier = ">=3.14.4" },
     { name = "openai", specifier = ">=1.102.0" },
     { name = "requests", specifier = ">=2.25.0" },
-    { name = "supermemory", specifier = ">=3.50.0,<5" },
+    { name = "supermemory", specifier = ">=5.0.0,<6" },
     { name = "typing-extensions", specifier = ">=4.0.0" },
 ]
 provides-extras = ["async"]
