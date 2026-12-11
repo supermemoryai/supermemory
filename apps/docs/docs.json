@@ -299,6 +299,7 @@
 							"integrations/langchain",
 							"integrations/crewai",
 							"integrations/agno",
+							"integrations/pydantic-ai",
 							"integrations/memory-graph",
 							"integrations/claude-memory",
 							"integrations/pipecat",

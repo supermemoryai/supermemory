@@ -203,6 +203,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [LangChain](https://supermemory.ai/docs/integrations/langchain.md): Build AI agents with persistent memory using LangChain and Supermemory
 - [CrewAI](https://supermemory.ai/docs/integrations/crewai.md): Add persistent memory to CrewAI agents with Supermemory
 - [Agno](https://supermemory.ai/docs/integrations/agno.md): Add persistent memory to Agno agents with Supermemory
+- [Pydantic AI](https://supermemory.ai/docs/integrations/pydantic-ai.md): Add persistent memory to Pydantic AI agents with Supermemory. supermemory-pydantic-ai is a Pydantic AI capability on v5 and takes `namespace`.
 - [Memory Graph](https://supermemory.ai/docs/integrations/memory-graph.md): A React component that draws your Supermemory documents, memories and their connections as an interactive graph, with install steps, props and examples.
 - [Claude Memory Tool](https://supermemory.ai/docs/integrations/claude-memory.md): Use Supermemory as the backend for Claude's memory tool in the Anthropic API, so the memory files Claude creates and edits persist across conversations.
 - [Pipecat](https://supermemory.ai/docs/integrations/pipecat.md): Integrate Supermemory with Pipecat for conversational memory in voice AI agents
