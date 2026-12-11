@@ -1623,6 +1623,104 @@ class TestCacheSafeTurns:
             )
         ]
 
+    def test_stream_without_choice_zero_does_not_save_an_empty_reply(self):
+        chunk = self._chunks()[0]
+        chunk.choices[0].index = 1
+        finish = Mock()
+        assert list(
+            SupermemoryOpenAIWrapper._observed_stream(iter([chunk]), finish)
+        ) == [chunk]
+        finish.assert_not_called()
+
+    @pytest.mark.parametrize("primary_calls_tool", [False, True])
+    def test_stream_capture_follows_choice_zero(self, primary_calls_tool):
+        import json
+        import httpx
+
+        def choice(index, delta, reason=None):
+            return {"index": index, "delta": delta, "finish_reason": reason}
+
+        tool = {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "weather", "arguments": "{}"},
+                }
+            ]
+        }
+        events = [
+            [choice(0, {"role": "assistant", "content": "It is "})],
+            [
+                choice(1, {"role": "assistant", "content": "Cloudy."}),
+                choice(0, {"content": "sunny"}),
+            ],
+            [choice(1, {}, "stop")],
+            [
+                choice(
+                    0,
+                    tool if primary_calls_tool else {"content": "."},
+                    "tool_calls" if primary_calls_tool else "stop",
+                )
+            ],
+            [],
+        ]
+        body = (
+            "".join(
+                "data: "
+                + json.dumps(
+                    {
+                        "id": "stream",
+                        "object": "chat.completion.chunk",
+                        "created": 1,
+                        "model": "test",
+                        "choices": choices,
+                    }
+                )
+                + "\n\n"
+                for choices in events
+            )
+            + "data: [DONE]\n\n"
+        )
+        transport = httpx.MockTransport(
+            lambda _: httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, text=body
+            )
+        )
+        upload = AsyncMock()
+        with OpenAI(
+            api_key="test", http_client=httpx.Client(transport=transport)
+        ) as client, patch(
+            "supermemory_openai.middleware.supermemory_profile_search",
+            new=AsyncMock(side_effect=_recall_response),
+        ), patch(
+            "supermemory_openai.middleware.add_memory_tool", new=upload
+        ):
+            wrapped = self._wrap(client, add_memory="always")
+            response = wrapped.chat.completions.create(
+                model="test",
+                messages=[{"role": "user", "content": "Weather?"}],
+                n=2,
+                stream=True,
+            )
+            assert [[c.index for c in chunk.choices] for chunk in response] == [
+                [0],
+                [1, 0],
+                [1],
+                [0],
+                [],
+            ]
+            wrapped.wait_for_background_captures()
+
+        if primary_calls_tool:
+            upload.assert_not_awaited()
+        else:
+            upload.assert_awaited_once()
+            assert (
+                upload.await_args.args[2] == "User: Weather?\n\nAssistant: It is sunny."
+            )
+
     def test_stream_closed_at_the_stop_chunk_is_saved_once(self, mock_openai_client):
         stream = Stream.__new__(Stream)
         stream._iterator = iter(self._chunks())

@@ -367,8 +367,10 @@ class _StreamedReply:
         self._saved = False
 
     def observe(self, chunk: Any) -> None:
-        choices = getattr(chunk, "choices", None)
-        choice = choices[0] if choices else None
+        # Chunks can interleave alternatives or list choice zero after another choice.
+        choice = next((c for c in chunk.choices if c.index == 0), None)
+        if choice is None:
+            return
         delta = getattr(choice, "delta", None)
         if delta is not None:
             self._text.append(getattr(delta, "content", None) or "")
@@ -380,7 +382,7 @@ class _StreamedReply:
             self.end()
 
     def end(self) -> None:
-        if self._called_tool or self._saved:
+        if self._called_tool or self._saved or not self._text:
             return
         self._saved = True
         self._finish("".join(self._text))
