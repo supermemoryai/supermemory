@@ -25,6 +25,16 @@ export interface SupermemoryVoltAgent extends SupermemoryBaseOptions {
 	id: string
 
 	/**
+	 * Use the configured `namespace` for every request, even when the request names a user.
+	 *
+	 * By default, a request that names its user (`userId` on the agent call, or
+	 * `memory.userId`) recalls and saves memories in that user's namespace, so one agent
+	 * instance can serve many users. Set this when the agent's users deliberately share one
+	 * memory space (for example a team or org namespace). Default: false.
+	 */
+	sharedNamespace?: boolean
+
+	/**
 	 * Threshold / sensitivity for memory selection. 0 is least sensitive (returns
 	 * most memories, more results), 1 is most sensitive (returns fewer memories,
 	 * more accurate results). When omitted, the selected backend route applies

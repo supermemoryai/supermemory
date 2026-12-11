@@ -19,6 +19,9 @@ import {
 	validateApiKey,
 	buildTurnRecall,
 	replaceMemoryContext,
+	requestId,
+	resolveRequestNamespace,
+	scopedConversationKey,
 	stripMemoryContext,
 	turnKey,
 	turnKeys,
@@ -33,7 +36,10 @@ import {
 	addConversation,
 	type ConversationMessage,
 } from "../conversations-client"
-import { MASTRA_THREAD_ID_KEY } from "@mastra/core/request-context"
+import {
+	MASTRA_RESOURCE_ID_KEY,
+	MASTRA_THREAD_ID_KEY,
+} from "@mastra/core/request-context"
 import type {
 	SupermemoryMastraOptions,
 	Processor,
@@ -41,6 +47,7 @@ import type {
 	ProcessInputResult,
 	ProcessOutputResultArgs,
 	MastraDBMessage,
+	MessageList,
 	RequestContext,
 } from "./types"
 
@@ -49,6 +56,7 @@ import type {
  */
 interface ProcessorContext {
 	namespace: string
+	sharedNamespace: boolean
 	id: string
 	apiKey: string
 	baseUrl: string
@@ -70,6 +78,7 @@ function createProcessorContext(
 
 	return {
 		namespace: options.namespace,
+		sharedNamespace: options.sharedNamespace ?? false,
 		id: options.id,
 		apiKey,
 		baseUrl,
@@ -81,24 +90,54 @@ function createProcessorContext(
 }
 
 /**
- * Gets the effective id from RequestContext (if provided) or falls back to context.
- * Per-request thread ID takes precedence to support dynamic per-conversation IDs in server setups.
+ * Where one request's memories live: the requesting user's namespace and the conversation's id.
  */
-function getEffectiveId(
+interface RequestScope {
+	namespace: string
+	id: string
+}
+
+/**
+ * Reads the requesting user and thread the way Mastra does: the reserved RequestContext keys
+ * first, then the resourceId and threadId the agent call was given (`memory.resource` and
+ * `memory.thread`), which Mastra keeps on the MessageList.
+ */
+function getRequestIds(
+	requestContext?: RequestContext,
+	messageList?: MessageList,
+): { resourceId?: string; threadId?: string } {
+	let resourceId = requestId(requestContext?.get(MASTRA_RESOURCE_ID_KEY))
+	let threadId = requestId(requestContext?.get(MASTRA_THREAD_ID_KEY))
+	if ((resourceId === undefined || threadId === undefined) && messageList) {
+		const memoryInfo =
+			typeof messageList.serialize === "function"
+				? messageList.serialize().memoryInfo
+				: undefined
+		resourceId ??= requestId(memoryInfo?.resourceId)
+		threadId ??= requestId(memoryInfo?.threadId)
+	}
+	return { resourceId, threadId }
+}
+
+/**
+ * Resolves the namespace and conversation id for one request. Per-request values take
+ * precedence over the construction-time `namespace` and `id`, so one agent instance can serve
+ * many users; with `sharedNamespace` every request uses the configured namespace.
+ */
+async function getRequestScope(
 	ctx: ProcessorContext,
 	requestContext?: RequestContext,
-): string {
-	// Per-request thread ID takes precedence over construction-time id
-	if (requestContext) {
-		const threadId = requestContext.get(MASTRA_THREAD_ID_KEY) as
-			| string
-			| undefined
-		if (threadId) {
-			return threadId
-		}
+	messageList?: MessageList,
+): Promise<RequestScope> {
+	const { resourceId, threadId } = getRequestIds(requestContext, messageList)
+	return {
+		namespace: await resolveRequestNamespace({
+			namespace: ctx.namespace,
+			sharedNamespace: ctx.sharedNamespace,
+			userId: resourceId,
+		}),
+		id: threadId ?? ctx.id,
 	}
-	// Fall back to construction-time id
-	return ctx.id
 }
 
 const messageText = (message: MastraDBMessage): string => {
@@ -192,12 +231,15 @@ export class SupermemoryInputProcessor implements Processor {
 			role: message.role,
 			text: messageText(message),
 		}))
-		const memory = this.turns.for(getEffectiveId(this.ctx, requestContext))
+		const scope = await getRequestScope(this.ctx, requestContext, messageList)
+		const memory = this.turns.for(
+			scopedConversationKey(scope.namespace, scope.id),
+		)
 		const query = turnKey(messageText(latest))
 		await memory.recall(
 			keys.get(latest) as string,
 			buildTurnRecall({
-				namespace: this.ctx.namespace,
+				namespace: scope.namespace,
 				query,
 				mode: this.ctx.mode,
 				baseUrl: this.ctx.baseUrl,
@@ -285,15 +327,15 @@ export class SupermemoryOutputProcessor implements Processor {
 	async processOutputResult(
 		args: ProcessOutputResultArgs,
 	): Promise<MastraDBMessage[]> {
-		const { messages, requestContext } = args
+		const { messages, messageList, requestContext } = args
 
 		if (this.ctx.addMemory !== "always") {
 			return messages
 		}
 
-		const effectiveId = getEffectiveId(this.ctx, requestContext)
-
 		try {
+			const scope = await getRequestScope(this.ctx, requestContext, messageList)
+
 			const conversationMessages = this.convertToConversationMessages(messages)
 
 			if (conversationMessages.length === 0) {
@@ -302,17 +344,17 @@ export class SupermemoryOutputProcessor implements Processor {
 			}
 
 			const response = await addConversation({
-				id: effectiveId,
+				id: scope.id,
 				messages: conversationMessages,
-				namespace: this.ctx.namespace,
+				namespace: scope.namespace,
 				apiKey: this.ctx.apiKey,
 				baseUrl: this.ctx.baseUrl,
 				source: "tools-mastra",
 			})
 
 			this.ctx.logger.info("Conversation saved successfully", {
-				namespace: this.ctx.namespace,
-				id: effectiveId,
+				namespace: scope.namespace,
+				id: scope.id,
 				messageCount: conversationMessages.length,
 				responseId: response.id,
 			})
