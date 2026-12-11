@@ -204,7 +204,7 @@ The `namespaces.*` SDK methods read and change a namespace itself, as opposed to
 
 `supportingContext` is what v3/v4 called `entityContext`. The legacy "merge" operation is now a delete with `moveTo`, one source namespace per request.
 
-Namespace deletion and moves require an org admin or owner with write access to the source namespace; moves also require write access to the destination. A move answers `409` with `code: "namespace_move_unsafe"` and changes nothing when the source has chat threads, member or access grants, or settings the destination doesn't share, such as a different `supportingContext`; remove or copy those first. The default `sm_project_default` namespace cannot be permanently deleted. See [deletion scope and erasure limits](/overview/security).
+Namespace deletion and moves require an org admin or owner with write access to the source namespace; moves also require write access to the destination. See [Renaming a namespace](#renaming-a-namespace) for when a move returns `409`. The default `sm_project_default` namespace cannot be permanently deleted. See [deletion scope and erasure limits](/overview/security).
 
 <CodeGroup>
 
