@@ -125,7 +125,7 @@ const claudePrompt = (data: MemoryPromptData) => `
 </context>
 `.trim()
 
-const model = withSupermemory(anthropic("claude-3-sonnet"), {
+const model = withSupermemory(anthropic("claude-sonnet-5-5"), {
   namespace: "user-123",
   id: "conv-1",
   mode: "full",
@@ -184,7 +184,7 @@ import { supermemoryTools } from "@supermemory/tools/ai-sdk"
 const anthropic = createAnthropic({ apiKey: "YOUR_ANTHROPIC_KEY" })
 
 const result = await streamText({
-  model: anthropic("claude-3-sonnet"),
+  model: anthropic("claude-sonnet-5-5"),
   prompt: "Remember that my name is Alice",
   tools: supermemoryTools("YOUR_SUPERMEMORY_KEY")
 })
@@ -207,7 +207,7 @@ const result = await streamText({
 
 ```typescript
 const result = await streamText({
-  model: anthropic("claude-3-sonnet"),
+  model: anthropic("claude-sonnet-5-5"),
   prompt: "Remember that I'm allergic to peanuts",
   tools: supermemoryTools("API_KEY")
 })
