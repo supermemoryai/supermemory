@@ -1,25 +1,13 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { McpServer } from "@modelcontextprotocol/server"
 import { afterEach, expect, it, vi } from "vitest"
-import { listSpacesOutputSchema } from "../../shared/types"
 import { SupermemoryClient } from "../client"
 import * as getDocument from "./get-document"
 import * as listNamespaces from "./list-namespaces"
-import { getDocumentOutputSchema } from "./output-schemas"
+import releasedTools from "./released-tools.json"
 import { errorResult } from "./types"
 
 const baseUrl = "http://api.example.test"
-
-const releasedListSpacesOutput = listSpacesOutputSchema.pick({
-	spaces: true,
-	count: true,
-})
-const releasedGetDocumentOutput = getDocumentOutputSchema.extend({
-	document: getDocumentOutputSchema.shape.document.omit({
-		contentLength: true,
-		nextOffset: true,
-	}),
-})
 
 type Message = { id?: string | number; method?: string }
 
@@ -37,52 +25,20 @@ async function connectWithReleasedDefinitions() {
 	listNamespaces.register({ ...deps, server: current } as never)
 	getDocument.register({ ...deps, server: current } as never)
 
-	const released = new McpServer({ name: "released", version: "1" })
-	const unused = async () => ({ content: [] })
-	released.registerTool(
-		"list_spaces",
-		{
-			inputSchema: releasedListSpacesOutput.pick({}),
-			outputSchema: releasedListSpacesOutput,
-		},
-		unused,
-	)
-	released.registerTool(
-		"get_document",
-		{
-			inputSchema: releasedGetDocumentOutput.pick({ namespace: true }),
-			outputSchema: releasedGetDocumentOutput,
-		},
-		unused,
-	)
-
 	const [clientSide, proxyFront] = InMemoryTransport.createLinkedPair()
 	const [currentBack, currentServerSide] = InMemoryTransport.createLinkedPair()
-	const [releasedBack, releasedServerSide] =
-		InMemoryTransport.createLinkedPair()
 	await current.connect(currentServerSide)
-	await released.connect(releasedServerSide)
-	const dropReleasedReplies = new Set<string | number>()
 	proxyFront.onmessage = (message) => {
 		const { id, method } = message as Message
-		if (method === "tools/list") return void releasedBack.send(message)
-		if (method === "initialize" || method?.startsWith("notifications/")) {
-			if (id !== undefined) dropReleasedReplies.add(id)
-			void releasedBack.send(message)
-		}
-		void currentBack.send(message)
+		if (method !== "tools/list") return void currentBack.send(message)
+		void proxyFront.send({
+			jsonrpc: "2.0",
+			id: id ?? 0,
+			result: { tools: releasedTools },
+		})
 	}
 	currentBack.onmessage = (message) => void proxyFront.send(message)
-	releasedBack.onmessage = (message) => {
-		const { id } = message as Message
-		if (id !== undefined && dropReleasedReplies.delete(id)) return
-		void proxyFront.send(message)
-	}
-	await Promise.all([
-		proxyFront.start(),
-		currentBack.start(),
-		releasedBack.start(),
-	])
+	await Promise.all([proxyFront.start(), currentBack.start()])
 
 	const client = new Client({ name: "cached", version: "1" })
 	await client.connect(clientSide)
@@ -100,7 +56,7 @@ it("keeps the released result shapes for calls without paging arguments", async 
 		const url = new URL(new Request(input, init).url)
 		if (url.pathname === "/ns") {
 			return Response.json({
-				namespaces: Array.from({ length: 100 }, (_, i) => ({
+				namespaces: Array.from({ length: 50 }, (_, i) => ({
 					id: `id-${i}`,
 					namespace: `space-${i}`,
 					description: null,
@@ -110,9 +66,9 @@ it("keeps the released result shapes for calls without paging arguments", async 
 				})),
 				pagination: {
 					currentPage: 1,
-					limit: 100,
+					limit: 50,
 					totalItems: 150,
-					totalPages: 2,
+					totalPages: 3,
 				},
 			})
 		}
@@ -136,8 +92,11 @@ it("keeps the released result shapes for calls without paging arguments", async 
 		const spaces = await client.callTool({ name: "list_spaces", arguments: {} })
 		expect(spaces.isError).toBeFalsy()
 		expect(spaces.structuredContent).not.toHaveProperty("pagination")
+		await expect(
+			client.callTool({ name: "list_spaces", arguments: { page: 1 } }),
+		).rejects.toThrow()
 		expect((spaces.content as { text: string }[])[0]?.text).toContain(
-			"call list_spaces with page: 2, limit: 100",
+			"call list_spaces with page: 2, limit: 50",
 		)
 
 		const document = await client.callTool({
@@ -145,9 +104,11 @@ it("keeps the released result shapes for calls without paging arguments", async 
 			arguments: { documentId: "doc-1" },
 		})
 		expect(document.isError).toBeFalsy()
-		const { document: shown } = releasedGetDocumentOutput.parse(
-			document.structuredContent,
-		)
+		const shown = (
+			document.structuredContent as {
+				document: { content: string; contentTruncated: boolean }
+			}
+		).document
 		expect(shown.contentTruncated).toBe(true)
 		expect(content.startsWith(shown.content ?? "")).toBe(true)
 		expect(document.structuredContent).not.toHaveProperty("document.nextOffset")

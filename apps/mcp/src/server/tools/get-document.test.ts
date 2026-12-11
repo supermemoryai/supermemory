@@ -4,7 +4,12 @@ import { afterEach, expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
 import { register } from "./get-document"
 import { getDocumentOutputSchema } from "./output-schemas"
-import { errorResult, MAX_RESULT_CHARS } from "./types"
+import {
+	errorResult,
+	jsonByteLength,
+	MAX_RESULT_CHARS,
+	MAX_STRUCTURED_BYTES,
+} from "./types"
 
 const baseUrl = "http://api.example.test"
 
@@ -54,24 +59,24 @@ async function connectWithDocument(
 		})
 		const text = (result.content as { text: string }[])[0]?.text ?? ""
 		const size = JSON.stringify(result).length
-		return { result, text, size }
+		const bytes = jsonByteLength(result.structuredContent)
+		return { result, text, size, bytes }
 	}
 	const readAll = async () => {
 		let read = ""
 		let offset: number | null = 0
 		const slices: string[] = []
 		while (offset !== null) {
-			const { result, text, size } = await call({ offset })
+			const { result, text, size, bytes } = await call({ offset })
 			expect(result.isError).toBeFalsy()
 			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+			expect(bytes).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES)
 			const { document } = getDocumentOutputSchema.parse(
 				result.structuredContent,
 			)
 			expect(document.contentLength).toBe(content?.length)
 			expect(document.contentTruncated).toBe(document.nextOffset !== null)
-			expect(
-				new TextEncoder().encode(document.content ?? "").length,
-			).toBeLessThanOrEqual(24_000)
+			expect(document.content?.isWellFormed()).toBe(true)
 			if (document.nextOffset != null) {
 				expect(document.nextOffset).toBe(
 					offset + (document.content?.length ?? 0),
@@ -81,6 +86,9 @@ async function connectWithDocument(
 				)
 			} else {
 				expect(text).toContain("End of document.")
+			}
+			if (document.nextOffset != null) {
+				expect(bytes).toBeGreaterThan(MAX_STRUCTURED_BYTES - 40)
 			}
 			slices.push(document.content ?? "")
 			read += document.content ?? ""
@@ -146,15 +154,11 @@ it("never splits an emoji across parts and starts an offset inside one a unit ea
 	}
 })
 
-it("cuts a Chinese document into parts of at most 24,000 bytes on character boundaries", async () => {
+it("reads a Chinese document in full parts on character boundaries", async () => {
 	const full = "汉字，中文。".repeat(15_000)
 	const { readAll, close } = await connectWithDocument(full)
 	try {
-		const { read, slices } = await readAll()
-		expect(read).toBe(full)
-		for (const slice of slices.slice(0, -1)) {
-			expect(new TextEncoder().encode(slice).length).toBe(24_000)
-		}
+		expect((await readAll()).read).toBe(full)
 	} finally {
 		await close()
 	}
@@ -170,12 +174,14 @@ it("returns nextOffset from a first call with offset 0, and the released shape w
 		expect(paged).toMatchObject({
 			contentTruncated: true,
 			contentLength: 30_000,
-			nextOffset: 24_000,
+			nextOffset: paged.content?.length,
 		})
+		expect(paged.content?.length).toBeGreaterThan(23_000)
 		const plain = getDocumentOutputSchema.parse(
 			(await call({})).result.structuredContent,
 		).document
-		expect(plain.content).toBe("p".repeat(24_000))
+		expect(plain.content).toBe("p".repeat(plain.content?.length ?? 0))
+		expect(plain.content?.length).toBeGreaterThan(23_000)
 		expect(plain.contentTruncated).toBe(true)
 		expect(plain).not.toHaveProperty("nextOffset")
 		expect(plain).not.toHaveProperty("contentLength")
@@ -184,13 +190,45 @@ it("returns nextOffset from a first call with offset 0, and the released shape w
 	}
 })
 
-it("returns the short error for content that more than quadruples when escaped", async () => {
-	const { call, close } = await connectWithDocument("\u0001".repeat(50_000))
+it("budgets escaped JSON, so control characters and a terminal spinner read in full", async () => {
+	const spinner = Array.from(
+		{ length: 10_000 },
+		(_, i) => `\r\u001b[K${"|/-\\"[i % 4]}`,
+	).join("")
+	for (const full of ["\u0001".repeat(50_000), spinner]) {
+		const { readAll, close } = await connectWithDocument(full)
+		try {
+			expect((await readAll()).read).toBe(full)
+		} finally {
+			await close()
+			vi.restoreAllMocks()
+		}
+	}
+})
+
+it("leaves room for content after a long escaped summary and title", async () => {
+	const full = '"Y","N",'.repeat(20_000)
+	const { readAll, call, close } = await connectWithDocument(full, {
+		summary: "\u0001".repeat(4_000),
+		title: "汉".repeat(1_000),
+	})
 	try {
-		const { result, size, text } = await call({ offset: 0 })
-		expect(result.isError).toBe(true)
-		expect(text).toContain("too large to return")
-		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		expect((await readAll()).read).toBe(full)
+		const { document } = getDocumentOutputSchema.parse(
+			(await call({})).result.structuredContent,
+		)
+		expect(document.title).toBe(`${"汉".repeat(161)} ... [truncated]`)
+		expect(document.summary).toBe(`${"\u0001".repeat(664)} ... [truncated]`)
+	} finally {
+		await close()
+	}
+})
+
+it("replaces lone surrogates so every part is well-formed and offsets still line up", async () => {
+	const full = `${"a".repeat(23_997)}\uD800A\uDC00${"b".repeat(30_000)}`
+	const { readAll, close } = await connectWithDocument(full)
+	try {
+		expect((await readAll()).read).toBe(full.toWellFormed())
 	} finally {
 		await close()
 	}
@@ -201,7 +239,8 @@ it("returns whitespace-only content instead of reporting it absent", async () =>
 	try {
 		const { result } = await call({ offset: 0 })
 		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
-		expect(document.content?.length).toBeGreaterThan(0)
+		expect(document.content).toBe(" ".repeat(document.nextOffset ?? 0))
+		expect(document.nextOffset).toBeGreaterThan(23_000)
 		expect(document.contentLength).toBe(70_001)
 	} finally {
 		await close()
@@ -228,9 +267,14 @@ it("returns a short document whole, without a paging note", async () => {
 it("refuses an offset past the end of the content", async () => {
 	const { call, close } = await connectWithDocument("Short note.")
 	try {
-		const { result, text } = await call({ offset: 11 })
-		expect(result.isError).toBe(true)
-		expect(text).toContain("Offset 11 is past the end")
+		for (const offset of [11, 12]) {
+			const { result, text } = await call({ offset })
+			expect(result.isError).toBe(true)
+			expect(text).toBe(
+				`Error: Offset ${offset} is past the end of this document's content (11 characters).`,
+			)
+		}
+		expect((await call({ offset: 10 })).result.isError).toBeFalsy()
 	} finally {
 		await close()
 	}
@@ -245,7 +289,7 @@ it("caps a result with no content and a very long title", async () => {
 		expect(result.isError).toBeFalsy()
 		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
 		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
-		expect(document.title?.length).toBeLessThanOrEqual(516)
+		expect(document.title).toBe(`${"t".repeat(484)} ... [truncated]`)
 	} finally {
 		await close()
 	}
@@ -269,10 +313,9 @@ it("caps a very long upstream error", async () => {
 		upstream: Response.json({ error: "e".repeat(140_000) }, { status: 400 }),
 	})
 	try {
-		const { result, size, text } = await call({})
+		const { result, text } = await call({})
 		expect(result.isError).toBe(true)
-		expect(text).toContain("eeee")
-		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		expect(text).toBe(`Error: ${"e".repeat(2_000)} ... [truncated]`)
 	} finally {
 		await close()
 	}
@@ -300,8 +343,9 @@ it("never returns more than the cap for random oversized fields", async () => {
 				content && random() < 0.5
 					? Math.floor(random() * content.length)
 					: undefined
-			const { size } = await call(offset === undefined ? {} : { offset })
+			const { size, bytes } = await call(offset === undefined ? {} : { offset })
 			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+			expect(bytes).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES)
 		} finally {
 			await close()
 			vi.restoreAllMocks()

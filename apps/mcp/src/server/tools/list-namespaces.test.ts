@@ -4,7 +4,12 @@ import { afterEach, expect, it, vi } from "vitest"
 import { listSpacesOutputSchema } from "../../shared/types"
 import { SupermemoryClient } from "../client"
 import { register } from "./list-namespaces"
-import { errorResult, MAX_RESULT_CHARS } from "./types"
+import {
+	errorResult,
+	jsonByteLength,
+	MAX_RESULT_CHARS,
+	MAX_STRUCTURED_BYTES,
+} from "./types"
 
 const baseUrl = "http://api.example.test"
 
@@ -14,7 +19,12 @@ async function connectWithNamespaces(
 	{
 		name = (i: number) => `space-${i}`,
 		upstream,
-	}: { name?: (i: number) => string; upstream?: Response } = {},
+		session,
+	}: {
+		name?: (i: number) => string
+		upstream?: Response
+		session?: unknown
+	} = {},
 ) {
 	const stored = Array.from({ length: total }, (_, i) => ({
 		id: `ns-id-${i}`,
@@ -53,6 +63,7 @@ async function connectWithNamespaces(
 		server,
 		getClient: () => new SupermemoryClient("fixture", undefined, baseUrl),
 		getSession: async () => {
+			if (session) return session
 			throw new Error("no session")
 		},
 		errorResult,
@@ -66,12 +77,13 @@ async function connectWithNamespaces(
 		})
 		const text = (result.content as { text: string }[])[0]?.text ?? ""
 		const size = JSON.stringify(result).length
+		const bytes = jsonByteLength(result.structuredContent)
 		const output = result.isError
 			? { spaces: [], count: 0 }
 			: listSpacesOutputSchema
 					.partial({ pagination: true })
 					.parse(result.structuredContent)
-		return { result, text, size, output }
+		return { result, text, size, bytes, output }
 	}
 	return { call, fetchSpy, close: () => client.close() }
 }
@@ -80,7 +92,7 @@ afterEach(() => {
 	vi.restoreAllMocks()
 })
 
-it("pages through more than 100 spaces to the last page", async () => {
+it("pages through 250 spaces at 50 a page to the last page", async () => {
 	const { call, close } = await connectWithNamespaces(250)
 	try {
 		const seen: string[] = []
@@ -95,11 +107,13 @@ it("pages through more than 100 spaces to the last page", async () => {
 				expect(text).not.toContain("More available")
 				break
 			}
-			expect(output.spaces).toHaveLength(100)
-			expect(text).toContain(`call list_spaces with page: ${page + 1}`)
+			expect(output.spaces).toHaveLength(50)
+			expect(text).toContain(
+				`call list_spaces with page: ${page + 1}, limit: 50.`,
+			)
 			page++
 		}
-		expect(page).toBe(3)
+		expect(page).toBe(5)
 		expect(new Set(seen).size).toBe(250)
 		expect(seen.at(-1)).toBe("space-249")
 	} finally {
@@ -146,18 +160,43 @@ it("follows the next-page hint with a smaller limit to every space", async () =>
 	}
 })
 
-it("keeps 100 spaces with long descriptions under the cap", async () => {
-	const { call, close } = await connectWithNamespaces(
-		100,
-		'"quoted"\n'.repeat(200),
-	)
-	try {
-		for (const args of [{}, { page: 1 }]) {
-			const { result, size, output } = await call(args)
-			expect(result.isError).toBeFalsy()
-			expect(output.count).toBe(100)
-			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+it("returns a default page of 50 worst-case spaces whole, with descriptions cut to 128 bytes", async () => {
+	const name = (i: number) =>
+		`tenant-${String(i).padStart(3, "0")}`.padEnd(100, "z")
+	for (const [description, kept] of [
+		["汉".repeat(200), "汉".repeat(37)],
+		['"quoted"\n'.repeat(200), `${'"quoted"\n'.repeat(9)}"qu`],
+		["\u0001".repeat(200), "\u0001".repeat(18)],
+	]) {
+		const { call, close } = await connectWithNamespaces(120, description, {
+			name,
+		})
+		try {
+			for (const args of [{}, { page: 1 }]) {
+				const { result, bytes, output } = await call(args)
+				expect(result.isError).toBeFalsy()
+				expect(output.count).toBe(50)
+				expect(output.spaces[0]?.description).toBe(`${kept} ... [truncated]`)
+				expect(bytes).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES)
+			}
+		} finally {
+			await close()
+			vi.restoreAllMocks()
 		}
+	}
+})
+
+it("returns the restart error when an explicit page is too large", async () => {
+	const { call, close } = await connectWithNamespaces(50, null, {
+		name: (i) => `${i}`.padEnd(400, "n"),
+	})
+	try {
+		const { result, text } = await call({ page: 1, limit: 50 })
+		expect(result.isError).toBe(true)
+		expect(text).toBe(
+			"Error: This page of spaces is too large to return. Call list_spaces again from page: 1 with a smaller limit, such as limit: 10.",
+		)
+		expect((await call({ page: 1, limit: 10 })).output.count).toBe(10)
 	} finally {
 		await close()
 	}
@@ -172,10 +211,28 @@ it("returns an empty first page when the account has no spaces", async () => {
 		const paged = await call({ page: 1 })
 		expect(paged.output.pagination).toEqual({
 			currentPage: 1,
-			limit: 100,
+			limit: 50,
 			totalItems: 0,
 			totalPages: 0,
 		})
+	} finally {
+		await close()
+	}
+})
+
+it("caps an empty first page that names an enormous session space", async () => {
+	const { call, close } = await connectWithNamespaces(0, null, {
+		session: {
+			user: { id: "user-1" },
+			accessType: "full",
+			scope: { type: "scoped", permission: "write", tag: "q".repeat(140_000) },
+		},
+	})
+	try {
+		const { result, size, text } = await call({})
+		expect(result.isError).toBe(true)
+		expect(text).toContain("too large")
+		expect(size).toBeLessThan(1_000)
 	} finally {
 		await close()
 	}
@@ -200,10 +257,9 @@ it("caps a very long upstream error", async () => {
 		upstream: Response.json({ error: "e".repeat(140_000) }, { status: 400 }),
 	})
 	try {
-		const { result, size, text } = await call({})
+		const { result, text } = await call({})
 		expect(result.isError).toBe(true)
-		expect(text).toContain("eeee")
-		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		expect(text).toBe(`Error: ${"e".repeat(2_000)} ... [truncated]`)
 	} finally {
 		await close()
 	}
@@ -228,8 +284,9 @@ it("never returns more than the cap for random oversized fields", async () => {
 			{ name: (i) => `${i}-${text(nameChars)}` },
 		)
 		try {
-			const { size } = await call(random() < 0.5 ? {} : { page: 1 })
+			const { size, bytes } = await call(random() < 0.5 ? {} : { page: 1 })
 			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+			expect(bytes).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES)
 		} finally {
 			await close()
 			vi.restoreAllMocks()

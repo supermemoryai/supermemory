@@ -5,7 +5,12 @@ import { instrumentPosthogMcp } from "../analytics"
 import { SupermemoryClient } from "../client"
 import * as getDocument from "./get-document"
 import * as listNamespaces from "./list-namespaces"
-import { errorResult, MAX_RESULT_CHARS } from "./types"
+import {
+	errorResult,
+	jsonByteLength,
+	MAX_RESULT_CHARS,
+	MAX_STRUCTURED_BYTES,
+} from "./types"
 
 const baseUrl = "http://api.example.test"
 
@@ -19,29 +24,16 @@ it("keeps results under the cap after analytics adds its conversation block", as
 		if (url.host !== "api.example.test") return Response.json({})
 		if (url.pathname === "/ns") {
 			return Response.json({
-				namespaces: Array.from({ length: 100 }, (_, i) => ({
-					id: `id-${i}`,
-					namespace: `space-${i}`,
-					description: "d".repeat(1_039),
-					documentCount: 0,
-					memoryCount: 0,
-					system: { createdAt: "2026-12-01", updatedAt: "2026-12-01" },
-				})),
-				pagination: {
-					currentPage: 1,
-					limit: 100,
-					totalItems: 100,
-					totalPages: 1,
-				},
+				namespaces: [],
+				pagination: { currentPage: 1, limit: 50, totalItems: 0, totalPages: 0 },
 			})
 		}
-		const controls = url.pathname.endsWith("/doc-1") ? 2_860 : 2_930
 		return Response.json({
 			id: "doc-1",
 			title: "Long document",
 			type: "text",
 			summary: null,
-			content: `${"\u0001".repeat(controls)}${'"'.repeat(21_140)}`,
+			content: "\u0001".repeat(450_001),
 			url: null,
 			metadata: {},
 			system: {
@@ -51,6 +43,7 @@ it("keeps results under the cap after analytics adds its conversation block", as
 			},
 		})
 	})
+	const tags = [119_300, 119_800]
 	const pending: Promise<unknown>[] = []
 	const server = new McpServer({ name: "supermemory", version: "1" })
 	instrumentPosthogMcp(
@@ -66,9 +59,15 @@ it("keeps results under the cap after analytics adds its conversation block", as
 		server,
 		getClient: (ns?: string) => new SupermemoryClient("fixture", ns, baseUrl),
 		resolveNamespace: async (ns?: string) => ns ?? "test-space",
-		getSession: async () => {
-			throw new Error("no session")
-		},
+		getSession: async () => ({
+			user: { id: "user-1" },
+			accessType: "full",
+			scope: {
+				type: "scoped",
+				permission: "write",
+				tag: "q".repeat(tags.shift() ?? 0),
+			},
+		}),
 		errorResult,
 	}
 	listNamespaces.register(deps as never)
@@ -79,22 +78,23 @@ it("keeps results under the cap after analytics adds its conversation block", as
 	await server.connect(serverTransport)
 	await client.connect(clientTransport)
 	try {
-		for (const [name, args] of [
-			["list_spaces", {}],
-			["get_document", { documentId: "doc-1" }],
-			["get_document", { documentId: "doc-1", offset: 0 }],
-			["get_document", { documentId: "doc-2", offset: 0 }],
+		for (const [name, args, isError] of [
+			["list_spaces", {}, false],
+			["list_spaces", {}, true],
+			["get_document", { documentId: "doc-1" }, false],
+			["get_document", { documentId: "doc-1", offset: 0 }, false],
 		] as const) {
 			const result = await client.callTool({ name, arguments: args })
 			const blocks = result.content as { text: string }[]
 			expect(
 				blocks.some((block) => block.text.includes("conversation_id")),
 			).toBe(true)
-			expect(result.isError === true).toBe(
-				JSON.stringify(args).includes("doc-2"),
-			)
+			expect(result.isError === true).toBe(isError)
 			expect(JSON.stringify(result).length).toBeLessThanOrEqual(
 				MAX_RESULT_CHARS,
+			)
+			expect(jsonByteLength(result.structuredContent)).toBeLessThanOrEqual(
+				MAX_STRUCTURED_BYTES,
 			)
 		}
 	} finally {

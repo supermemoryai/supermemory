@@ -1,6 +1,11 @@
 import { z } from "zod"
 import type { DocumentDetails } from "../client"
-import { compactText, type DocumentSlice, formatDocument } from "../format"
+import {
+	clipText,
+	type DocumentSlice,
+	formatDocument,
+	jsonPrefixEnd,
+} from "../format"
 import { optionalNamespaceSchema } from "../namespace"
 import {
 	legacyNamespaceInput,
@@ -12,9 +17,16 @@ import {
 	getDocumentOutputSchema,
 	type GetDocumentOutput,
 } from "./output-schemas"
-import { capResult, textContent, type ToolDeps } from "./types"
+import {
+	capResult,
+	jsonByteLength,
+	MAX_STRUCTURED_BYTES,
+	textContent,
+	type ToolDeps,
+} from "./types"
 
-const PART_BYTES = 24_000
+const TOO_LARGE =
+	"This document's details are too large to return. Use search_memory in the same space to find the passage you need."
 
 export function register(deps: ToolDeps) {
 	const inputSchema = z.object({
@@ -42,7 +54,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Get Document",
 			description:
-				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long documents come back in parts of about 24 KB: pass offset (0 on the first call) and, while nextOffset is not null, call again with offset set to nextOffset. To find one passage, use search_memory in the same space instead of reading every part. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
+				"Read one stored document by ID from one space, including its summary, available content, and memory extraction status (dreamingStatus) when available. Long documents come back in parts of up to 24 KB: pass offset (0 on the first call) and, while nextOffset is not null, call again with offset set to nextOffset. To find one passage, use search_memory in the same space instead of reading every part. Get document IDs from list_documents or from the document shown on a search_memory result. When the document is in a named space, resolve it with list_spaces and pass namespace; otherwise use the active space.",
 			inputSchema,
 			outputSchema: getDocumentOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -54,7 +66,7 @@ export function register(deps: ToolDeps) {
 				const document = await client.getDocument(args.documentId)
 				return capResult(
 					documentResult(document, namespace, args.offset),
-					"This document's details are too large to return. Use search_memory in the same space to find the passage you need.",
+					TOO_LARGE,
 				)
 			} catch (error) {
 				return deps.errorResult(error)
@@ -68,7 +80,7 @@ function documentResult(
 	namespace: string,
 	requestedOffset: number | undefined,
 ) {
-	const full = document.content || null
+	const full = document.content ? document.content.toWellFormed() : null
 	let offset = requestedOffset ?? 0
 	if (!full && offset > 0) {
 		throw new Error("This document has no content to page through.")
@@ -85,51 +97,45 @@ function documentResult(
 	) {
 		offset -= 1
 	}
-	const end = full
-		? offset +
-			new TextEncoder().encodeInto(
-				full.slice(offset, offset + PART_BYTES + 1),
-				new Uint8Array(PART_BYTES),
-			).read
-		: 0
 	const shown: DocumentDetails = {
 		...document,
-		title:
-			document.title && document.title.length > 500
-				? compactText(document.title, 500)
-				: document.title,
-		summary:
-			document.summary && document.summary.length > 4_000
-				? compactText(document.summary, 4_000)
-				: document.summary,
+		title: document.title && clipText(document.title, 500),
+		summary: document.summary && clipText(document.summary, 4_000),
 	}
-	const slice: DocumentSlice = {
-		content: full ? full.slice(offset, end) : null,
-		offset,
-		contentLength: full?.length ?? 0,
-		nextOffset: full && end < full.length ? end : null,
+	const resultFor = (end: number) => {
+		const slice: DocumentSlice = {
+			content: full ? full.slice(offset, end) : null,
+			offset,
+			contentLength: full?.length ?? 0,
+			nextOffset: full && end < full.length ? end : null,
+		}
+		const structuredContent: GetDocumentOutput = withLegacyNamespace({
+			namespace,
+			document: {
+				id: shown.id,
+				title: shown.title,
+				type: shown.type,
+				status: shown.system.status,
+				dreamingStatus: shown.system.dreamingStatus,
+				createdAt: shown.system.createdAt,
+				updatedAt: shown.system.updatedAt,
+				summary: shown.summary,
+				content: slice.content,
+				contentTruncated: slice.nextOffset !== null,
+				...(requestedOffset !== undefined && {
+					contentLength: slice.contentLength,
+					nextOffset: slice.nextOffset,
+				}),
+			},
+		})
+		return {
+			content: [textContent(formatDocument(shown, slice))],
+			structuredContent,
+		}
 	}
-	const structuredContent: GetDocumentOutput = withLegacyNamespace({
-		namespace,
-		document: {
-			id: shown.id,
-			title: shown.title,
-			type: shown.type,
-			status: shown.system.status,
-			dreamingStatus: shown.system.dreamingStatus,
-			createdAt: shown.system.createdAt,
-			updatedAt: shown.system.updatedAt,
-			summary: shown.summary,
-			content: slice.content,
-			contentTruncated: slice.nextOffset !== null,
-			...(requestedOffset !== undefined && {
-				contentLength: slice.contentLength,
-				nextOffset: slice.nextOffset,
-			}),
-		},
-	})
-	return {
-		content: [textContent(formatDocument(shown, slice))],
-		structuredContent,
-	}
+	if (!full) return resultFor(0)
+	const envelope = jsonByteLength(resultFor(offset).structuredContent)
+	const end = jsonPrefixEnd(full, offset, MAX_STRUCTURED_BYTES - envelope - 20)
+	if (end === offset) throw new Error(TOO_LARGE)
+	return resultFor(end)
 }

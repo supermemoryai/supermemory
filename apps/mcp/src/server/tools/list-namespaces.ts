@@ -1,10 +1,13 @@
 import { z } from "zod"
 import { listSpacesOutputSchema } from "../../shared/types"
-import { compactText } from "../format"
+import { clipText } from "../format"
 import { emptySpacesMessage } from "../space"
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./annotations"
 import { withLegacyNamespaces } from "./compat"
 import { capResult, textContent, type ToolDeps } from "./types"
+
+const TOO_LARGE =
+	"This page of spaces is too large to return. Call list_spaces again from page: 1 with a smaller limit, such as limit: 10."
 
 export function register(deps: ToolDeps) {
 	const inputSchema = z.object({
@@ -14,15 +17,17 @@ export function register(deps: ToolDeps) {
 			.min(1)
 			.optional()
 			.describe(
-				"Page number (1-based, default 1). Pass 1 on the first call to also get pagination, then follow it to the last page.",
+				"Page number (1-based, default 1). Pass 1 on the first call to also get pagination.",
 			),
 		limit: z
 			.number()
 			.int()
 			.min(1)
-			.max(100)
+			.max(50)
 			.optional()
-			.describe("Spaces per page (default 100, max 100)"),
+			.describe(
+				"Spaces per page (default 50, max 50). Pass the same limit on every page.",
+			),
 	})
 
 	deps.server.registerTool(
@@ -30,7 +35,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "List Spaces",
 			description:
-				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access. Up to 100 spaces come back per page: pass page (1 on the first call) and, while pagination.currentPage is below pagination.totalPages, call again with the next page.",
+				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access. Up to 50 spaces come back per page: pass page (1 on the first call) and, while pagination.currentPage is below pagination.totalPages, call again with page increased by one and the same limit.",
 			inputSchema,
 			outputSchema: listSpacesOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -40,10 +45,10 @@ export function register(deps: ToolDeps) {
 				const paged = args.page !== undefined || args.limit !== undefined
 				const { namespaces, pagination: page } = await deps
 					.getClient()
-					.listNamespacePage(args.page ?? 1, args.limit ?? 100)
+					.listNamespacePage(args.page ?? 1, args.limit ?? 50)
 				const pagination = {
 					currentPage: page.currentPage,
-					limit: page.limit ?? args.limit ?? 100,
+					limit: page.limit ?? args.limit ?? 50,
 					totalItems: page.totalItems,
 					totalPages: page.totalPages,
 				}
@@ -56,10 +61,13 @@ export function register(deps: ToolDeps) {
 							: await deps
 									.getSession()
 									.then(emptySpacesMessage, () => "No spaces found.")
-					return {
-						content: [textContent(text)],
-						structuredContent: { spaces: [], count: 0, ...pageFields },
-					}
+					return capResult(
+						{
+							content: [textContent(text)],
+							structuredContent: { spaces: [], count: 0, ...pageFields },
+						},
+						TOO_LARGE,
+					)
 				}
 
 				const lines = namespaces.map(
@@ -80,10 +88,7 @@ export function register(deps: ToolDeps) {
 				const spaces = withLegacyNamespaces(
 					namespaces.map((entry) => ({
 						namespace: entry.namespace,
-						description:
-							entry.description && entry.description.length > 200
-								? compactText(entry.description, 200)
-								: entry.description,
+						description: entry.description && clipText(entry.description, 128),
 						documentCount: entry.documentCount,
 						memoryCount: entry.memoryCount,
 						updatedAt: entry.updatedAt,
@@ -94,7 +99,7 @@ export function register(deps: ToolDeps) {
 						content: [textContent(parts.join("\n"))],
 						structuredContent: { spaces, count: spaces.length, ...pageFields },
 					},
-					"This page of spaces is too large to return. Call list_spaces with a smaller limit, such as limit: 10.",
+					TOO_LARGE,
 				)
 			} catch (error) {
 				return deps.errorResult(error)
