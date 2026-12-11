@@ -77,9 +77,17 @@ export const spaceSummarySchema = z.object({
 	updatedAt: z.string(),
 })
 
+export const paginationSchema = z.object({
+	currentPage: z.number().int().nonnegative(),
+	limit: z.number().int().nonnegative(),
+	totalItems: z.number().int().nonnegative(),
+	totalPages: z.number().int().nonnegative(),
+})
+
 export const listSpacesOutputSchema = z.object({
 	spaces: z.array(spaceSummarySchema),
 	count: z.number().int().nonnegative(),
+	pagination: paginationSchema.optional(),
 })
 
 export const memoryRelationSchema = z.enum(["updates", "extends", "derives"])
@@ -114,13 +122,6 @@ export const documentWithMemoriesSchema = z.looseObject({
 })
 
 export type DocumentWithMemories = z.infer<typeof documentWithMemoriesSchema>
-
-export const paginationSchema = z.object({
-	currentPage: z.number().int().nonnegative(),
-	limit: z.number().int().nonnegative(),
-	totalItems: z.number().int().nonnegative(),
-	totalPages: z.number().int().nonnegative(),
-})
 
 export const graphDocumentsPageSchema = z.object({
 	documents: z.array(documentWithMemoriesSchema),
