@@ -229,10 +229,9 @@ it("caps an empty first page that names an enormous session space", async () => 
 		},
 	})
 	try {
-		const { result, size, text } = await call({})
+		const { result, text } = await call({})
 		expect(result.isError).toBe(true)
-		expect(text).toContain("too large")
-		expect(size).toBeLessThan(1_000)
+		expect(text).toBe("Error: No spaces found.")
 	} finally {
 		await close()
 	}

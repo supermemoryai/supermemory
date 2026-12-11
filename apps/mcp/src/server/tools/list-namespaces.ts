@@ -66,7 +66,7 @@ export function register(deps: ToolDeps) {
 							content: [textContent(text)],
 							structuredContent: { spaces: [], count: 0, ...pageFields },
 						},
-						TOO_LARGE,
+						"No spaces found.",
 					)
 				}
 
