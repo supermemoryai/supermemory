@@ -1,5 +1,5 @@
-import type { GraphApiDocument, GraphPage } from "./api-types"
-import { graphPageToDocuments } from "./graph-page"
+import type { GraphApiDocument, GraphPage } from "./api-types.js"
+import { graphPageToDocuments } from "./graph-page.js"
 
 export type { GraphApiDocument }
 
