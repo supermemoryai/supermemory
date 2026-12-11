@@ -1,6 +1,6 @@
 import { z } from "zod"
 import type { DocumentDetails } from "../client"
-import { type DocumentSlice, documentSummary, formatDocument } from "../format"
+import { compactText, type DocumentSlice, formatDocument } from "../format"
 import { optionalNamespaceSchema } from "../namespace"
 import {
 	legacyNamespaceInput,
@@ -13,11 +13,17 @@ import {
 	type GetDocumentOutput,
 } from "./output-schemas"
 import {
+	capResults,
 	MAX_RESULT_CHARS,
 	resultChars,
 	textContent,
 	type ToolDeps,
 } from "./types"
+
+const METADATA_LIMITS = [
+	{ title: Number.POSITIVE_INFINITY, summary: 4_000 },
+	{ title: 500, summary: 500 },
+]
 
 const isHighSurrogate = (text: string, index: number) =>
 	/[\uD800-\uDBFF]/.test(text.charAt(index))
@@ -56,26 +62,26 @@ export function register(deps: ToolDeps) {
 			outputSchema: getDocumentOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
 		},
-		async (args) => {
-			try {
+		capResults(
+			deps,
+			"This document's details are too large to return. Use search_memory to find the passage you need.",
+			async (args: z.infer<typeof inputSchema>) => {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 				const document = await client.getDocument(args.documentId)
-				return documentResult(
+				return documentResults(
 					document,
 					namespace,
 					args.offset ?? 0,
 					args.offset !== undefined,
 				)
-			} catch (error) {
-				return deps.errorResult(error)
-			}
-		},
+			},
+		),
 	)
 }
 
-// Returns the longest slice from offset whose whole result, both content copies included, fits the client limit.
-function documentResult(
+// Yields the longest slice from offset that fits the cap with full metadata, then with trimmed metadata.
+function* documentResults(
 	document: DocumentDetails,
 	namespace: string,
 	offset: number,
@@ -100,55 +106,68 @@ function documentResult(
 		)
 	}
 
-	const resultFor = (end: number) => {
-		const slice: DocumentSlice = {
-			content: full ? full.slice(offset, end) : null,
-			offset,
-			contentLength: full?.length ?? 0,
-			nextOffset: full && end < full.length ? end : null,
+	for (const limits of METADATA_LIMITS) {
+		const shown: DocumentDetails = {
+			...document,
+			title:
+				document.title && document.title.length > limits.title
+					? compactText(document.title, limits.title)
+					: document.title,
+			summary:
+				document.summary == null
+					? document.summary
+					: compactText(document.summary, limits.summary),
 		}
-		const structuredContent: GetDocumentOutput = withLegacyNamespace({
-			namespace,
-			document: {
-				id: document.id,
-				title: document.title,
-				type: document.type,
-				status: document.system.status,
-				dreamingStatus: document.system.dreamingStatus,
-				createdAt: document.system.createdAt,
-				updatedAt: document.system.updatedAt,
-				summary: documentSummary(document),
-				content: slice.content,
-				contentTruncated: slice.nextOffset !== null,
-				...(paged && {
-					contentLength: slice.contentLength,
-					nextOffset: slice.nextOffset,
-				}),
-			},
-		})
-		return {
-			content: [textContent(formatDocument(document, slice))],
-			structuredContent,
+		const resultFor = (end: number) => {
+			const slice: DocumentSlice = {
+				content: full ? full.slice(offset, end) : null,
+				offset,
+				contentLength: full?.length ?? 0,
+				nextOffset: full && end < full.length ? end : null,
+			}
+			const structuredContent: GetDocumentOutput = withLegacyNamespace({
+				namespace,
+				document: {
+					id: shown.id,
+					title: shown.title,
+					type: shown.type,
+					status: shown.system.status,
+					dreamingStatus: shown.system.dreamingStatus,
+					createdAt: shown.system.createdAt,
+					updatedAt: shown.system.updatedAt,
+					summary: shown.summary,
+					content: slice.content,
+					contentTruncated: slice.nextOffset !== null,
+					...(paged && {
+						contentLength: slice.contentLength,
+						nextOffset: slice.nextOffset,
+					}),
+				},
+			})
+			return {
+				content: [textContent(formatDocument(shown, slice))],
+				structuredContent,
+			}
 		}
-	}
-	const fits = (end: number) => resultChars(resultFor(end)) <= MAX_RESULT_CHARS
+		const fits = (end: number) =>
+			resultChars(resultFor(end)) <= MAX_RESULT_CHARS
 
-	if (!full) return resultFor(0)
-	let low = offset
-	let high = Math.min(full.length, offset + MAX_RESULT_CHARS)
-	while (low < high) {
-		const middle = Math.ceil((low + high) / 2)
-		if (fits(middle)) low = middle
-		else high = middle - 1
+		if (!full || fits(full.length)) {
+			yield resultFor(full?.length ?? 0)
+			continue
+		}
+		const boundary = (end: number) =>
+			isHighSurrogate(full, end - 1) && isLowSurrogate(full, end)
+				? end - 1
+				: end
+		let low = offset
+		let high = Math.min(full.length - 1, offset + MAX_RESULT_CHARS)
+		while (low < high) {
+			const middle = Math.ceil((low + high) / 2)
+			if (fits(boundary(middle))) low = middle
+			else high = middle - 1
+		}
+		const end = boundary(low)
+		if (end > offset) yield resultFor(end)
 	}
-	let end = low
-	if (end < full.length && isHighSurrogate(full, end - 1)) {
-		end = end - 1 > offset ? end - 1 : end + 1
-	}
-	if (end === offset || !fits(end)) {
-		throw new Error(
-			"This document's title and summary are too large to return its content.",
-		)
-	}
-	return resultFor(end)
 }

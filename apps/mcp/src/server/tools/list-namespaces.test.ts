@@ -11,10 +11,14 @@ const baseUrl = "http://api.example.test"
 async function connectWithNamespaces(
 	total: number,
 	description: string | null = null,
+	{
+		name = (i: number) => `space-${i}`,
+		upstream,
+	}: { name?: (i: number) => string; upstream?: Response } = {},
 ) {
 	const stored = Array.from({ length: total }, (_, i) => ({
 		id: `ns-id-${i}`,
-		namespace: `space-${i}`,
+		namespace: name(i),
 		description,
 		documentCount: i,
 		memoryCount: 0,
@@ -28,6 +32,7 @@ async function connectWithNamespaces(
 		.mockImplementation(async (input, init) => {
 			const url = new URL(new Request(input, init).url)
 			expect(url.pathname).toBe("/ns")
+			if (upstream) return upstream.clone()
 			const page = Number(url.searchParams.get("page"))
 			const limit = Number(url.searchParams.get("limit"))
 			return Response.json({
@@ -60,18 +65,13 @@ async function connectWithNamespaces(
 			arguments: args,
 		})
 		const text = (result.content as { text: string }[])[0]?.text ?? ""
-		const size = JSON.stringify({
-			content: result.content,
-			structuredContent: result.structuredContent,
-		}).length
-		return {
-			result,
-			text,
-			size,
-			output: listSpacesOutputSchema
-				.partial({ pagination: true })
-				.parse(result.structuredContent),
-		}
+		const size = JSON.stringify(result).length
+		const output = result.isError
+			? { spaces: [], count: 0 }
+			: listSpacesOutputSchema
+					.partial({ pagination: true })
+					.parse(result.structuredContent)
+		return { result, text, size, output }
 	}
 	return { call, fetchSpy, close: () => client.close() }
 }
@@ -178,5 +178,61 @@ it("returns an empty first page when the account has no spaces", async () => {
 		})
 	} finally {
 		await close()
+	}
+})
+
+it("caps a page holding one enormous namespace name", async () => {
+	const { call, close } = await connectWithNamespaces(1, null, {
+		name: () => "n".repeat(50_000),
+	})
+	try {
+		const { result, size, text } = await call({})
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		expect(result.isError).toBe(true)
+		expect(text).toContain("too large")
+	} finally {
+		await close()
+	}
+})
+
+it("caps a very long upstream error", async () => {
+	const { call, close } = await connectWithNamespaces(0, null, {
+		upstream: Response.json({ error: "e".repeat(140_000) }, { status: 400 }),
+	})
+	try {
+		const { result, size, text } = await call({})
+		expect(result.isError).toBe(true)
+		expect(text).toContain("eeee")
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("never returns more than the cap for random oversized fields", async () => {
+	let seed = 4242
+	const random = () => {
+		seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+		return seed / 2_147_483_648
+	}
+	const pieces = ["a", " ", '"', "\\", "\n", "😀", "\u0001", "é"]
+	const text = (max: number) => {
+		const unit = pieces[Math.floor(random() * pieces.length)] ?? "a"
+		return unit.repeat(Math.floor((random() * max) / unit.length))
+	}
+	for (let run = 0; run < 25; run++) {
+		const nameChars = random() < 0.2 ? 60_000 : 300
+		const { call, close } = await connectWithNamespaces(
+			1 + Math.floor(random() * 150),
+			random() < 0.3 ? null : text(5_000),
+			{ name: (i) => `${i}-${text(nameChars)}` },
+		)
+		try {
+			const { size } = await call(random() < 0.5 ? {} : { page: 1 })
+			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		} finally {
+			await close()
+			vi.restoreAllMocks()
+		}
 	}
 })

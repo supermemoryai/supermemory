@@ -9,15 +9,20 @@ import { errorResult, MAX_RESULT_CHARS } from "./types"
 const baseUrl = "http://api.example.test"
 
 async function connectWithDocument(
-	content: string,
-	summary: string | null = null,
+	content: string | null,
+	{
+		summary = null,
+		title = "Long document",
+		upstream,
+	}: { summary?: string | null; title?: string; upstream?: Response } = {},
 ) {
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const url = new URL(new Request(input, init).url)
 		expect(url.pathname).toBe("/ns/test-space/document/doc-1")
+		if (upstream) return upstream.clone()
 		return Response.json({
 			id: "doc-1",
-			title: "Long document",
+			title,
 			type: "text",
 			summary,
 			content,
@@ -48,10 +53,7 @@ async function connectWithDocument(
 			arguments: { documentId: "doc-1", ...args },
 		})
 		const text = (result.content as { text: string }[])[0]?.text ?? ""
-		const size = JSON.stringify({
-			content: result.content,
-			structuredContent: result.structuredContent,
-		}).length
+		const size = JSON.stringify(result).length
 		return { result, text, size }
 	}
 	const readAll = async () => {
@@ -65,7 +67,7 @@ async function connectWithDocument(
 			const { document } = getDocumentOutputSchema.parse(
 				result.structuredContent,
 			)
-			expect(document.contentLength).toBe(content.length)
+			expect(document.contentLength).toBe(content?.length)
 			expect(document.contentTruncated).toBe(document.nextOffset !== null)
 			if (document.nextOffset != null) {
 				expect(document.nextOffset).toBe(
@@ -116,7 +118,9 @@ it("keeps a CSV body, which doubles when escaped, under the cap", async () => {
 
 it("keeps a document with a long summary under the cap", async () => {
 	const full = "b".repeat(200_000)
-	const { readAll, close } = await connectWithDocument(full, "s".repeat(65_000))
+	const { readAll, close } = await connectWithDocument(full, {
+		summary: "s".repeat(65_000),
+	})
 	try {
 		expect((await readAll()).read).toBe(full)
 	} finally {
@@ -176,5 +180,110 @@ it("refuses an offset past the end of the content", async () => {
 		expect(text).toContain("Offset 11 is past the end")
 	} finally {
 		await close()
+	}
+})
+
+it("caps a result with no content and a very long title", async () => {
+	const { call, close } = await connectWithDocument(null, {
+		title: "t".repeat(70_000),
+	})
+	try {
+		const { result, size } = await call({})
+		expect(result.isError).toBeFalsy()
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("caps a whitespace-only summary", async () => {
+	const { call, close } = await connectWithDocument("Short note.", {
+		summary: " ".repeat(150_000),
+	})
+	try {
+		const { result, size } = await call({})
+		expect(result.isError).toBeFalsy()
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("caps a very long upstream error", async () => {
+	const { call, close } = await connectWithDocument("unused", {
+		upstream: Response.json({ error: "e".repeat(140_000) }, { status: 400 }),
+	})
+	try {
+		const { result, size, text } = await call({})
+		expect(result.isError).toBe(true)
+		expect(text).toContain("eeee")
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("returns the rest of the document in one call when it fits", async () => {
+	const probe = await connectWithDocument("y")
+	const overhead = (await probe.call({ offset: 0 })).size - 2
+	await probe.close()
+	vi.restoreAllMocks()
+	const full = "y".repeat(Math.floor((MAX_RESULT_CHARS - overhead - 10) / 2))
+	const { call, close } = await connectWithDocument(full)
+	try {
+		const { result, size } = await call({ offset: 0 })
+		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
+		expect(document.content).toBe(full)
+		expect(document.nextOffset).toBeNull()
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("returns an emoji that fits after a very long title instead of failing", async () => {
+	const full = `😀${"x".repeat(45)}`
+	const { call, close } = await connectWithDocument(full, {
+		title: "t".repeat(59_736),
+	})
+	try {
+		const { result, size } = await call({ offset: 0 })
+		expect(result.isError).toBeFalsy()
+		const { document } = getDocumentOutputSchema.parse(result.structuredContent)
+		expect(document.content?.startsWith("😀")).toBe(true)
+		expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+	} finally {
+		await close()
+	}
+})
+
+it("never returns more than the cap for random oversized fields", async () => {
+	let seed = 1974
+	const random = () => {
+		seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+		return seed / 2_147_483_648
+	}
+	const pieces = ["a", " ", '"', "\\", "\n", "😀", "\u0001", "é"]
+	const text = (max: number) => {
+		const unit = pieces[Math.floor(random() * pieces.length)] ?? "a"
+		return unit.repeat(Math.floor((random() * max) / unit.length))
+	}
+	for (let run = 0; run < 25; run++) {
+		const content = random() < 0.2 ? null : text(300_000)
+		const { call, close } = await connectWithDocument(content, {
+			title: text(200_000),
+			summary: random() < 0.3 ? null : text(200_000),
+		})
+		try {
+			const offset =
+				content && random() < 0.5
+					? Math.floor(random() * content.length)
+					: undefined
+			const { size } = await call(offset === undefined ? {} : { offset })
+			expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS)
+		} finally {
+			await close()
+			vi.restoreAllMocks()
+		}
 	}
 })

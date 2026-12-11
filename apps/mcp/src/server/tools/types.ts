@@ -35,12 +35,41 @@ export function textContent(text: string): TextContent {
 }
 
 export const MAX_RESULT_CHARS = 120_000
+const MAX_ERROR_CHARS = 2_000
 
 export function resultChars(result: CallToolResult): number {
-	return JSON.stringify({
-		content: result.content,
-		structuredContent: result.structuredContent,
-	}).length
+	return JSON.stringify(result).length
+}
+
+// Every return of a capped tool, errors included, passes here: the first candidate under the cap wins, else a short error.
+export function capResults<Args>(
+	deps: Pick<ToolDeps, "errorResult">,
+	tooLarge: string,
+	handler: (args: Args) => Promise<Iterable<CallToolResult>>,
+): (args: Args) => Promise<CallToolResult> {
+	return async (args) => {
+		let last: CallToolResult | undefined
+		try {
+			for (const candidate of await handler(args)) {
+				if (resultChars(candidate) <= MAX_RESULT_CHARS) return candidate
+				last = candidate
+			}
+		} catch (error) {
+			last = deps.errorResult(error)
+			if (resultChars(last) <= MAX_RESULT_CHARS) return last
+		}
+		if (!last?.isError) return deps.errorResult(new Error(tooLarge))
+		const [first] = last.content
+		const text = first?.type === "text" ? first.text : ""
+		return {
+			...last,
+			content: [
+				textContent(
+					`${text.slice(0, MAX_ERROR_CHARS).replace(/[\uD800-\uDBFF]$/, "")} ... [truncated]`,
+				),
+			],
+		}
+	}
 }
 
 export const ERROR_STATUS_META_KEY = "ai.supermemory/error-status"

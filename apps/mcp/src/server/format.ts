@@ -5,7 +5,6 @@ import type {
 } from "./client"
 
 const MAX_LIST_FIELD_CHARS = 500
-const MAX_DOCUMENT_SUMMARY_CHARS = 4_000
 
 export function compactText(
 	value: string,
@@ -147,12 +146,6 @@ export interface DocumentSlice {
 	nextOffset: number | null
 }
 
-export function documentSummary(document: DocumentDetails): string | null {
-	return document.summary?.trim()
-		? compactText(document.summary, MAX_DOCUMENT_SUMMARY_CHARS)
-		: document.summary
-}
-
 export function formatDocument(
 	document: DocumentDetails,
 	slice: DocumentSlice,
@@ -172,9 +165,8 @@ export function formatDocument(
 		`Updated: ${document.system.updatedAt}`,
 	]
 
-	const summary = documentSummary(document)
-	if (summary?.trim()) {
-		parts.push("", "## Summary", summary)
+	if (document.summary?.trim()) {
+		parts.push("", "## Summary", compactText(document.summary, 4_000))
 	}
 
 	const { content, offset, contentLength, nextOffset } = slice

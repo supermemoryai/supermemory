@@ -75,6 +75,8 @@ Use the retrieval tools for different questions:
 
 Pages and slices are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and slices can mix two versions of a document.
 
+Calls without `page`, `limit` or `offset` return the same structured fields as before these arguments existed, so clients that saved the older tool list keep working. Before following a continuation, such a client must refresh its tool list, usually by reconnecting the server. Otherwise it rejects the added `pagination`, `contentLength` and `nextOffset` fields.
+
 ### Save or forget
 
 `add_memory` saves the supplied `content`. To forget an extracted fact, pass its memory ID to `forget_memory`. If a memory and its source passage have nearly identical text, search may return only the passage and its document ID. Use `list_memories` in the same namespace to look for the fact and get its memory ID. Pure SuperRAG content has no extracted memory to forget.

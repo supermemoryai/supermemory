@@ -4,44 +4,43 @@ import { compactText } from "../format"
 import { emptySpacesMessage } from "../space"
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./annotations"
 import { withLegacyNamespaces } from "./compat"
-import {
-	MAX_RESULT_CHARS,
-	resultChars,
-	textContent,
-	type ToolDeps,
-} from "./types"
+import { capResults, textContent, type ToolDeps } from "./types"
 
 const DESCRIPTION_BUDGETS = [Number.POSITIVE_INFINITY, 500, 0]
 
 export function register(deps: ToolDeps) {
+	const inputSchema = z.object({
+		page: z
+			.number()
+			.int()
+			.min(1)
+			.optional()
+			.describe(
+				"Page number (1-based, default 1). Passing page or limit also returns pagination.",
+			),
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(100)
+			.optional()
+			.describe("Spaces per page (default 100, max 100)"),
+	})
+
 	deps.server.registerTool(
 		"list_spaces",
 		{
 			title: "List Spaces",
 			description:
 				"List the spaces available to the user. Returns each space's key, description, document/memory counts, and last update. Use this first to resolve a named space before calling a space-aware tool, or when the user asks which space may contain something. The list is auto-filtered to spaces the user can access. Accounts with more spaces than one page return them over several pages: follow the page and limit named in the text.",
-			inputSchema: z.object({
-				page: z
-					.number()
-					.int()
-					.min(1)
-					.optional()
-					.describe(
-						"Page number (1-based, default 1). Passing page or limit also returns pagination.",
-					),
-				limit: z
-					.number()
-					.int()
-					.min(1)
-					.max(100)
-					.optional()
-					.describe("Spaces per page (default 100, max 100)"),
-			}),
+			inputSchema,
 			outputSchema: listSpacesOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
 		},
-		async (args) => {
-			try {
+		capResults(
+			deps,
+			"This page of spaces is too large to return. Call list_spaces with a smaller limit, such as limit: 10.",
+			async (args: z.infer<typeof inputSchema>) => {
 				const paged = args.page !== undefined || args.limit !== undefined
 				const { namespaces, pagination: page } = await deps
 					.getClient()
@@ -61,10 +60,12 @@ export function register(deps: ToolDeps) {
 							: await deps
 									.getSession()
 									.then(emptySpacesMessage, () => "No spaces found.")
-					return {
-						content: [textContent(text)],
-						structuredContent: { spaces: [], count: 0, ...pageFields },
-					}
+					return [
+						{
+							content: [textContent(text)],
+							structuredContent: { spaces: [], count: 0, ...pageFields },
+						},
+					]
 				}
 
 				const lines = namespaces.map(
@@ -104,14 +105,8 @@ export function register(deps: ToolDeps) {
 					}
 				}
 
-				const results = DESCRIPTION_BUDGETS.map(resultFor)
-				return (
-					results.find((result) => resultChars(result) <= MAX_RESULT_CHARS) ??
-					results[results.length - 1]
-				)
-			} catch (error) {
-				return deps.errorResult(error)
-			}
-		},
+				return DESCRIPTION_BUDGETS.map(resultFor)
+			},
+		),
 	)
 }
