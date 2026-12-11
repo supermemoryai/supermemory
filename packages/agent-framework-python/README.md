@@ -221,6 +221,12 @@ SupermemoryMiddlewareOptions(add_memory="always")
 SupermemoryMiddlewareOptions(add_memory="never")
 ```
 
+With `add_memory="always"` the middleware stores the turn once the model has
+answered, so the saved conversation contains both the user message and the
+assistant reply. A turn that fails before the model answers is not stored, and
+the memory block this middleware injects is never written back into the stored
+conversation. Streamed responses are stored after the stream is consumed.
+
 ### Complete Configuration
 
 ```python

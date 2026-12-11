@@ -73,8 +73,27 @@ def _get_last_user_message(messages: Any) -> str:
     return ""
 
 
+def _content_text(content: Any) -> str:
+    """Flatten message content to text and drop memory blocks owned by this middleware."""
+    if isinstance(content, str):
+        return strip_memory_injection(content).strip()
+    if isinstance(content, list):
+        text_parts = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                text_parts.append(strip_memory_injection(part.get("text", "")).strip())
+            elif isinstance(part, str):
+                text_parts.append(strip_memory_injection(part).strip())
+        return " ".join(part for part in text_parts if part)
+    return strip_memory_injection(str(content)).strip()
+
+
 def _get_conversation_content(messages: Any) -> str:
-    """Convert messages into a formatted conversation string."""
+    """Convert messages into a formatted conversation string.
+
+    Memory blocks injected by this middleware are removed so recalled memories
+    are never written back into the stored conversation.
+    """
     conversation_parts = []
 
     for msg in messages:
@@ -100,23 +119,34 @@ def _get_conversation_content(messages: Any) -> str:
                 "system": "System",
             }.get(role, role.capitalize() if isinstance(role, str) else str(role))
 
-            if isinstance(content, str):
-                content_text = content
-            elif isinstance(content, list):
-                text_parts = []
-                for part in content:
-                    if isinstance(part, dict) and part.get("type") == "text":
-                        text_parts.append(part.get("text", ""))
-                    elif isinstance(part, str):
-                        text_parts.append(part)
-                content_text = " ".join(text_parts)
-            else:
-                content_text = str(content)
+            content_text = _content_text(content)
 
             if content_text:
                 conversation_parts.append(f"{role_display}: {content_text}")
 
     return "\n\n".join(conversation_parts)
+
+
+def _response_text(result: Any) -> str:
+    """Extract the assistant text from a chat result."""
+    if result is None:
+        return ""
+
+    text = getattr(result, "text", None)
+    if isinstance(text, str):
+        return text.strip()
+
+    parts = []
+    for msg in getattr(result, "messages", None) or []:
+        message_text = getattr(msg, "text", None)
+        if isinstance(message_text, str) and message_text.strip():
+            parts.append(message_text.strip())
+    return "\n\n".join(parts)
+
+
+def _is_stream_result(result: Any) -> bool:
+    """Return whether a chat result is a streaming response."""
+    return hasattr(result, "get_final_response") and hasattr(result, "__aiter__")
 
 
 async def _build_memories_text(
@@ -266,44 +296,17 @@ class SupermemoryChatMiddleware(ChatMiddleware):
     ) -> None:
         """Process the chat request by injecting memories and optionally saving conversations."""
         _inject_memories(context, "")
-        messages = context.messages
-
-        if self._options.add_memory == "always":
-            user_message = _get_last_user_message(messages)
-            if user_message and user_message.strip():
-                content = _get_conversation_content(messages)
-
-                task = asyncio.create_task(
-                    _save_memory(
-                        self._supermemory_client,
-                        self._container_tag,
-                        content,
-                        self._connection.custom_id,
-                        self._logger,
-                    )
-                )
-                self._background_tasks.add(task)
-                task.add_done_callback(self._background_tasks.discard)
-
-                def _handle_task_exception(task_obj: asyncio.Task[None]) -> None:
-                    try:
-                        exc = task_obj.exception()
-                        if exc is not None:
-                            self._logger.warn(
-                                "Background memory storage failed",
-                                {"error": str(exc), "type": type(exc).__name__},
-                            )
-                    except asyncio.CancelledError:
-                        self._logger.debug("Memory storage task was cancelled")
-
-                task.add_done_callback(_handle_task_exception)
+        messages = list(context.messages or [])
+        user_message = _get_last_user_message(messages)
+        should_store = self._options.add_memory == "always" and bool(
+            user_message.strip()
+        )
 
         query_text = ""
         if self._options.mode != "profile":
-            user_message = _get_last_user_message(messages)
             if not user_message:
                 self._logger.debug("No user message found, skipping memory search")
-                await call_next()
+                await self._run_model(context, call_next, messages, should_store)
                 return
             query_text = user_message
 
@@ -329,7 +332,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
                 "Failed to fetch memories, proceeding without",
                 {"error": str(e)},
             )
-            await call_next()
+            await self._run_model(context, call_next, messages, should_store)
             return
 
         if memories:
@@ -343,7 +346,103 @@ class SupermemoryChatMiddleware(ChatMiddleware):
 
             _inject_memories(context, memories)
 
-        await call_next()
+        await self._run_model(context, call_next, messages, should_store)
+
+    async def _run_model(
+        self,
+        context: Any,
+        call_next: Callable[[], Awaitable[None]],
+        messages: list[Any],
+        should_store: bool,
+    ) -> None:
+        """Run the model, then store the completed turn when storage is enabled."""
+        try:
+            await call_next()
+        except Exception as error:
+            self._logger.warn(
+                "Model call failed; the conversation was not stored",
+                {"error": str(error), "type": type(error).__name__},
+            )
+            raise
+
+        if should_store:
+            self._store_turn(context, messages)
+
+    def _store_turn(self, context: Any, messages: list[Any]) -> None:
+        """Store the finished turn, including the reply the model produced."""
+        result = getattr(context, "result", None)
+        if result is None:
+            self._logger.debug("No chat result to store")
+            return
+
+        if _is_stream_result(result):
+            self._store_streamed_turn(context, result, messages)
+            return
+
+        self._schedule_store(messages, _response_text(result))
+
+    def _store_streamed_turn(
+        self,
+        context: Any,
+        stream: Any,
+        messages: list[Any],
+    ) -> None:
+        """Store a streamed turn once its final response is available."""
+
+        async def _on_final_response(response: Any) -> Any:
+            self._schedule_store(messages, _response_text(response))
+            return response
+
+        hooks = getattr(context, "stream_result_hooks", None)
+        if isinstance(hooks, list):
+            hooks.append(_on_final_response)
+            return
+
+        with_result_hook = getattr(stream, "with_result_hook", None)
+        if callable(with_result_hook):
+            with_result_hook(_on_final_response)
+            return
+
+        self._logger.debug("Streaming responses cannot be stored by this middleware")
+
+    def _schedule_store(self, messages: list[Any], reply: str) -> None:
+        """Store the conversation and the model reply in the background."""
+        content = _get_conversation_content(messages)
+        if reply:
+            assistant = _get_conversation_content(
+                [{"role": "assistant", "content": reply}]
+            )
+            content = f"{content}\n\n{assistant}" if content else assistant
+
+        if not content.strip():
+            self._logger.debug("No conversation content to store")
+            return
+
+        task = asyncio.create_task(
+            _save_memory(
+                self._supermemory_client,
+                self._container_tag,
+                content,
+                self._connection.custom_id,
+                self._logger,
+            )
+        )
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        task.add_done_callback(self._log_store_failure)
+
+    def _log_store_failure(self, task_obj: asyncio.Task[None]) -> None:
+        """Report a failed background store without raising in the callback."""
+        try:
+            exc = task_obj.exception()
+        except asyncio.CancelledError:
+            self._logger.debug("Memory storage task was cancelled")
+            return
+        if exc is not None:
+            self._logger.warn(
+                "Background memory storage failed",
+                {"error": str(exc), "type": type(exc).__name__},
+            )
 
     async def wait_for_background_tasks(self, timeout: Optional[float] = 10.0) -> None:
         """Wait for all background memory storage tasks to complete."""

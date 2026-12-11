@@ -4,6 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from agent_framework import ChatResponse, ChatResponseUpdate, Content, Message
+
+try:  # ResponseStream only exists on newer agent-framework-core releases.
+    from agent_framework import ResponseStream
+except ImportError:  # pragma: no cover - depends on the installed framework version
+    ResponseStream = None  # type: ignore[assignment]
 
 from supermemory_agent_framework import (
     AgentSupermemory,
@@ -22,6 +28,28 @@ def _make_conn(**kwargs):
     kwargs.setdefault("api_key", "test-key")
     kwargs.setdefault("container_tag", "user-123")
     return AgentSupermemory(**kwargs)
+
+
+class _FakeSupermemoryClient:
+    """Minimal Supermemory client that records what the middleware stores."""
+
+    def __init__(self, static=None, dynamic=None):
+        self.added: list[dict] = []
+        self._static = list(static or [])
+        self._dynamic = list(dynamic or [])
+
+    async def profile(self, namespace):
+        return SimpleNamespace(
+            profile=SimpleNamespace(static=self._static, dynamic=self._dynamic),
+            search_results=SimpleNamespace(results=[]),
+        )
+
+    async def search(self, namespace, **kwargs):
+        return SimpleNamespace(results=[])
+
+    async def add(self, namespace, content=None, id=None, **kwargs):
+        self.added.append({"namespace": namespace, "content": content, "id": id})
+        return SimpleNamespace(id="doc-1")
 
 
 class TestGetLastUserMessage:
@@ -170,3 +198,149 @@ class TestMemoryInjection:
         client.search.assert_awaited_once_with(
             "user-123", query="machine learning", threshold=0.6, search_mode="memories"
         )
+
+
+class TestConversationStorage:
+    """The middleware must store the finished turn, not the request alone."""
+
+    def _middleware(self, client, **options):
+        conn = _make_conn()
+        conn.client = client
+        return SupermemoryChatMiddleware(
+            conn,
+            options=SupermemoryMiddlewareOptions(**options),
+        )
+
+    @pytest.mark.asyncio
+    async def test_stores_the_assistant_reply(self):
+        client = _FakeSupermemoryClient()
+        middleware = self._middleware(client, add_memory="always")
+        context = SimpleNamespace(
+            messages=[Message("user", ["Remember that I like TypeScript."])],
+            stream=False,
+            result=None,
+        )
+
+        async def call_next():
+            context.result = ChatResponse(
+                messages=[
+                    Message(
+                        "assistant",
+                        ["Got it - I will remember that you like TypeScript."],
+                    )
+                ]
+            )
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        assert len(client.added) == 1
+        content = client.added[0]["content"]
+        assert "User: Remember that I like TypeScript." in content
+        assert (
+            "Assistant: Got it - I will remember that you like TypeScript." in content
+        )
+
+    @pytest.mark.asyncio
+    async def test_does_not_store_when_the_model_call_fails(self):
+        client = _FakeSupermemoryClient()
+        middleware = self._middleware(client, add_memory="always")
+        context = SimpleNamespace(
+            messages=[Message("user", ["Remember that I like TypeScript."])],
+            stream=False,
+            result=None,
+        )
+
+        async def call_next():
+            raise RuntimeError("model unavailable")
+
+        with pytest.raises(RuntimeError):
+            await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        assert client.added == []
+
+    @pytest.mark.asyncio
+    async def test_stored_conversation_excludes_injected_memories(self):
+        client = _FakeSupermemoryClient(static=["User prefers TypeScript"])
+        middleware = self._middleware(client, add_memory="always")
+        context = SimpleNamespace(
+            messages=[Message("user", ["What do you remember about my project?"])],
+            stream=False,
+            result=None,
+        )
+
+        async def call_next():
+            context.result = ChatResponse(
+                messages=[Message("assistant", ["You prefer TypeScript."])]
+            )
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        content = client.added[0]["content"]
+        assert "<supermemory" not in content
+        assert "User prefers TypeScript" not in content
+        assert "User: What do you remember about my project?" in content
+
+    @pytest.mark.asyncio
+    @pytest.mark.skipif(
+        ResponseStream is None,
+        reason="streaming responses require a newer agent-framework-core",
+    )
+    async def test_stores_streamed_reply_once_the_stream_is_consumed(self):
+        client = _FakeSupermemoryClient()
+        middleware = self._middleware(client, add_memory="always")
+
+        async def updates():
+            yield ChatResponseUpdate(
+                contents=[Content.from_text("Got it - I will remember that.")],
+                role="assistant",
+            )
+
+        stream = ResponseStream(updates(), finalizer=ChatResponse.from_updates)
+        context = SimpleNamespace(
+            messages=[Message("user", ["Remember that I like TypeScript."])],
+            stream=True,
+            result=None,
+            stream_result_hooks=[],
+        )
+
+        async def call_next():
+            context.result = stream
+
+        await middleware.process(context, call_next)
+
+        # The Agent Framework attaches result hooks once the chain unwinds.
+        for hook in reversed(context.stream_result_hooks):
+            stream.with_result_hook(hook)
+
+        assert client.added == []
+
+        await stream.get_final_response()
+        await middleware.wait_for_background_tasks()
+
+        assert len(client.added) == 1
+        content = client.added[0]["content"]
+        assert "User: Remember that I like TypeScript." in content
+        assert "Assistant: Got it - I will remember that." in content
+
+    @pytest.mark.asyncio
+    async def test_add_memory_never_does_not_store(self):
+        client = _FakeSupermemoryClient()
+        middleware = self._middleware(client, add_memory="never")
+        context = SimpleNamespace(
+            messages=[Message("user", ["Remember that I like TypeScript."])],
+            stream=False,
+            result=None,
+        )
+
+        async def call_next():
+            context.result = ChatResponse(
+                messages=[Message("assistant", ["Got it - I will remember that."])]
+            )
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        assert client.added == []
