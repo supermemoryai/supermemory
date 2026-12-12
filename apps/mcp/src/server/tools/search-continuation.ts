@@ -1,4 +1,7 @@
+import { PASSAGE_TOP_K } from "../client"
+
 const CURSOR_VERSION = 1
+const PREFIX = /^[A-Za-z0-9_-]{11}$/
 export const DONE_OFFSET = -1
 
 export const STALE_CURSOR =
@@ -54,6 +57,7 @@ export function encodeCursor(state: ContinuationState): string | null {
 export function decodeCursor(
 	cursor: string,
 	binding: string,
+	maxLimit: number,
 ): ContinuationState {
 	let payload: unknown
 	try {
@@ -68,13 +72,20 @@ export function decodeCursor(
 		version === CURSOR_VERSION &&
 		boundTo === binding &&
 		Number.isInteger(limit) &&
+		limit >= 1 &&
+		limit <= maxLimit &&
 		Array.isArray(offsets) &&
-		offsets.every(
-			(offset) => Number.isInteger(offset) && offset >= DONE_OFFSET,
-		) &&
 		Array.isArray(prefixes) &&
 		prefixes.length === offsets.length &&
-		prefixes.every((prefix) => typeof prefix === "string")
+		offsets.some((offset) => !isDone(offset)) &&
+		offsets.every((offset, index) =>
+			isDone(offset)
+				? prefixes[index] === ""
+				: Number.isInteger(offset) &&
+					offset >= 0 &&
+					offset < PASSAGE_TOP_K &&
+					PREFIX.test(String(prefixes[index])),
+		)
 	if (!valid) throw new Error(STALE_CURSOR)
 	return { binding, limit, offsets, prefixes }
 }

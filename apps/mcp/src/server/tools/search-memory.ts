@@ -42,6 +42,7 @@ const MIN_ITEM_BYTES = 300
 const TITLE_BYTES = 120
 const ITEM_OVERHEAD_BYTES = 160
 const CURSOR_RESERVE = "x".repeat(400)
+const ERROR_BYTES = 300
 const TOO_LARGE =
 	"These search results are too large to return. Ask for fewer passages or fewer spaces."
 
@@ -100,10 +101,11 @@ export function register(deps: Deps) {
 			.max(MAX_PASSAGES)
 			.optional()
 			.describe(
-				`How many document passages to return, up to ${MAX_PASSAGES} (default ${DEFAULT_PASSAGES}). Returns passages only, no memories.`,
+				`How many document passages to return from each space, up to ${MAX_PASSAGES} (default ${DEFAULT_PASSAGES}). Returns passages only, no memories.`,
 			),
 		cursor: z
 			.string()
+			.min(1)
 			.max(2000)
 			.optional()
 			.describe(
@@ -139,7 +141,7 @@ export function register(deps: Deps) {
 		"search_memory",
 		{
 			title: "Search Memories and Documents",
-			description: `Search extracted memories and document passages together in one space, including SuperRAG sources. Only results contain memory IDs for forget_memory. If a passage has no matching memory ID and the user wants to forget a fact, use list_memories in the same space to look for it. Document IDs are for get_document, not forget_memory. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space. When the user names several spaces, pass their keys in namespaces instead: results come back grouped by space, and each space is a separate metered search. For more passages, set passageLimit (up to ${MAX_PASSAGES}); passages come from the top ${PASSAGE_TOP_K} matches and long ones are shortened, so read the full text with get_document. When nextCursor is returned and the user wants more, call again with the same arguments plus cursor. Each continuation runs the search again as another metered search, and the ranking can shift between calls: it is not stable paging. To search only one book, pass documentId; to search one author or other tagged sources, pass filter on document metadata.`,
+			description: `Search extracted memories and document passages together in one space, including SuperRAG sources. Only results contain memory IDs for forget_memory. If a passage has no matching memory ID and the user wants to forget a fact, use list_memories in the same space to look for it. Document IDs are for get_document, not forget_memory. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space. When the user names several spaces, pass their keys in namespaces instead: results come back grouped by space, and each space is a separate metered search. For more passages, set passageLimit (up to ${MAX_PASSAGES} per space); passages come from each space's top ${PASSAGE_TOP_K} matches and long ones are shortened, so read more of the source with get_document. When nextCursor is returned and the user wants more, call again with the same arguments plus cursor. Each continuation runs the search again, one more metered search per space that still has passages, and the ranking can shift between calls: it is not stable paging. To search only one book, pass documentId; to search one author or other tagged sources, pass filter on document metadata.`,
 			inputSchema,
 			outputSchema: searchMemoryOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -165,10 +167,16 @@ export function register(deps: Deps) {
 					args.passageLimit !== undefined ||
 					args.cursor !== undefined ||
 					args.documentId !== undefined
-				if (!passageMode && namespaces.length === 1) {
+				if (!passageMode && !args.namespaces) {
 					return await searchOne(deps, args, namespaces[0] as string)
 				}
-				return await searchMany(deps, args, namespaces, passageMode)
+				return await searchMany(
+					deps,
+					args,
+					namespaces,
+					passageMode,
+					args.namespaces !== undefined,
+				)
 			} catch (error) {
 				return deps.errorResult(error)
 			}
@@ -189,23 +197,33 @@ async function searchOne(
 		args.filter,
 	)
 
-	const parts = [...memoryLines("##", results), ...passageLines("##", passages)]
-	if (parts.length === 0)
-		parts.push("No matching memories or document passages found.")
-
-	const structuredContent: SearchMemoryOutput = withLegacyNamespace({
-		query: args.query,
-		namespace,
-		results,
-		...(args.includeStructuredPassages && { passages }),
-		total: results.length,
-		timing,
-	})
-
-	return {
-		content: [textContent(parts.join("\n"))],
-		structuredContent,
+	const render = (memories: Memory[], shown: Passage[]) => {
+		const parts = [...memoryLines("##", memories), ...passageLines("##", shown)]
+		if (parts.length === 0)
+			parts.push("No matching memories or document passages found.")
+		const structuredContent: SearchMemoryOutput = withLegacyNamespace({
+			query: args.query,
+			namespace,
+			results: memories,
+			...(args.includeStructuredPassages && { passages: shown }),
+			total: memories.length,
+			timing,
+		})
+		return { content: [textContent(parts.join("\n"))], structuredContent }
 	}
+
+	const result = render(results, passages)
+	if (capResult(result, TOO_LARGE) === result) return result
+	const found = { namespace, memories: results, passages, offset: 0, timing }
+	const [shown] = pack(
+		[found],
+		([group]) =>
+			render(group?.memories ?? [], group?.passages ?? []).structuredContent,
+	)
+	return capResult(
+		render(shown?.memories ?? [], shown?.passages ?? []),
+		TOO_LARGE,
+	)
 }
 
 async function searchMany(
@@ -213,6 +231,7 @@ async function searchMany(
 	args: SearchArgs,
 	namespaces: string[],
 	passageMode: boolean,
+	grouped: boolean,
 ) {
 	const binding = await searchBinding([
 		deps.actor.organizationId,
@@ -222,7 +241,9 @@ async function searchMany(
 		args.filter ?? null,
 		args.documentId ?? null,
 	])
-	const previous = args.cursor ? decodeCursor(args.cursor, binding) : undefined
+	const previous = args.cursor
+		? decodeCursor(args.cursor, binding, MAX_PASSAGES)
+		: undefined
 	if (previous && previous.offsets.length !== namespaces.length) {
 		throw new Error(STALE_CURSOR)
 	}
@@ -281,9 +302,10 @@ async function searchMany(
 		},
 	)
 
-	const failed = groups.filter((group) => group.failure !== undefined)
-	if (namespaces.length === 1 && failed[0]) throw failed[0].failure
-	if (failed.length === groups.length) {
+	const attempted = groups.filter((group) => !group.exhausted)
+	const failed = attempted.filter((group) => group.failure !== undefined)
+	if (!grouped && failed[0]) throw failed[0].failure
+	if (failed.length === attempted.length) {
 		throw new Error(
 			`Search failed in every space. ${failed.map((group) => `${group.namespace}: ${failureText(group.failure)}`).join(" ")}`,
 		)
@@ -291,7 +313,7 @@ async function searchMany(
 
 	const rankingChanged = groups.some((group) => group.drifted)
 	const view = (shown: Group[], nextCursor: string | null | undefined) =>
-		namespaces.length === 1
+		!grouped
 			? singleView(args.query, shown[0] as Group, nextCursor, rankingChanged)
 			: manyView(args.query, groups, shown, nextCursor, rankingChanged)
 	const shown = pack(groups, (candidate) =>
@@ -301,33 +323,34 @@ async function searchMany(
 	let nextCursor: string | null | undefined
 	if (passageMode) {
 		const offsets = groups.map((group, index) => {
+			if (group.failure !== undefined)
+				return isRetryable(group.failure) ? group.offset : DONE_OFFSET
 			if (!group.ranked) return DONE_OFFSET
 			const next = group.offset + (shown[index]?.passages.length ?? 0)
 			return next >= group.ranked.length ? DONE_OFFSET : next
 		})
 		const prefixes = await Promise.all(
-			groups.map((group, index) =>
-				isDone(offsets[index] ?? DONE_OFFSET)
-					? ""
-					: rankPrefix(
-							(group.ranked ?? [])
-								.slice(0, offsets[index])
-								.map((passage) => passage.id),
-						),
-			),
+			groups.map((group, index) => {
+				const offset = offsets[index] ?? DONE_OFFSET
+				if (isDone(offset)) return ""
+				if (!group.ranked) return previous?.prefixes[index] ?? rankPrefix([])
+				return rankPrefix(
+					group.ranked.slice(0, offset).map((passage) => passage.id),
+				)
+			}),
 		)
 		nextCursor = encodeCursor({ binding, limit, offsets, prefixes })
 	}
 
 	const structuredContent = view(shown, nextCursor)
 	const text = [
-		...(namespaces.length === 1
+		...(!grouped
 			? groupLines("##", groups[0] as Group, shown[0] as Group, passageMode)
 			: groups.flatMap((group, index) => [
 					`## Space: ${group.namespace}`,
 					...groupLines("###", group, shown[index] as Group, passageMode),
 				])),
-		...continuationLines(nextCursor, rankingChanged, namespaces.length > 1),
+		...continuationLines(nextCursor, rankingChanged, grouped),
 	].join("\n")
 
 	return capResult(
@@ -464,7 +487,16 @@ async function mapBounded<T, R>(
 }
 
 function failureText(failure: unknown): string {
-	return failure instanceof Error ? failure.message : String(failure)
+	return clipText(
+		failure instanceof Error ? failure.message : String(failure),
+		ERROR_BYTES,
+	)
+}
+
+function isRetryable(failure: unknown): boolean {
+	const status =
+		failure instanceof Error ? Reflect.get(failure, "status") : undefined
+	return typeof status !== "number" || status === 429 || status >= 500
 }
 
 function memoryLines(heading: string, memories: Memory[]): string[] {
@@ -551,7 +583,7 @@ function continuationLines(
 	if (rankingChanged)
 		lines.push(
 			"",
-			"Note: the ranking changed since the previous call (content was added, changed or removed), so passages may repeat or be skipped.",
+			"Note: passages shown before have moved in the ranking since the previous call, so passages may repeat or be skipped.",
 		)
 	if (nextCursor)
 		lines.push(

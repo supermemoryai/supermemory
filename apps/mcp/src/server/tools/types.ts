@@ -37,6 +37,7 @@ export function textContent(text: string): TextContent {
 export const MAX_RESULT_CHARS = 120_000
 export const MAX_STRUCTURED_BYTES = 24_000
 const ANALYTICS_RESERVE_CHARS = 500
+const MAX_ERROR_CHARS = 2_000
 
 export function jsonByteLength(value: unknown): number {
 	return new TextEncoder().encode(JSON.stringify(value) ?? "").length
@@ -56,8 +57,12 @@ export function capResult(
 export const ERROR_STATUS_META_KEY = "ai.supermemory/error-status"
 
 export function errorResult(error: unknown): CallToolResult {
-	const message =
+	const full =
 		error instanceof Error ? error.message : "An unexpected error occurred"
+	const message =
+		full.length > MAX_ERROR_CHARS
+			? `${full.slice(0, MAX_ERROR_CHARS).toWellFormed()} ... [truncated]`
+			: full.toWellFormed()
 	const status =
 		error instanceof Error ? Reflect.get(error, "status") : undefined
 	return {
