@@ -196,6 +196,35 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Lives in Lisbon", ctx.items[0].content)
         self.assertNotIn("Name is Ada", ctx.items[0].content)
 
+    def test_query_mode_enrich_does_not_depend_on_profile(self):
+        class UnavailableProfile(FakeProfile):
+            async def __call__(self, namespace, **kwargs):
+                self.calls.append(namespace)
+                raise RuntimeError("profile unavailable")
+
+        client = FakeClient(UnavailableProfile(results=[SimpleNamespace(memory="Lives in Lisbon")]))
+        plugin = memory(client, namespace="user_1", params=InputParams(mode="query"))
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="where?", created_at=2.0)
+
+        asyncio.run(plugin.enrich(ctx))
+
+        self.assertEqual(client.profile.calls, [])
+        self.assertEqual([call["query"] for call in client.searches], ["where?"])
+        self.assertIn("Lives in Lisbon", ctx.items[-1].content)
+
+    def test_profile_mode_enrich_skips_search(self):
+        client = FakeClient(FakeProfile(static=["Name is Ada"]))
+        plugin = memory(client, namespace="user_1", params=InputParams(mode="profile"))
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="who am I?", created_at=2.0)
+
+        asyncio.run(plugin.enrich(ctx))
+
+        self.assertEqual(len(client.profile.calls), 1)
+        self.assertEqual(client.searches, [])
+        self.assertIn("Name is Ada", ctx.items[-1].content)
+
     def test_enrich_injects_when_the_user_message_is_already_present(self):
         client = FakeClient(FakeProfile(static=["The secret word is kelp"]))
         plugin = memory(client, namespace="user_1")
@@ -283,9 +312,12 @@ class MemoryTests(unittest.TestCase):
 
     def test_slow_recall_falls_back_to_the_callers_call_start_profile(self):
         profile = FakeProfile(static=["Name is Ada"])
-        plugin = memory(FakeClient(profile), namespace="user_1", params=InputParams(recall_timeout=0.01))
+        plugin = memory(FakeClient(profile), namespace="user_1")
         ctx = ChatCtx()
-        asyncio.run(plugin.preload(ctx))
+        self.assertTrue(asyncio.run(plugin.preload(ctx)))
+        # Only the turn recall should time out, not the initial profile load.
+        plugin.params.recall_timeout = 0.01
+        profile.static = ["Updated profile"]
         profile.delay = 0.05
         ctx.add_message(role="user", content="what's my name?", created_at=50.0)
 
