@@ -76,6 +76,10 @@
 	"navbar": {
 		"links": [
 			{
+				"href": "https://supermemory.ai/pricing/",
+				"label": "Pricing"
+			},
+			{
 				"href": "https://supermemory.ai/changelog/",
 				"label": "Changelog"
 			},
@@ -507,7 +511,9 @@
 										"pages": [
 											"v5/api-reference/organization",
 											"GET /organization",
-											"PATCH /organization"
+											"PATCH /organization",
+											"GET /organization/connector-credentials",
+											"PATCH /organization/connector-credentials"
 										]
 									},
 									{

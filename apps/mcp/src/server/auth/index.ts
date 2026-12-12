@@ -154,7 +154,7 @@ const GRANT_CHECK_RETRY_MS = 15_000
 const GRANT_CHECK_ABANDONED_MS = GRANT_CHECK_TIMEOUT_MS + 1_000
 const GRANT_CHECK_POLL_MS = 20
 const GRANT_CACHE_MAX_ENTRIES = 1000
-const GRANT_REVOKED_CODE = "grant_revoked"
+const REFUSAL_CODES = new Set(["grant_revoked", "not_org_member"])
 
 type GrantAnswer =
 	| { active: false }
@@ -178,7 +178,7 @@ async function discardBody(response: Response) {
 	await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
 }
 
-// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; a null answer means unknown.
+// The API also sends a bare 401 when its own auth lookup fails, so only a coded refusal (grant revoked, user left the org) refuses; a null answer means unknown.
 async function askGrantState(
 	token: string,
 	apiUrl: string,
@@ -194,7 +194,8 @@ async function askGrantState(
 		if (response.status === 401) {
 			const body: unknown = await response.json().catch(() => null)
 			const code = (body as { code?: unknown } | null)?.code
-			if (code === GRANT_REVOKED_CODE) return { answer: false }
+			if (typeof code === "string" && REFUSAL_CODES.has(code))
+				return { answer: false }
 		} else {
 			bodyRead = discardBody(response)
 			if (response.ok) return { answer: true, bodyRead }

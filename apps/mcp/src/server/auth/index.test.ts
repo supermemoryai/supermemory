@@ -233,6 +233,29 @@ describe("MCP authentication", () => {
 		)
 	})
 
+	it("refuses a token whose user the API reports is no longer in the token's org", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockResolvedValueOnce(
+					Response.json(
+						{ error: "Unauthorized", code: "not_org_member" },
+						{ status: 401 },
+					),
+				),
+		)
+		const token = await signToken()
+
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.toBeNull()
+		expect(warn).toHaveBeenCalledWith(
+			"OAuth token rejected: grant is no longer active",
+		)
+	})
+
 	it("refuses an admitted token within a minute of its grant being revoked", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {})
 		const fetchSpy = grantCheck(200, "revoked")

@@ -448,7 +448,10 @@ export function supermemoryTools(
 /**
  * Get OpenAI function definitions for all memory tools
  */
-export function getToolDefinitions(): OpenAI.Chat.Completions.ChatCompletionTool[] {
+export function getToolDefinitions(): Extract<
+	OpenAI.Chat.Completions.ChatCompletionTool,
+	{ type: "function" }
+>[] {
 	return [
 		{ type: "function", function: memoryToolSchemas.searchMemories },
 		{ type: "function", function: memoryToolSchemas.addMemory },
@@ -490,6 +493,12 @@ export function createToolCallExecutor(
 	return async function executeToolCall(
 		toolCall: OpenAI.Chat.Completions.ChatCompletionMessageToolCall,
 	): Promise<string> {
+		if (!("function" in toolCall)) {
+			return JSON.stringify({
+				success: false,
+				error: `Unsupported tool call type: ${(toolCall as { type: string }).type}`,
+			})
+		}
 		const functionName = toolCall.function.name
 		const parsed = parseToolArguments(toolCall.function.arguments)
 		if (!parsed.success) {

@@ -4,7 +4,7 @@ description: "Ingest a conversation and a document, retrieve them three ways (do
 icon: "/icons/hugeicons/play.svg"
 ---
 
-By the end of this page you will:
+By the end of the supermemory quickstart you will:
 
 1. **Ingest a conversation** (how personal memory actually arrives)
 2. **Ingest a document** (how knowledge for RAG arrives)
@@ -112,12 +112,12 @@ curl -X POST "https://api.supermemory.ai/ns/user_4f8a/document" \
 `add` returns immediately with `status: "queued"`. Processing is still **async** — wait until `done` before searching.
 
 <Note>
-**`dreaming: "instant"`** — By default, dreaming is `"dynamic"`: Supermemory batches related documents so memories form from coherent units, so a fresh namespace can show zero memories and an empty profile for several minutes. For this quickstart (and any path where you need memories/profiles right away), pass **`dreaming: "instant"`** so the document is processed on its own as soon as it finishes indexing. That bills one extra operation per document. See [Processing Modes](/ingestion/add-memories#processing-modes).
+**`dreaming: "instant"`** — By default, dreaming is `"dynamic"`: Supermemory batches related documents so memories form from coherent units, so a fresh namespace can show zero memories and an empty profile for several minutes. For the supermemory quickstart (and any path where you need memories/profiles right away), pass **`dreaming: "instant"`** so the document is processed on its own as soon as it finishes indexing. In supermemory, `dreaming: "instant"` bills one extra operation per document. See [Processing Modes](/ingestion/add-memories#processing-modes).
 </Note>
 
 ## 2. Ingest a document
 
-Now add **knowledge** the agent should ground on — a short internal note the conversation never fully spelled out. This is the SuperRAG / document path.
+Now add **knowledge** the agent should ground on — a short internal note the conversation never fully spelled out. Adding a document with `taskType: "superrag"` is supermemory's SuperRAG / document path.
 
 <CodeGroup>
 ```typescript TypeScript
@@ -283,7 +283,7 @@ await supermemory.search(user, {
 
 ### B. Memory graph traversal
 
-Search **extracted memories** with related edges. This is the entity-chain moment: gift → VP of Product → Sarah → Tokyo offsite.
+Search **extracted memories** with related edges. In the supermemory quickstart, a memory search with `include: { related: true }` is the entity-chain moment: gift → VP of Product → Sarah → Tokyo offsite.
 
 <CodeGroup>
 ```typescript TypeScript
@@ -373,7 +373,7 @@ curl -X POST "https://api.supermemory.ai/ns/user_4f8a/profile" \
 ```
 </CodeGroup>
 
-The v5 profile call takes no query. When you also want query-ranked memories, run a `search` next to it (the harness below does exactly that).
+The v5 profile call takes no query. When you also want query-ranked memories, run a `search` next to the v5 profile call (the chat harness in step 5 does exactly that).
 
 > There is a lot more to profiles - with [Buckets](/user-profiles/buckets), for example, you can make supermemory learn and categorize incoming information for learning specific things.
 
@@ -568,6 +568,8 @@ Nothing was reloaded from your process. Memory and docs live in supermemory.
 
 ## Where next
 
+Importing existing data? Send each record's original date as `date` so memories keep their real timeline. See [Keeping original dates](/migration/from-mem0#keeping-original-dates) and [Backfill historical data](/ingestion/batch-ingest-historical-data).
+
 <CardGroup cols={2}>
   <Card title="Add context" icon="/icons/hugeicons/plus-sign.svg" href="/ingestion/add-memories">
     Conversations, files, URLs, `id` updates, and status.
@@ -586,5 +588,8 @@ Nothing was reloaded from your process. Memory and docs live in supermemory.
   </Card>
   <Card title="Namespaces" icon="/icons/hugeicons/lock.svg" href="/concepts/container-tags">
     Isolation for multi-tenant products.
+  </Card>
+  <Card title="Pricing" icon="/icons/hugeicons/credit-card.svg" href="https://supermemory.ai/pricing/">
+    Plans and usage rates.
   </Card>
 </CardGroup>
