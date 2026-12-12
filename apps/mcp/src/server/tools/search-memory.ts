@@ -17,6 +17,7 @@ import {
 } from "./output-schemas"
 import {
 	DONE_OFFSET,
+	FAILED_OFFSET,
 	decodeCursor,
 	encodeCursor,
 	isDone,
@@ -43,6 +44,8 @@ const TITLE_BYTES = 120
 const ITEM_OVERHEAD_BYTES = 160
 const CURSOR_RESERVE = "x".repeat(400)
 const ERROR_BYTES = 300
+const FAILED_EARLIER =
+	"Not searched again: this space failed earlier in this search."
 const TOO_LARGE =
 	"These search results are too large to return. Ask for fewer passages or fewer spaces."
 
@@ -61,6 +64,7 @@ interface Group {
 	ranked?: RankedPassage[]
 	drifted?: boolean
 	exhausted?: boolean
+	skipped?: boolean
 	failure?: unknown
 	timing: number
 }
@@ -255,6 +259,8 @@ async function searchMany(
 		async (namespace, index): Promise<Group> => {
 			const offset = previous?.offsets[index] ?? 0
 			const empty = { namespace, memories: [], passages: [], offset, timing: 0 }
+			if (offset === FAILED_OFFSET)
+				return { ...empty, skipped: true, failure: new Error(FAILED_EARLIER) }
 			if (isDone(offset)) return { ...empty, exhausted: true }
 			const client = deps.getClient(namespace)
 			try {
@@ -302,7 +308,7 @@ async function searchMany(
 		},
 	)
 
-	const attempted = groups.filter((group) => !group.exhausted)
+	const attempted = groups.filter((group) => !group.exhausted && !group.skipped)
 	const failed = attempted.filter((group) => group.failure !== undefined)
 	if (!grouped && failed[0]) throw failed[0].failure
 	if (failed.length === attempted.length) {
@@ -324,7 +330,9 @@ async function searchMany(
 	if (passageMode) {
 		const offsets = groups.map((group, index) => {
 			if (group.failure !== undefined)
-				return isRetryable(group.failure) ? group.offset : DONE_OFFSET
+				return !group.skipped && isRetryable(group.failure)
+					? group.offset
+					: FAILED_OFFSET
 			if (!group.ranked) return DONE_OFFSET
 			const next = group.offset + (shown[index]?.passages.length ?? 0)
 			return next >= group.ranked.length ? DONE_OFFSET : next

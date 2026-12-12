@@ -3,6 +3,7 @@ import { PASSAGE_TOP_K } from "../client"
 const CURSOR_VERSION = 1
 const PREFIX = /^[A-Za-z0-9_-]{11}$/
 export const DONE_OFFSET = -1
+export const FAILED_OFFSET = -2
 
 export const STALE_CURSOR =
 	"This cursor belongs to a different search. Pass the same query, namespace or namespaces, filter and documentId as the search that returned it, or search again without cursor."
@@ -39,7 +40,7 @@ export function rankPrefix(ids: string[]): Promise<string> {
 }
 
 export function isDone(offset: number): boolean {
-	return offset === DONE_OFFSET
+	return offset === DONE_OFFSET || offset === FAILED_OFFSET
 }
 
 export function encodeCursor(state: ContinuationState): string | null {

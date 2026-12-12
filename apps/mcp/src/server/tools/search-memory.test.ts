@@ -462,3 +462,36 @@ it("refuses empty and tampered cursors without searching", async () => {
 		await search.close()
 	}
 })
+
+it("keeps reporting a space that was refused instead of calling it exhausted", async () => {
+	const search = await connectSearch((namespace) =>
+		namespace === "locked"
+			? Response.json({ error: "Access restricted" }, { status: 403 })
+			: Response.json({
+					results: chunkHits(30, (i) => `${namespace} ${i}`),
+					searchTime: 1,
+				}),
+	)
+	try {
+		const args = {
+			query: "frameworks",
+			namespaces: ["books", "locked"],
+			passageLimit: 10,
+		}
+		const first = searchMemoryOutputSchema.parse(
+			(await search.call(args)).structuredContent,
+		)
+		const second = searchMemoryOutputSchema.parse(
+			(await search.call({ ...args, cursor: first.nextCursor }))
+				.structuredContent,
+		)
+		expect(second.groups?.[1]).toMatchObject({
+			namespace: "locked",
+			error: expect.stringContaining("failed earlier"),
+		})
+		expect(second.groups?.[1]?.exhausted).toBeUndefined()
+		expect(search.bodies).toHaveLength(3)
+	} finally {
+		await search.close()
+	}
+})
