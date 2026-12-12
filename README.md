@@ -423,9 +423,11 @@ Primary entry: [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.
 
 **Agents that support `.agents/plugins`:** add this repository as a marketplace, then install `supermemory@supermemory-agent-marketplace`.
 
-**Codex:** `codex plugin marketplace add <owner>/supermemory` then `codex plugin add supermemory@supermemory-agent-marketplace`.
+From the root of a checkout containing the marketplace files:
 
-**Claude Code:** `claude plugin marketplace add <owner>/supermemory` then `claude plugin install supermemory@supermemory-agent-marketplace`.
+**Codex:** `codex plugin marketplace add ./` then `codex plugin add supermemory@supermemory-agent-marketplace`.
+
+**Claude Code:** `claude plugin marketplace add ./` then `claude plugin install supermemory@supermemory-agent-marketplace`.
 
 These skills teach **product integration**. End-user memory plugins for Claude Code, Cursor, Codex, OpenCode, and others remain in their dedicated repos (see [Supermemory Plugins](#supermemory-plugins) above) and are consolidating into [`supermemoryai/plugins`](https://github.com/supermemoryai/plugins) ([PR #1918](https://github.com/supermemoryai/supermemory/pull/1918)). Prefer those installs when you want persistent memory inside the coding agent itself.
 
