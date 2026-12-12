@@ -46,7 +46,7 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 | Tool | Use it for | Inputs | Result |
 | --- | --- | --- | --- |
-| `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
+| `search_memory` | Search memories and source documents together | `query` (required), `namespace` or `namespaces`, `includeStructuredPassages`, `passageLimit`, `cursor`, `filter`, `documentId` | Matching memories with memory IDs, and ranked document passages with source references |
 | `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
@@ -61,6 +61,12 @@ Your assistant chooses these tools automatically. Use this table when you need t
 `search_memory` uses one [metered search](/overview/billing) to find both extracted memories and document passages, including uploads indexed as SuperRAG. Ask one question; you don't need to know how the source was ingested. The text response separates matching memories from passages and shows their sources when available.
 
 For structured responses, `results` and `total` still refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. This option changes the output format, not the search. Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document` to read the source.
+
+To see more passages, pass `passageLimit` (up to 50 per space; 5 by default). The search then returns document passages only, ranked within the top 100 matches of each space, each with its `rank`, plus `matched` and `nextCursor`. To continue, call again with the same arguments and `cursor` set to `nextCursor` until it is null. Each continuation runs the search again: one more metered search for every space that still has passages. This is not a snapshot. If content changed in between, the ranking can shift, so passages may repeat or be skipped; `rankingChanged` is set when passages shown earlier have moved. Long passages are shortened so the structured result stays under 24,000 bytes of JSON; use `get_document` to read more of the source.
+
+To search one book, pass its `documentId`. To search one author or any other tagged sources, pass `filter: { field, value }` to match a document metadata key exactly, such as `{ field: "author", value: "Jane Doe" }`. Both apply before ranking, so other sources can't crowd out the matches.
+
+To search several spaces at once, pass up to 5 space keys in `namespaces` instead of `namespace`. Results come back in `groups`, one per space, and a space that fails reports its `error` without hiding the others. Each space is a separate metered search, and `passageLimit` applies to each space. Without `namespaces`, MCP never searches more than one space.
 
 Use the retrieval tools for different questions:
 

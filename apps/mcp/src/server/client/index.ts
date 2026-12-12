@@ -1,5 +1,6 @@
 import Supermemory from "supermemory"
 import type {
+	FilterExpression,
 	GetDocumentsResponse,
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
@@ -28,6 +29,7 @@ const SEARCH_THRESHOLD = 0.6
 const MEMORY_LIMIT = 10
 const PASSAGE_LIMIT = 5
 const PASSAGE_CHARS = 2000
+export const PASSAGE_TOP_K = 100
 const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
@@ -85,6 +87,24 @@ interface SearchResult {
 	timing: number
 }
 
+export interface RankedPassage {
+	id: string
+	text: string
+	similarity: number
+	documentId: string | null
+	title: string | null
+}
+
+export interface MetadataEquality {
+	field: string
+	value: string | number | boolean
+}
+
+export interface SearchScope {
+	filter?: MetadataEquality
+	documentId?: string
+}
+
 export interface Profile {
 	static: string[]
 	dynamic: string[]
@@ -96,6 +116,15 @@ export interface ProfileResponse {
 
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
+}
+
+function toFilterExpression({
+	field,
+	value,
+}: MetadataEquality): FilterExpression {
+	return typeof value === "string"
+		? { field, operator: "eq", value }
+		: { field, operator: "eq", value }
 }
 
 function mapDocumentSummary(
@@ -338,6 +367,7 @@ export class SupermemoryClient {
 		query: string,
 		searchMode: "hybrid" | "memories" = "hybrid",
 		limit = Math.ceil(MEMORY_LIMIT / HYBRID_MIN_TYPE_SHARE),
+		filter?: MetadataEquality,
 	): Promise<SearchResult> {
 		this.refuseWhileOutOfCredits("Search request")
 		try {
@@ -349,6 +379,7 @@ export class SupermemoryClient {
 					searchMode,
 					threshold: SEARCH_THRESHOLD,
 					include: { documents: true },
+					...(filter && { filter: toFilterExpression(filter) }),
 				},
 				searchMode === "hybrid" ? { maxRetries: 0 } : undefined,
 			)
@@ -375,6 +406,55 @@ export class SupermemoryClient {
 			}
 			return { results, passages, timing: result.searchTime }
 		} catch (error) {
+			this.handleOperationError("Search request", error)
+		}
+	}
+
+	// Always asks for the same top-K so a continuation re-ranks the same window; documentId isn't in the SDK yet.
+	async searchPassages(
+		query: string,
+		{ filter, documentId }: SearchScope = {},
+	): Promise<{ passages: RankedPassage[]; timing: number }> {
+		this.refuseWhileOutOfCredits("Search request")
+		try {
+			const result = await this.client.search(
+				this.namespace,
+				{
+					query,
+					limit: PASSAGE_TOP_K,
+					searchMode: "chunks",
+					threshold: SEARCH_THRESHOLD,
+					include: { documents: true },
+					...(filter && { filter: toFilterExpression(filter) }),
+				},
+				{
+					maxRetries: 0,
+					...(documentId && { additionalBodyParameters: { documentId } }),
+				},
+			)
+			const passages = result.results.flatMap((hit): RankedPassage[] => {
+				if (!hit.chunk) return []
+				const document = hit.included?.document
+				return [
+					{
+						id: hit.id,
+						text: hit.chunk,
+						similarity: hit.similarity,
+						documentId: document?.id ?? null,
+						title: document?.title ? limitByChars(document.title, 200) : null,
+					},
+				]
+			})
+			return { passages, timing: result.searchTime }
+		} catch (error) {
+			if (documentId && isNotFound(error)) {
+				throw Object.assign(
+					new Error(
+						`No document with ID "${documentId}" in space "${this.namespace}". Use a document ID from list_documents or from a search_memory result in that space.`,
+					),
+					{ status: 404 },
+				)
+			}
 			this.handleOperationError("Search request", error)
 		}
 	}
