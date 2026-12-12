@@ -1179,7 +1179,7 @@ wheels = [
 
 [[package]]
 name = "supermemory-openai-sdk"
-version = "1.2.0"
+version = "1.2.1"
 source = { editable = "../../../packages/openai-sdk-python" }
 dependencies = [
     { name = "openai" },
