@@ -34,6 +34,25 @@ export function textContent(text: string): TextContent {
 	return { type: "text", text }
 }
 
+export const MAX_RESULT_CHARS = 120_000
+export const MAX_STRUCTURED_BYTES = 24_000
+const ANALYTICS_RESERVE_CHARS = 500
+
+export function jsonByteLength(value: unknown): number {
+	return new TextEncoder().encode(JSON.stringify(value) ?? "").length
+}
+
+// Claude Code and Codex show the model only structuredContent, so that is budgeted; analytics appends a block to the whole result after this check.
+export function capResult(
+	result: CallToolResult,
+	tooLarge: string,
+): CallToolResult {
+	return jsonByteLength(result.structuredContent) <= MAX_STRUCTURED_BYTES &&
+		JSON.stringify(result).length <= MAX_RESULT_CHARS - ANALYTICS_RESERVE_CHARS
+		? result
+		: errorResult(new Error(tooLarge))
+}
+
 export const ERROR_STATUS_META_KEY = "ai.supermemory/error-status"
 
 export function errorResult(error: unknown): CallToolResult {

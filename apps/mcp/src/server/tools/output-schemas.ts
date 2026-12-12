@@ -86,9 +86,37 @@ export const listMemoriesOutputSchema = memoriesListSchema
 
 export type ListMemoriesOutput = z.infer<typeof listMemoriesOutputSchema>
 
+const searchMemoryResultSchema = z.object({
+	id: z.string(),
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().optional(),
+	title: z.string().optional(),
+})
+
+const searchPassageSchema = z.object({
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().nullable(),
+	title: z.string().nullable(),
+	rank: z
+		.number()
+		.int()
+		.positive()
+		.optional()
+		.describe("Position of this passage among all matches, starting at 1"),
+})
+
+const matchedSchema = z
+	.number()
+	.int()
+	.nonnegative()
+	.optional()
+	.describe("Passages that matched, counted within the top 100")
+
 export const searchMemoryOutputSchema = z.object({
 	query: z.string(),
-	namespace: z.string(),
+	namespace: z.string().optional(),
 	...legacyNamespaceOutput,
 	profile: z
 		.object({
@@ -96,33 +124,59 @@ export const searchMemoryOutputSchema = z.object({
 			dynamic: z.array(z.string()),
 		})
 		.optional(),
-	results: z.array(
-		z.object({
-			id: z.string(),
-			text: z.string(),
-			similarity: z.number(),
-			documentId: z.string().optional(),
-			title: z.string().optional(),
-		}),
-	),
-	passages: z
-		.array(
-			z.object({
-				text: z.string(),
-				similarity: z.number(),
-				documentId: z.string().nullable(),
-				title: z.string().nullable(),
-			}),
-		)
-		.optional(),
+	results: z.array(searchMemoryResultSchema).optional(),
+	passages: z.array(searchPassageSchema).optional(),
 	total: z
 		.number()
+		.optional()
 		.describe(
 			"Number of matching memories in results; excludes document passages.",
+		),
+	matched: matchedSchema,
+	groups: z
+		.array(
+			z.object({
+				namespace: z.string(),
+				results: z.array(searchMemoryResultSchema),
+				passages: z.array(searchPassageSchema),
+				total: z.number(),
+				matched: matchedSchema,
+				omitted: z
+					.number()
+					.int()
+					.positive()
+					.optional()
+					.describe("Results left out to fit the response"),
+				exhausted: z
+					.boolean()
+					.optional()
+					.describe("No passages were left here, so it was not searched again"),
+				error: z
+					.string()
+					.optional()
+					.describe("Why searching this space failed"),
+			}),
+		)
+		.optional()
+		.describe("One entry per space when several namespaces are searched"),
+	nextCursor: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Pass as cursor with the same arguments for the next passages; null when none remain",
+		),
+	rankingChanged: z
+		.boolean()
+		.optional()
+		.describe(
+			"The ranking moved since the previous call, so passages may repeat or be skipped",
 		),
 	timing: z.number(),
 })
 
+export type SearchMemoryResult = z.infer<typeof searchMemoryResultSchema>
+export type SearchPassage = z.infer<typeof searchPassageSchema>
 export type SearchMemoryOutput = z.infer<typeof searchMemoryOutputSchema>
 
 export const getProfileOutputSchema = z.object({

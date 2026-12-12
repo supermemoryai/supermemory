@@ -4,7 +4,13 @@ import { expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
 import { searchMemoryOutputSchema } from "./output-schemas"
 import { register } from "./search-memory"
-import { errorResult } from "./types"
+import { errorResult, jsonByteLength, MAX_STRUCTURED_BYTES } from "./types"
+
+const actor = {
+	userId: "user-1",
+	organizationId: "org-1",
+	bearerToken: "fixture",
+}
 
 it("returns a retryable search error without issuing another metered request", async () => {
 	const fetchSpy = vi
@@ -79,6 +85,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 	const baseUrl = "http://api.example.test"
 	register({
 		server,
+		actor,
 		resolveNamespace: async (ns) => ns ?? "default",
 		getClient: (ns) => new SupermemoryClient("fixture", ns, baseUrl),
 		errorResult,
@@ -119,7 +126,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 			client.callTool({ name: "search_memory", arguments: args })
 		const current = await call({ ...args, includeStructuredPassages: true })
 		const structured = searchMemoryOutputSchema.parse(current.structuredContent)
-		expect(structured.results.map((r) => r.id)).toEqual(
+		expect(structured.results?.map((r) => r.id)).toEqual(
 			memories.slice(0, 10).map((m) => m.id),
 		)
 		expect(structured.total).toBe(10)
@@ -165,5 +172,165 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		fetchSpy.mockRestore()
 		await client.close()
 		await server.close()
+	}
+})
+
+async function connectSearch(
+	answer: (namespace: string, body: Record<string, unknown>) => Response,
+) {
+	const server = new McpServer({ name: "test", version: "1" })
+	const client = new Client({ name: "test", version: "1" })
+	const [clientTransport, serverTransport] =
+		InMemoryTransport.createLinkedPair()
+	const baseUrl = "http://api.example.test"
+	register({
+		server,
+		actor,
+		resolveNamespace: async (ns) => ns ?? "default",
+		getClient: (ns) => new SupermemoryClient("fixture", ns, baseUrl),
+		errorResult,
+	})
+	const bodies: Record<string, unknown>[] = []
+	const fetchSpy = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(async (input, init) => {
+			const req = new Request(input, init)
+			const body = (await req.json()) as Record<string, unknown>
+			bodies.push(body)
+			const namespace = new URL(req.url).pathname.split("/")[2] ?? ""
+			return answer(namespace, body)
+		})
+	await server.connect(serverTransport)
+	await client.connect(clientTransport)
+	return {
+		bodies,
+		call: (args: Record<string, unknown>) =>
+			client.callTool({ name: "search_memory", arguments: args }),
+		close: async () => {
+			fetchSpy.mockRestore()
+			await client.close()
+			await server.close()
+		},
+	}
+}
+
+const chunkHits = (count: number, text: (i: number) => string) =>
+	Array.from({ length: count }, (_, i) => ({
+		id: `chunk-${i}`,
+		chunk: text(i),
+		similarity: 0.9 - i / 1000,
+		included: { document: { id: `doc-${i % 3}`, title: "Book" } },
+	}))
+
+it("pages through a fixed top 100 of passages within the byte budget, with no gaps or repeats", async () => {
+	const long = (i: number) => `passage ${i} «é» "q" ${"x✓".repeat(1500)}`
+	const search = await connectSearch(() =>
+		Response.json({ results: chunkHits(73, long), searchTime: 3 }),
+	)
+	try {
+		const ranks: number[] = []
+		let cursor: string | undefined
+		let pages = 0
+		do {
+			const result = await search.call({
+				query: "frameworks",
+				namespace: "books",
+				passageLimit: 50,
+				...(cursor && { cursor }),
+			})
+			const structured = searchMemoryOutputSchema.parse(
+				result.structuredContent,
+			)
+			expect(jsonByteLength(structured)).toBeLessThanOrEqual(
+				MAX_STRUCTURED_BYTES,
+			)
+			expect(structured.matched).toBe(73)
+			for (const passage of structured.passages ?? []) {
+				const rank = passage.rank ?? 0
+				expect(passage.text).toMatch(new RegExp(`^passage ${rank - 1} `))
+				ranks.push(rank)
+			}
+			cursor = structured.nextCursor ?? undefined
+			pages++
+		} while (cursor && pages < 10)
+		expect(ranks).toEqual(Array.from({ length: 73 }, (_, i) => i + 1))
+		expect(pages).toBeGreaterThan(1)
+		for (const body of search.bodies) {
+			expect(body).toMatchObject({ searchMode: "chunks", limit: 100 })
+		}
+	} finally {
+		await search.close()
+	}
+})
+
+it("binds a cursor to its search and passes filters to v5 before ranking", async () => {
+	const search = await connectSearch(() =>
+		Response.json({
+			results: chunkHits(30, (i) => `passage ${i}`),
+			searchTime: 1,
+		}),
+	)
+	try {
+		const first = await search.call({
+			query: "frameworks",
+			namespace: "books",
+			passageLimit: 10,
+			documentId: "doc-1",
+			filter: { field: "author", value: "Jane Doe" },
+		})
+		expect(search.bodies[0]).toMatchObject({
+			documentId: "doc-1",
+			filter: { field: "author", operator: "eq", value: "Jane Doe" },
+		})
+		const cursor = (first.structuredContent as { nextCursor: string })
+			.nextCursor
+		const other = await search.call({
+			query: "frameworks",
+			namespace: "books",
+			cursor,
+			documentId: "doc-2",
+			filter: { field: "author", value: "Jane Doe" },
+		})
+		expect(other.isError).toBe(true)
+		expect(search.bodies).toHaveLength(1)
+	} finally {
+		await search.close()
+	}
+})
+
+it("labels each namespace's results and reports a failing namespace without hiding the others", async () => {
+	const search = await connectSearch((namespace) =>
+		namespace === "locked"
+			? Response.json({ error: "Access restricted" }, { status: 403 })
+			: Response.json({
+					results: chunkHits(2, (i) => `${namespace} passage ${i}`),
+					searchTime: 2,
+				}),
+	)
+	try {
+		const result = await search.call({
+			query: "frameworks",
+			namespaces: ["books", "locked", "books", "notes"],
+		})
+		const structured = searchMemoryOutputSchema.parse(result.structuredContent)
+		expect(structured.groups?.map((group) => group.namespace)).toEqual([
+			"books",
+			"locked",
+			"notes",
+		])
+		expect(structured.groups?.[0]?.passages[0]?.text).toBe("books passage 0")
+		expect(structured.groups?.[1]?.error).toContain("Access restricted")
+		expect(structured.groups?.[2]?.passages[0]?.text).toBe("notes passage 0")
+		expect(search.bodies).toHaveLength(3)
+		const text = (result.content as { text: string }[])[0]?.text ?? ""
+		expect(text).toContain("## Space: locked\nSearch failed:")
+
+		const allFailed = await search.call({
+			query: "frameworks",
+			namespaces: ["locked"],
+		})
+		expect(allFailed.isError).toBe(true)
+	} finally {
+		await search.close()
 	}
 })

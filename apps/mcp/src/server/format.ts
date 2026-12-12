@@ -14,6 +14,46 @@ function compactText(value: string, maxChars = MAX_LIST_FIELD_CHARS): string {
 		: text
 }
 
+const TRUNCATED = " ... [truncated]"
+
+// UTF-8 bytes a code point takes once JSON.stringify escapes it; a lone surrogate is costed as the U+FFFD it is sent as.
+function jsonBytes(code: number): number {
+	if (
+		code === 0x22 ||
+		code === 0x5c ||
+		(code >= 0x08 && code <= 0x0d && code !== 0x0b)
+	) {
+		return 2
+	}
+	if (code < 0x20) return 6
+	if (code < 0x80) return 1
+	if (code < 0x800) return 2
+	return code < 0x10000 ? 3 : 4
+}
+
+export function jsonPrefixEnd(
+	text: string,
+	start: number,
+	maxBytes: number,
+): number {
+	let end = start
+	let bytes = 0
+	while (end < text.length) {
+		const code = text.codePointAt(end) ?? 0
+		bytes += jsonBytes(code)
+		if (bytes > maxBytes) break
+		end += code > 0xffff ? 2 : 1
+	}
+	return end
+}
+
+export function clipText(value: string, maxBytes: number): string {
+	const text = value.toWellFormed()
+	return jsonPrefixEnd(text, 0, maxBytes) === text.length
+		? text
+		: `${text.slice(0, jsonPrefixEnd(text, 0, maxBytes - TRUNCATED.length))}${TRUNCATED}`
+}
+
 function day(value: string | null | undefined): string {
 	return value?.slice(0, 10) ?? ""
 }
