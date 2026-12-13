@@ -249,8 +249,8 @@ export class SupermemoryInputProcessor implements Processor {
  * Output processor that saves conversations to Supermemory after generation completes.
  *
  * This processor runs once after generation completes (processOutputResult).
- * When addMemory is set to "always", it saves the conversation to Supermemory
- * as one document per conversation.
+ * When addMemory is set to "always", it appends the new turn to the conversation's
+ * document in Supermemory.
  *
  * @example
  * ```typescript
@@ -285,7 +285,7 @@ export class SupermemoryOutputProcessor implements Processor {
 	async processOutputResult(
 		args: ProcessOutputResultArgs,
 	): Promise<MastraDBMessage[]> {
-		const { messages, requestContext } = args
+		const { messages, messageList, requestContext } = args
 
 		if (this.ctx.addMemory !== "always") {
 			return messages
@@ -294,7 +294,14 @@ export class SupermemoryOutputProcessor implements Processor {
 		const effectiveId = getEffectiveId(this.ctx, requestContext)
 
 		try {
-			const conversationMessages = this.convertToConversationMessages(messages)
+			// `messages` is only the response. Earlier turns are left out because re-sending
+			// them appends them again. get.input is empty after a tool approval.
+			const input = messageList.getPersisted.input.db()
+			const lastReply = input.map((msg) => msg.role).lastIndexOf("assistant")
+			const conversationMessages = this.convertToConversationMessages([
+				...input.slice(lastReply + 1),
+				...messages,
+			])
 
 			if (conversationMessages.length === 0) {
 				this.ctx.logger.debug("No messages to save")
@@ -331,19 +338,13 @@ export class SupermemoryOutputProcessor implements Processor {
 		const result: ConversationMessage[] = []
 
 		for (const msg of messages) {
-			if (msg.role === "system") {
+			const { role, content } = msg
+			if (role !== "user" && role !== "assistant") {
 				continue
 			}
 
-			const role = msg.role as "user" | "assistant"
-			const content = msg.content
-
-			if (content.content && typeof content.content === "string") {
-				result.push({ role, content: stripMemoryContext(content.content) })
-				continue
-			}
-
-			if (content.parts && Array.isArray(content.parts)) {
+			// Other processors may edit only the parts, leaving content.content stale.
+			if (Array.isArray(content.parts) && content.parts.length > 0) {
 				const textParts = content.parts
 					.filter(
 						(part): part is { type: "text"; text: string } =>
@@ -360,6 +361,8 @@ export class SupermemoryOutputProcessor implements Processor {
 				if (textParts.length > 0) {
 					result.push({ role, content: textParts })
 				}
+			} else if (typeof content.content === "string" && content.content) {
+				result.push({ role, content: stripMemoryContext(content.content) })
 			}
 		}
 

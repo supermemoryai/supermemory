@@ -11,11 +11,20 @@ import {
 	profileBody,
 	requestJson,
 	requestPath,
+	searchBody,
+	v5Router,
 } from "../v5-fetch"
+import type { LanguageModelV2Content } from "@ai-sdk/provider"
+import { Agent, type AgentConfig } from "@mastra/core/agent"
+import { Mastra } from "@mastra/core/mastra"
+import { MockMemory } from "@mastra/core/memory"
 import {
 	RequestContext,
 	MASTRA_THREAD_ID_KEY,
 } from "@mastra/core/request-context"
+import { InMemoryStore } from "@mastra/core/storage"
+import { createTool } from "@mastra/core/tools"
+import { simulateReadableStream } from "ai"
 import {
 	SupermemoryInputProcessor,
 	SupermemoryOutputProcessor,
@@ -81,6 +90,7 @@ const createMockMessageList = (): MessageList & {
 	const calls: { method: string; args: unknown[] }[] = []
 	return {
 		calls,
+		getPersisted: { input: { db: () => [] } },
 		clearSystemMessages: vi.fn(),
 		addSystem: vi.fn((content: string, _id?: string) => {
 			calls.push({ method: "addSystem", args: [content, _id] })
@@ -735,6 +745,252 @@ describe("SupermemoryOutputProcessor", () => {
 
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
+	})
+})
+
+// Mastra decides which messages reach an output processor, so these run a real Agent.
+describe("SupermemoryOutputProcessor in an Agent", () => {
+	const memory = { thread: "thread-1", resource: "user-1" }
+	let originalFetch: typeof globalThis.fetch
+	let fetchMock: ReturnType<typeof vi.fn>
+
+	beforeEach(() => {
+		originalFetch = globalThis.fetch
+		fetchMock = vi.fn(
+			v5Router({
+				profile: () => profileBody(["Likes tea"]),
+				search: () => searchBody(["Lives in Rome"]),
+			}),
+		)
+		globalThis.fetch = fetchMock as unknown as typeof fetch
+	})
+
+	afterEach(() => {
+		globalThis.fetch = originalFetch
+	})
+
+	const savedContents = () =>
+		fetchMock.mock.calls
+			.filter(([url]) => requestPath(url).endsWith("/document"))
+			.map(([, init]) => requestJson(init as RequestInit).content)
+
+	const text = (value: string): LanguageModelV2Content => ({
+		type: "text",
+		text: value,
+	})
+	const toolCall = (toolName: string): LanguageModelV2Content => ({
+		type: "tool-call",
+		toolCallId: `call-${toolName}`,
+		toolName,
+		input: "{}",
+	})
+
+	const createAgent = (
+		steps: LanguageModelV2Content[][],
+		config: Partial<AgentConfig> = {},
+	) => {
+		const nextStep = async () => {
+			// Mastra 1.9 repeats a reply that arrives within a few ms of the input.
+			await new Promise((resolve) => setTimeout(resolve, 10))
+			const content = steps.shift() ?? []
+			const isToolCall = content.some((part) => part.type === "tool-call")
+			return {
+				content,
+				finishReason: isToolCall ? "tool-calls" : "stop",
+				usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+				warnings: [],
+			}
+		}
+		const model = {
+			specificationVersion: "v2",
+			provider: "test-provider",
+			modelId: "test-model",
+			supportedUrls: {},
+			doGenerate: nextStep,
+			doStream: async () => {
+				const { content, ...finish } = await nextStep()
+				const chunks = content.flatMap<object>((part) =>
+					part.type === "text"
+						? [
+								{ type: "text-start", id: "1" },
+								{ type: "text-delta", id: "1", delta: part.text },
+								{ type: "text-end", id: "1" },
+							]
+						: [part],
+				)
+				return {
+					stream: simulateReadableStream({
+						chunks: [...chunks, { type: "finish", ...finish }],
+					}),
+				}
+			},
+		} as unknown as AgentConfig["model"]
+		const processors = withSupermemory(
+			{
+				id: "test-agent",
+				inputProcessors: config.inputProcessors as Processor[],
+			},
+			{
+				namespace: TEST_CONFIG.namespace,
+				id: TEST_CONFIG.id,
+				apiKey: TEST_CONFIG.apiKey,
+				mode: "full",
+			},
+		) as Partial<AgentConfig>
+		return new Agent({
+			id: "test-agent",
+			name: "Test Agent",
+			instructions: "Be brief.",
+			model,
+			...config,
+			...processors,
+		})
+	}
+
+	it("saves the user message and the reply from generate()", async () => {
+		await createAgent([[text("a1")]]).generate("q1")
+
+		expect(savedContents()).toEqual(["User: q1\n\nAssistant: a1"])
+	})
+
+	it("saves the user message and the reply from stream()", async () => {
+		const output = await createAgent([[text("a1")]]).stream("q1")
+		await output.consumeStream()
+
+		expect(savedContents()).toEqual(["User: q1\n\nAssistant: a1"])
+	})
+
+	it("saves each turn once with Mastra memory", async () => {
+		const agent = createAgent([[text("a1")], [text("a2")], [text("a3")]], {
+			memory: new MockMemory(),
+		})
+
+		for (const question of ["q1", "q2", "q3"]) {
+			await agent.generate(question, { memory })
+		}
+
+		expect(savedContents()).toEqual([
+			"User: q1\n\nAssistant: a1",
+			"User: q2\n\nAssistant: a2",
+			"User: q3\n\nAssistant: a3",
+		])
+	})
+
+	it.each([
+		["full history", ["q1", "a1", "q2"], "User: q2"],
+		["trimmed history", ["a1", "q2"], "User: q2"],
+		["two user messages", ["q1", "q2"], "User: q1\n\nUser: q2"],
+	])("saves only the new turn when the caller sends %s", async (_, history, saved) => {
+		await createAgent([[text("reply")]]).generate(
+			history.map((content) =>
+				content.startsWith("q")
+					? { role: "user" as const, content }
+					: { role: "assistant" as const, content },
+			),
+		)
+
+		expect(savedContents()).toEqual([`${saved}\n\nAssistant: reply`])
+	})
+
+	it("saves one turn when a tool runs", async () => {
+		const weather = createTool({
+			id: "weather",
+			description: "Weather",
+			execute: async () => ({ temperature: 20 }),
+		})
+		const agent = createAgent([[toolCall("weather")], [text("20 degrees")]], {
+			tools: { weather },
+		})
+
+		await agent.generate("Weather in Rome?")
+
+		expect(savedContents()).toEqual([
+			"User: Weather in Rome?\n\nAssistant: 20 degrees",
+		])
+	})
+
+	it("saves the user message after a tool approval", async () => {
+		const pay = createTool({
+			id: "pay",
+			description: "Pay",
+			requireApproval: true,
+			execute: async () => ({ ok: true }),
+		})
+		const agent = createAgent([[toolCall("pay")], [text("Paid")]], {
+			memory: new MockMemory(),
+			tools: { pay },
+		})
+		new Mastra({
+			agents: { agent },
+			storage: new InMemoryStore(),
+			logger: false,
+		})
+
+		const pending = await agent.stream("Pay the invoice", { memory })
+		await pending.consumeStream()
+		const approved = await agent.approveToolCall({ runId: pending.runId })
+		await approved.consumeStream()
+
+		expect(savedContents()).toEqual([
+			"User: Pay the invoice\n\nAssistant: Paid",
+		])
+	})
+
+	it("saves each side of a client tool call once", async () => {
+		const pick = createTool({ id: "pick", description: "Pick" })
+		const agent = createAgent([[toolCall("pick")], [text("Blue")]], {
+			memory: new MockMemory(),
+		})
+
+		await agent.generate("Pick a color", { memory, clientTools: { pick } })
+		await agent.generate(
+			[
+				{
+					role: "tool",
+					content: [
+						{
+							type: "tool-result",
+							toolCallId: "call-pick",
+							toolName: "pick",
+							output: { type: "text", value: "blue" },
+						},
+					],
+				},
+			],
+			{ memory, clientTools: { pick } },
+		)
+
+		expect(savedContents()).toEqual(["User: Pick a color", "Assistant: Blue"])
+	})
+
+	it("saves the text as edited by other processors", async () => {
+		const agent = createAgent([[text("a1")]], {
+			inputProcessors: [
+				{
+					id: "edit",
+					processInput: async ({ messages }) =>
+						messages.map((message) => ({
+							...message,
+							content: {
+								...message.content,
+								parts: [{ type: "text" as const, text: "edited" }],
+							},
+						})),
+				},
+			],
+		})
+
+		await agent.generate("original")
+
+		expect(savedContents()).toEqual(["User: edited\n\nAssistant: a1"])
+	})
+
+	it("does not save messages passed as context", async () => {
+		await createAgent([[text("a1")]]).generate("q1", {
+			context: [{ role: "user", content: "Retrieved page" }],
+		})
+
+		expect(savedContents()).toEqual(["User: q1\n\nAssistant: a1"])
 	})
 })
 
