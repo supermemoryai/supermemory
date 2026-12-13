@@ -285,7 +285,7 @@ export class SupermemoryOutputProcessor implements Processor {
 	async processOutputResult(
 		args: ProcessOutputResultArgs,
 	): Promise<MastraDBMessage[]> {
-		const { messages, requestContext } = args
+		const { messages, messageList, requestContext } = args
 
 		if (this.ctx.addMemory !== "always") {
 			return messages
@@ -294,7 +294,18 @@ export class SupermemoryOutputProcessor implements Processor {
 		const effectiveId = getEffectiveId(this.ctx, requestContext)
 
 		try {
-			const conversationMessages = this.convertToConversationMessages(messages)
+			// Mastra passes only the response in `messages`; the input is in messageList.
+			// Save the input since the last assistant message, not the whole history.
+			const input = messageList.get.input.db()
+			const lastAssistant = input.map((m) => m.role).lastIndexOf("assistant")
+			const seen = new Set(messages.map((m) => m.id))
+			const newInput = input
+				.slice(lastAssistant + 1)
+				.filter((m) => !seen.has(m.id))
+			const conversationMessages = this.convertToConversationMessages([
+				...newInput,
+				...messages,
+			])
 
 			if (conversationMessages.length === 0) {
 				this.ctx.logger.debug("No messages to save")

@@ -75,12 +75,15 @@ function createMessage(
 	}
 }
 
-const createMockMessageList = (): MessageList & {
+const createMockMessageList = (
+	input: MastraDBMessage[] = [],
+): MessageList & {
 	calls: { method: string; args: unknown[] }[]
 } => {
 	const calls: { method: string; args: unknown[] }[] = []
 	return {
 		calls,
+		get: { input: { db: () => input } },
 		clearSystemMessages: vi.fn(),
 		addSystem: vi.fn((content: string, _id?: string) => {
 			calls.push({ method: "addSystem", args: [content, _id] })
@@ -493,6 +496,38 @@ describe("SupermemoryOutputProcessor", () => {
 			expect(callBody.id).toBe("conv-456")
 			expect(String(callBody.content).split("\n\n")).toHaveLength(2)
 			expect(callBody.dreaming).toBe("instant")
+		})
+
+		it("should save the user input from messageList with the response", async () => {
+			fetchMock.mockImplementation(async () =>
+				jsonResponse(createMockConversationResponse()),
+			)
+
+			const processor = new SupermemoryOutputProcessor({
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-456",
+				apiKey: TEST_CONFIG.apiKey,
+				addMemory: "always",
+			})
+
+			// Mastra passes only the response in `messages`; the input is in messageList.
+			const args: ProcessOutputResultArgs = {
+				messages: [createMessage("assistant", "Got it, noted.")],
+				messageList: createMockMessageList([
+					createMessage("user", "Old question"),
+					createMessage("assistant", "Old answer"),
+					createMessage("user", "I'm severely allergic to peanuts."),
+				]),
+				abort: vi.fn() as never,
+				retryCount: 0,
+			}
+
+			await processor.processOutputResult(args)
+
+			const callBody = requestJson(fetchMock.mock.calls[0]?.[1])
+			expect(callBody.content).toBe(
+				"User: I'm severely allergic to peanuts.\n\nAssistant: Got it, noted.",
+			)
 		})
 
 		it("should not save conversation when addMemory is never", async () => {
