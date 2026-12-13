@@ -268,42 +268,24 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         _inject_memories(context, "")
         messages = context.messages
 
+        # Snapshot before memories are injected, so they are never stored back.
+        content = None
         if self._options.add_memory == "always":
             user_message = _get_last_user_message(messages)
             if user_message and user_message.strip():
                 content = _get_conversation_content(messages)
 
-                task = asyncio.create_task(
-                    _save_memory(
-                        self._supermemory_client,
-                        self._container_tag,
-                        content,
-                        self._connection.custom_id,
-                        self._logger,
-                    )
-                )
-                self._background_tasks.add(task)
-                task.add_done_callback(self._background_tasks.discard)
-
-                def _handle_task_exception(task_obj: asyncio.Task[None]) -> None:
-                    try:
-                        exc = task_obj.exception()
-                        if exc is not None:
-                            self._logger.warn(
-                                "Background memory storage failed",
-                                {"error": str(exc), "type": type(exc).__name__},
-                            )
-                    except asyncio.CancelledError:
-                        self._logger.debug("Memory storage task was cancelled")
-
-                task.add_done_callback(_handle_task_exception)
+        async def run_model() -> None:
+            await call_next()
+            if content is not None:
+                self._save_with_reply(content, context.result)
 
         query_text = ""
         if self._options.mode != "profile":
             user_message = _get_last_user_message(messages)
             if not user_message:
                 self._logger.debug("No user message found, skipping memory search")
-                await call_next()
+                await run_model()
                 return
             query_text = user_message
 
@@ -329,7 +311,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
                 "Failed to fetch memories, proceeding without",
                 {"error": str(e)},
             )
-            await call_next()
+            await run_model()
             return
 
         if memories:
@@ -343,7 +325,47 @@ class SupermemoryChatMiddleware(ChatMiddleware):
 
             _inject_memories(context, memories)
 
-        await call_next()
+        await run_model()
+
+    def _save_with_reply(self, content: str, result: Any) -> None:
+        """Save the conversation together with the model's reply."""
+
+        def save(response: Any) -> Any:
+            reply = _get_conversation_content(getattr(response, "messages", None) or [])
+            self._schedule_save(f"{content}\n\n{reply}" if reply else content)
+            return response
+
+        if hasattr(result, "with_result_hook"):
+            # Streaming: the final response only exists once the stream is consumed.
+            result.with_result_hook(save)
+        else:
+            save(result)
+
+    def _schedule_save(self, content: str) -> None:
+        task = asyncio.create_task(
+            _save_memory(
+                self._supermemory_client,
+                self._container_tag,
+                content,
+                self._connection.custom_id,
+                self._logger,
+            )
+        )
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+        def _handle_task_exception(task_obj: asyncio.Task[None]) -> None:
+            try:
+                exc = task_obj.exception()
+                if exc is not None:
+                    self._logger.warn(
+                        "Background memory storage failed",
+                        {"error": str(exc), "type": type(exc).__name__},
+                    )
+            except asyncio.CancelledError:
+                self._logger.debug("Memory storage task was cancelled")
+
+        task.add_done_callback(_handle_task_exception)
 
     async def wait_for_background_tasks(self, timeout: Optional[float] = 10.0) -> None:
         """Wait for all background memory storage tasks to complete."""
