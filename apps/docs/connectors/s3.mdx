@@ -138,7 +138,7 @@ const connector = await supermemory.connectors.create("r2-sync", {
 ```
 
 <Note>
-For S3-compatible services, `config.endpoint` is the base S3 endpoint. Do not include the bucket name in the endpoint URL; pass the bucket separately as `config.bucket`.
+For S3-compatible services, `config.endpoint` is the base S3 endpoint. Do not include the bucket name in the endpoint URL; pass the bucket separately as `config.bucket`. The endpoint must be a public `https` URL: plain `http`, `localhost`, private IP addresses and link-local addresses are refused with `400` (`Endpoint must be a public https URL`).
 </Note>
 
 ## Prefix filtering
