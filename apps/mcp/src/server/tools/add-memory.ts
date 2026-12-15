@@ -9,13 +9,18 @@ import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
+const GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22}$/
+const PADDED_GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22} +$/
+
 export const documentIdSchema = z
 	.string()
 	.min(1, "Document ID is required")
 	.max(255, "Document ID must be 255 characters or less")
 	.refine((id) => !id.includes("\0"), "Document ID must not contain NUL")
-
-const GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22}$/
+	.refine(
+		(id) => !PADDED_GENERATED_ID.test(id),
+		"Document ID must not be a Supermemory-generated ID followed by spaces",
+	)
 
 export const documentMetadataSchema = z
 	.record(
@@ -78,6 +83,17 @@ export function register(deps: ToolDeps) {
 				const client = deps.getClient(namespace)
 
 				const { id, metadata } = args
+				if (
+					id !== undefined &&
+					(args.namespaces !== undefined ||
+						(args.namespace !== undefined &&
+							args.containerTag !== undefined &&
+							args.namespace !== args.containerTag))
+				) {
+					throw new Error(
+						"Saving with id needs one space: pass namespace only, or nothing for the active space.",
+					)
+				}
 				if (id !== undefined && GENERATED_ID.test(id)) {
 					throw new Error(
 						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. To change that document, use update_document. To save under your own ID, choose one such as a file path or note key.",

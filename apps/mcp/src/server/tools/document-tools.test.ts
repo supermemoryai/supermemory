@@ -156,6 +156,15 @@ it("refuses ambiguous or unsafe document writes before calling the API", async (
 		for (const [name, args] of [
 			["add_memory", { content: "x", id: "HRFMv35tEKWghDzSSMzsR7" }],
 			["add_memory", { content: "x", metadata: {} }],
+			["add_memory", { content: "x", id: "note", namespaces: ["b"] }],
+			[
+				"add_memory",
+				{ content: "x", id: "note", namespace: "a", containerTag: "b" },
+			],
+			[
+				"update_document",
+				{ documentId: "HRFMv35tEKWghDzSSMzsR7 ", content: "x" },
+			],
 			["add_memory", { content: "x", metadata: { sm_source: "me" } }],
 			["update_document", { documentId: "a", metadata: {} }],
 			["update_document", { documentId: "a", content: "x", namespaces: ["b"] }],
