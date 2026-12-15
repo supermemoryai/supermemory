@@ -300,11 +300,15 @@ export class SupermemoryClient {
 	): Promise<{ id: string; status: string; namespace: string }> {
 		this.refuseWhileOutOfCredits("Create memory request")
 		try {
-			const result = await this.client.add(this.namespace, {
-				content,
-				...(document.id && { id: document.id }),
-				metadata: { ...document.metadata, sm_source: MCP_SOURCE },
-			})
+			const result = await this.client.add(
+				this.namespace,
+				{
+					content,
+					...(document.id && { id: document.id }),
+					metadata: { ...document.metadata, sm_source: MCP_SOURCE },
+				},
+				document.id ? { maxRetries: 0 } : undefined,
+			)
 			return {
 				id: result.id,
 				status: result.status,
@@ -315,6 +319,7 @@ export class SupermemoryClient {
 		}
 	}
 
+	// Retrying an append or a replacement whose response was lost would apply it twice.
 	async updateDocument(
 		id: string,
 		changes: { content?: string; metadata?: DocumentMetadata },
@@ -325,6 +330,7 @@ export class SupermemoryClient {
 				this.namespace,
 				id,
 				changes,
+				{ maxRetries: 0 },
 			)
 			return {
 				id: result.id,

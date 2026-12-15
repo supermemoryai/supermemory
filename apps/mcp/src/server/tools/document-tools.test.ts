@@ -126,3 +126,51 @@ it("deletes once without retrying and reports what was not deleted", async () =>
 		await session.close()
 	}
 })
+
+it("never retries a write that names a document, and keeps IDs exactly as given", async () => {
+	const session = await connect(() => Response.json({}, { status: 503 }))
+	try {
+		const saved = await session.call("add_memory", {
+			content: "more",
+			id: " book ",
+		})
+		const updated = await session.call("update_document", {
+			documentId: " book ",
+			content: "new",
+		})
+		expect(saved.isError).toBe(true)
+		expect(updated.isError).toBe(true)
+		expect(session.requests.map((r) => [r.method, r.path])).toEqual([
+			["POST", "/ns/notes/document"],
+			["PATCH", "/ns/notes/document/%20book%20"],
+		])
+		expect(session.requests[0]?.body).toMatchObject({ id: " book " })
+	} finally {
+		await session.close()
+	}
+})
+
+it("refuses ambiguous or unsafe document writes before calling the API", async () => {
+	const session = await connect(() => Response.json({ count: 1, errors: [] }))
+	try {
+		for (const [name, args] of [
+			["add_memory", { content: "x", id: "HRFMv35tEKWghDzSSMzsR7" }],
+			["add_memory", { content: "x", metadata: {} }],
+			["add_memory", { content: "x", metadata: { sm_source: "me" } }],
+			["update_document", { documentId: "a", metadata: {} }],
+			["update_document", { documentId: "a", content: "x", namespaces: ["b"] }],
+			["delete_document", { documentIds: ["a"], namespaces: ["b"] }],
+			["delete_document", { documentIds: ["a"], containerTag: "b" }],
+			[
+				"delete_document",
+				{ documentIds: Array.from({ length: 21 }, (_, i) => `doc-${i}`) },
+			],
+		] as const) {
+			const result = await session.call(name, args)
+			expect(result.isError, `${name} ${JSON.stringify(args)}`).toBe(true)
+		}
+		expect(session.requests).toHaveLength(0)
+	} finally {
+		await session.close()
+	}
+})

@@ -58,7 +58,6 @@ export const forgetMemoryOutputSchema = addMemoryOutputSchema.extend({
 
 export const documentChangeOutputSchema = z.object({
 	namespace: z.string(),
-	...legacyNamespaceOutput,
 	message: z.string(),
 	id: z.string().describe("Document ID"),
 	status: documentStatusSchema,
@@ -68,7 +67,6 @@ export type DocumentChangeOutput = z.infer<typeof documentChangeOutputSchema>
 
 export const deleteDocumentOutputSchema = z.object({
 	namespace: z.string(),
-	...legacyNamespaceOutput,
 	deleted: z.number().describe("Number of documents deleted"),
 	errors: z
 		.array(z.object({ id: z.string(), error: z.string() }))

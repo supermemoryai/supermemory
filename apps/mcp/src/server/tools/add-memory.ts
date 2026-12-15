@@ -11,19 +11,26 @@ import { textContent, type ToolDeps } from "./types"
 
 export const documentIdSchema = z
 	.string()
-	.trim()
 	.min(1, "Document ID is required")
 	.max(255, "Document ID must be 255 characters or less")
+	.refine((id) => !id.includes("\0"), "Document ID must not contain NUL")
+
+const GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22}$/
 
 export const documentMetadataSchema = z
 	.record(
-		z.string().min(1).max(100),
-		z.union([
-			z.string().max(1024),
-			z.number(),
-			z.boolean(),
-			z.array(z.string().max(1024)).max(200),
-		]),
+		z
+			.string()
+			.min(1)
+			.refine(
+				(key) => !key.startsWith("sm_"),
+				"Metadata keys starting with sm_ are reserved",
+			),
+		z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+	)
+	.refine(
+		(metadata) => Object.keys(metadata).length > 0,
+		"Pass at least one metadata key",
 	)
 	.describe(
 		"Document metadata, such as {title: 'Q3 plan', author: 'Jane Doe', tags: ['planning']}.",
@@ -41,7 +48,7 @@ export function register(deps: ToolDeps) {
 		id: documentIdSchema
 			.optional()
 			.describe(
-				"Your own document ID, such as a file path or note key. Saving again with the same ID adds the new content to that document instead of creating a copy.",
+				"Your own document ID, such as a file path or note key, never an ID Supermemory returned. Saving again with the same ID appends the new content to that document instead of creating a copy.",
 			),
 		metadata: documentMetadataSchema.optional(),
 		namespace: optionalNamespaceSchema,
@@ -53,7 +60,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Save Memory",
 			description:
-				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and metadata keys are merged. To replace a document's content, use update_document. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to change or remove a whole document, use update_document or delete_document.",
+				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and the metadata keys passed replace those keys. To change a document by an ID Supermemory returned, or to replace its content, use update_document. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to change or remove a whole document, use update_document or delete_document.",
 			inputSchema,
 			outputSchema: addMemoryOutputSchema,
 			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
@@ -71,6 +78,11 @@ export function register(deps: ToolDeps) {
 				const client = deps.getClient(namespace)
 
 				const { id, metadata } = args
+				if (id !== undefined && GENERATED_ID.test(id)) {
+					throw new Error(
+						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. To change that document, use update_document. To save under your own ID, choose one such as a file path or note key.",
+					)
+				}
 				const result =
 					id === undefined && metadata === undefined
 						? await client.createMemory(args.content)

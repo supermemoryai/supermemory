@@ -3,18 +3,13 @@ import { optionalNamespaceSchema } from "../namespace"
 import { documentIdSchema, documentMetadataSchema } from "./add-memory"
 import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
-	legacyNamespaceInput,
-	namespaceArg,
-	withLegacyNamespace,
-} from "./compat"
-import {
 	type DocumentChangeOutput,
 	documentChangeOutputSchema,
 } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
 export function register(deps: ToolDeps) {
-	const inputSchema = z.object({
+	const inputSchema = z.strictObject({
 		documentId: documentIdSchema.describe(
 			"ID of the document to change: the ID add_memory returned, your own ID passed to add_memory, or a document ID from list_documents or search_memory. Memory IDs are not document IDs.",
 		),
@@ -32,7 +27,6 @@ export function register(deps: ToolDeps) {
 				"Metadata keys to set. Listed keys are replaced; other keys are kept.",
 			),
 		namespace: optionalNamespaceSchema,
-		...legacyNamespaceInput,
 	})
 
 	deps.server.registerTool(
@@ -50,19 +44,19 @@ export function register(deps: ToolDeps) {
 				if (args.content === undefined && args.metadata === undefined) {
 					throw new Error("Pass content, metadata, or both to change.")
 				}
-				const namespace = await deps.resolveNamespace(namespaceArg(args))
+				const namespace = await deps.resolveNamespace(args.namespace)
 				const client = deps.getClient(namespace)
 				const result = await client.updateDocument(args.documentId, {
 					content: args.content,
 					metadata: args.metadata,
 				})
 				const message = `Document updated (ID: ${result.id}, space: ${result.namespace}).${args.content === undefined ? "" : " Memories are extracted again in the background and can take a moment to show up in search."}`
-				const structuredContent: DocumentChangeOutput = withLegacyNamespace({
+				const structuredContent: DocumentChangeOutput = {
 					namespace: result.namespace,
 					message,
 					id: result.id,
 					status: result.status,
-				})
+				}
 				return { content: [textContent(message)], structuredContent }
 			} catch (error) {
 				return deps.errorResult(error)
