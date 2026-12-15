@@ -66,6 +66,11 @@ export interface DocumentsListResponse {
 	pagination: ListResponsePagination
 }
 
+export interface NamespacesListResponse {
+	namespaces: NamespaceInfo[]
+	pagination: ListResponsePagination
+}
+
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
@@ -415,18 +420,29 @@ export class SupermemoryClient {
 	}
 
 	// One page is enough for pickers; single-namespace reads use getNamespace
-	async listNamespaces(limit = NAMESPACE_PAGE_LIMIT): Promise<NamespaceInfo[]> {
+	async listNamespaces(): Promise<NamespaceInfo[]> {
+		const { namespaces } = await this.listNamespacePage()
+		return namespaces
+	}
+
+	async listNamespacePage(
+		page = 1,
+		limit = NAMESPACE_PAGE_LIMIT,
+	): Promise<NamespacesListResponse> {
 		try {
-			const result = await this.client.namespaces.list({ page: 1, limit })
-			return result.namespaces.map((entry) => ({
-				id: entry.id,
-				namespace: entry.namespace,
-				description: entry.description,
-				documentCount: entry.documentCount,
-				memoryCount: entry.memoryCount,
-				createdAt: entry.system.createdAt,
-				updatedAt: entry.system.updatedAt,
-			}))
+			const result = await this.client.namespaces.list({ page, limit })
+			return {
+				namespaces: result.namespaces.map((entry) => ({
+					id: entry.id,
+					namespace: entry.namespace,
+					description: entry.description,
+					documentCount: entry.documentCount,
+					memoryCount: entry.memoryCount,
+					createdAt: entry.system.createdAt,
+					updatedAt: entry.system.updatedAt,
+				})),
+				pagination: result.pagination,
+			}
 		} catch (error) {
 			this.handleError(error)
 		}

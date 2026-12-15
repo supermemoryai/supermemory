@@ -51,9 +51,9 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
-| `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
+| `get_document` | Read the available content of one document | `documentId` (required), `offset`, `namespace` | Document metadata, summary, and one part of the content; with `offset`, also `contentLength` and `nextOffset` |
 | `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
-| `list_spaces` | List accessible spaces and resolve a space name to its key | None | Formatted list plus structured `spaces` and `count` fields |
+| `list_spaces` | List accessible spaces and resolve a space name to its key | `page`, `limit` | Formatted list plus structured `spaces` and `count` fields; with `page` or `limit`, also `pagination` |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
 
 ### Search
@@ -69,7 +69,13 @@ Use the retrieval tools for different questions:
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
 - Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
 
-`list_documents` and `list_memories` default to 10 results per page and accept up to 50.
+`list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` returns 50 spaces per page by default, which is also its maximum. Pass `page: 1` on the first call to get `pagination`, then call again with `page` increased by one and the same `limit` until `currentPage` reaches `totalPages`.
+
+`get_document` returns long content in parts. Each structured result, metadata included, stays under 24,000 bytes of JSON, about half of what Claude Code and Codex show inline. Pass `offset: 0` on the first call and, while `nextOffset` is not null, call again with `offset` set to `nextOffset`. Parts vary in length, so never compute an offset yourself. Offsets count UTF-16 code units, and parts never split a code point. Invalid lone surrogates in a document are sent as U+FFFD. Titles are shortened to 500 bytes, summaries to 4,000 bytes and space descriptions to 116 bytes, counted as escaped JSON.
+
+Pages and parts are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and parts can mix two versions of a document.
+
+Complete results return the same structured fields as before these arguments existed. When more remains, `get_document` also returns `contentLength` and `nextOffset` and `list_spaces` returns `pagination`, even without paging arguments. A client that saved the older tool list rejects those added fields with a schema error until it refreshes its tool list, usually by reconnecting the server.
 
 ### Save or forget
 

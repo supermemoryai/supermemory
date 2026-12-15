@@ -1,0 +1,152 @@
+[
+	{
+		"name": "list_spaces",
+		"inputSchema": {
+			"type": "object",
+			"properties": {},
+			"$schema": "https://json-schema.org/draft/2020-12/schema"
+		},
+		"outputSchema": {
+			"type": "object",
+			"properties": {
+				"spaces": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"namespace": {
+								"type": "string"
+							},
+							"containerTag": {
+								"type": "string"
+							},
+							"description": {
+								"type": ["string", "null"]
+							},
+							"documentCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"memoryCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"updatedAt": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"namespace",
+							"documentCount",
+							"memoryCount",
+							"updatedAt"
+						],
+						"additionalProperties": false
+					}
+				},
+				"count": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991
+				}
+			},
+			"required": ["spaces", "count"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"additionalProperties": false
+		}
+	},
+	{
+		"name": "get_document",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"documentId": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 255,
+					"description": "Document ID from list_documents, or the document ID shown on a search_memory or list_memories result. Memory IDs are not document IDs."
+				},
+				"namespace": {
+					"description": "Space key to use for this call. If the user names a space, call list_spaces to resolve its key and pass it here. If no space is named, omit this field so the server uses the active space or account default.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				},
+				"containerTag": {
+					"description": "Deprecated alias of namespace. Prefer namespace.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				}
+			},
+			"required": ["documentId"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema"
+		},
+		"outputSchema": {
+			"type": "object",
+			"properties": {
+				"namespace": {
+					"type": "string"
+				},
+				"containerTag": {
+					"type": "string"
+				},
+				"document": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"title": {
+							"type": ["string", "null"]
+						},
+						"type": {
+							"type": "string"
+						},
+						"status": {
+							"type": "string",
+							"description": "Document processing state. done means the content is processed; memories may still be pending, see dreamingStatus."
+						},
+						"dreamingStatus": {
+							"description": "Memory extraction status, present when the API returns it. dreaming: pending, running, or retrying after a failure. done: settled, possibly with no memories. Neither done means memories are searchable yet.",
+							"type": "string",
+							"enum": ["dreaming", "done"]
+						},
+						"createdAt": {
+							"type": "string"
+						},
+						"updatedAt": {
+							"type": "string"
+						},
+						"summary": {
+							"type": ["string", "null"]
+						},
+						"content": {
+							"type": ["string", "null"]
+						},
+						"contentTruncated": {
+							"type": "boolean"
+						}
+					},
+					"required": [
+						"id",
+						"title",
+						"type",
+						"status",
+						"createdAt",
+						"updatedAt",
+						"summary",
+						"content",
+						"contentTruncated"
+					],
+					"additionalProperties": false
+				}
+			},
+			"required": ["namespace", "document"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"additionalProperties": false
+		}
+	}
+]
