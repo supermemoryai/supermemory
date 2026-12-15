@@ -1291,6 +1291,16 @@
 			"source": "/self-host",
 			"destination": "/self-hosting/overview",
 			"permanent": true
+		},
+		{
+			"source": "/changelog",
+			"destination": "https://supermemory.ai/changelog/",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/introduction",
+			"destination": "/api-reference/overview",
+			"permanent": true
 		}
 	],
 	"styling": {
