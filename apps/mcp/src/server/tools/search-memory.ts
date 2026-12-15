@@ -2,7 +2,7 @@ import { z } from "zod"
 import type { MetadataEquality, RankedHit, SearchMode } from "../client"
 import { RANKED_TOP_K } from "../client"
 import { clipText } from "../format"
-import { optionalNamespaceSchema } from "../namespace"
+import { namespaceSchema, optionalNamespaceSchema } from "../namespace"
 import {
 	legacyNamespaceInput,
 	namespaceArg,
@@ -16,9 +16,13 @@ import {
 	searchMemoryOutputSchema,
 } from "./output-schemas"
 import {
+	DONE_OFFSET,
+	FAILED_OFFSET,
 	decodeCursor,
 	encodeCursor,
+	isDone,
 	rankPrefix,
+	STALE_CURSOR,
 	searchBinding,
 } from "./search-continuation"
 import {
@@ -31,14 +35,20 @@ import {
 
 const DEFAULT_LIMIT = 10
 const MAX_LIMIT = 50
+const MAX_NAMESPACES = 5
+const NAMESPACE_CONCURRENCY = 3
 const CHUNK_BYTES = 2_000
 const MEMORY_BYTES = 1_000
 const MIN_ITEM_BYTES = 300
 const TITLE_BYTES = 120
 const ITEM_OVERHEAD_BYTES = 160
 const CURSOR_RESERVE = "x".repeat(400)
+const ERROR_BYTES = 300
+const FAILED_EARLIER =
+	"Not searched again: this space failed earlier in this search."
+const NO_ACCESS = "This connection does not have access to this space."
 const TOO_LARGE =
-	"These search results are too large to return. Ask for a smaller limit."
+	"These search results are too large to return. Ask for a smaller limit or fewer spaces."
 
 type Deps = Pick<
 	ToolDeps,
@@ -47,6 +57,18 @@ type Deps = Pick<
 type Memory = SearchMemoryResult
 type Chunk = SearchChunk
 type Item = { memory: Memory } | { chunk: Chunk }
+
+interface Group {
+	namespace: string
+	items: Item[]
+	offset: number
+	ranked?: RankedHit[]
+	drifted?: boolean
+	exhausted?: boolean
+	skipped?: boolean
+	failure?: unknown
+	timing: number
+}
 
 interface SearchArgs {
 	query: string
@@ -57,9 +79,8 @@ interface SearchArgs {
 	includeStructuredPassages?: boolean
 }
 
-// Loose input so a scope argument this tool does not take, such as namespaces, fails instead of searching the active space.
 export function register(deps: Deps) {
-	const inputSchema = z.looseObject({
+	const inputSchema = z.object({
 		query: z
 			.string()
 			.max(1000, "Query exceeds maximum length")
@@ -77,7 +98,7 @@ export function register(deps: Deps) {
 			.max(MAX_LIMIT)
 			.optional()
 			.describe(
-				`How many results to return, up to ${MAX_LIMIT} (default ${DEFAULT_LIMIT}).`,
+				`How many results to return from each space, up to ${MAX_LIMIT} (default ${DEFAULT_LIMIT}).`,
 			),
 		cursor: z
 			.string()
@@ -85,7 +106,7 @@ export function register(deps: Deps) {
 			.max(2000)
 			.optional()
 			.describe(
-				"nextCursor from the previous search_memory result, to get the next results. Repeat the same query, searchMode, namespace and filter.",
+				"nextCursor from the previous search_memory result, to get the next results. Repeat the same query, searchMode, spaces and filter.",
 			),
 		filter: z
 			.object({
@@ -103,6 +124,14 @@ export function register(deps: Deps) {
 				"Only search sources whose metadata field equals value, applied before ranking. Examples: {field: 'title', value: 'Affect Regulation Guide'}, {field: 'author', value: 'Jane Doe'}.",
 			),
 		namespace: optionalNamespaceSchema,
+		namespaces: z
+			.array(namespaceSchema)
+			.min(1)
+			.max(MAX_NAMESPACES)
+			.optional()
+			.describe(
+				`Space keys to search in one call when the user names more than one space, at most ${MAX_NAMESPACES}. Resolve each with list_spaces. Use instead of namespace.`,
+			),
 		includeStructuredPassages: z
 			.boolean()
 			.optional()
@@ -116,27 +145,43 @@ export function register(deps: Deps) {
 		"search_memory",
 		{
 			title: "Search Memories and Documents",
-			description: `Search extracted memories and document chunks (passages) together in one space, including SuperRAG sources. Only results contain memory IDs for forget_memory. If a chunk has no matching memory ID and the user wants to forget a fact, use list_memories in the same space to look for it. Document IDs are for get_document, not forget_memory. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space. Each call searches one space: when the user names several spaces, call search_memory once per space, in parallel if you can. Set searchMode to "memories" or "chunks" to search only one kind, and limit (up to ${MAX_LIMIT}) for more results; results come from the top ${RANKED_TOP_K} matches and long ones are shortened, so read more of a source with get_document. When nextCursor is returned and the user wants more, call again with the same arguments plus cursor. Each continuation runs the search again as another metered search, and the ranking can shift between calls: it is not stable paging. To scope a search to one book, pass the namespace that holds it, or pass filter on a document metadata field such as title or author; the filter applies before ranking.`,
+			description: `Search extracted memories and document chunks (passages) together in one space, including SuperRAG sources. Only results contain memory IDs for forget_memory. If a chunk has no matching memory ID and the user wants to forget a fact, use list_memories in the same space to look for it. Document IDs are for get_document, not forget_memory. Call get_profile for the space profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space. When the user names several spaces, pass their keys in namespaces instead: results come back grouped by space, and each space is a separate metered search. Set searchMode to "memories" or "chunks" to search only one kind, and limit (up to ${MAX_LIMIT} per space) for more results; results come from each space's top ${RANKED_TOP_K} matches and long ones are shortened, so read more of a source with get_document. When nextCursor is returned and the user wants more, call again with the same arguments plus cursor. Each continuation runs the search again, one more metered search per space that still has results, and the ranking can shift between calls: it is not stable paging. To scope a search to one book, pass the namespace that holds it, or pass filter on a document metadata field such as title or author; the filter applies before ranking.`,
 			inputSchema,
 			outputSchema: searchMemoryOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
 		},
 		async (args) => {
 			try {
-				if (args.namespaces !== undefined) {
-					throw new Error(
-						"search_memory searches one space per call. Pass namespace, and call search_memory once for each space.",
-					)
+				const explicit = namespaceArg(args)
+				if (args.namespaces && explicit) {
+					throw new Error("Pass either namespace or namespaces, not both.")
 				}
-				const namespace = await deps.resolveNamespace(namespaceArg(args))
+				const namespaces = args.namespaces
+					? [
+							...new Set(
+								await Promise.all(
+									args.namespaces.map((namespace) =>
+										deps.resolveNamespace(namespace),
+									),
+								),
+							),
+						]
+					: [await deps.resolveNamespace(explicit)]
 				const ranked =
 					args.searchMode !== undefined ||
 					args.limit !== undefined ||
 					args.cursor !== undefined ||
-					args.filter !== undefined
-				return ranked
-					? await searchRanked(deps, args, namespace)
-					: await searchOne(deps, args, namespace)
+					args.filter !== undefined ||
+					args.namespaces !== undefined
+				if (!ranked) {
+					return await searchOne(deps, args, namespaces[0] as string)
+				}
+				return await searchRanked(
+					deps,
+					args,
+					namespaces,
+					args.namespaces !== undefined,
+				)
 			} catch (error) {
 				return deps.errorResult(error)
 			}
@@ -176,13 +221,14 @@ async function searchOne(deps: Deps, args: SearchArgs, namespace: string) {
 	).flat()
 	const result = render(items)
 	if (capResult(result, TOO_LARGE) === result) return result
-	const shown = pack(
-		items,
-		(candidate) => render(candidate).structuredContent,
+	const found = { namespace, items, offset: 0, timing }
+	const [shown] = pack(
+		[found],
+		([group]) => render(group?.items ?? []).structuredContent,
 		args.includeStructuredPassages ? 2 : 1,
 	)
-	const packed = render(shown)
-	if (shown.length < items.length) {
+	const packed = render(shown?.items ?? [])
+	if ((shown?.items.length ?? 0) < items.length) {
 		packed.content = [
 			textContent(
 				`${packed.content[0]?.text}\n\nMore results matched but did not fit in this response. Pass limit for ranked results with nextCursor.`,
@@ -192,12 +238,17 @@ async function searchOne(deps: Deps, args: SearchArgs, namespace: string) {
 	return capResult(packed, TOO_LARGE)
 }
 
-async function searchRanked(deps: Deps, args: SearchArgs, namespace: string) {
+async function searchRanked(
+	deps: Deps,
+	args: SearchArgs,
+	namespaces: string[],
+	grouped: boolean,
+) {
 	const searchMode = args.searchMode ?? "hybrid"
 	const binding = await searchBinding([
 		deps.actor.organizationId,
 		deps.actor.userId,
-		namespace,
+		namespaces,
 		args.query,
 		searchMode,
 		args.filter ?? null,
@@ -205,62 +256,95 @@ async function searchRanked(deps: Deps, args: SearchArgs, namespace: string) {
 	const previous = args.cursor
 		? decodeCursor(args.cursor, binding, MAX_LIMIT)
 		: undefined
-	const limit = args.limit ?? previous?.limit ?? DEFAULT_LIMIT
-	const offset = previous?.offset ?? 0
-
-	const { hits, timing } = await deps
-		.getClient(namespace)
-		.searchRanked(args.query, searchMode, args.filter)
-	const rankingChanged =
-		previous !== undefined &&
-		(await rankPrefix(hits.slice(0, offset).map((hit) => hit.id))) !==
-			previous.prefix
-	const items = hits
-		.slice(offset, offset + limit)
-		.map((hit, i) => toItem(hit, offset + i + 1))
-
-	const view = (shown: Item[], nextCursor: string | null) => {
-		const memories = memoriesOf(shown)
-		const chunks = chunksOf(shown)
-		return withLegacyNamespace({
-			query: args.query,
-			namespace,
-			results: memories,
-			chunks,
-			...(args.includeStructuredPassages && { passages: chunks }),
-			total: memories.length,
-			timing,
-			matched: hits.length,
-			nextCursor,
-			...(rankingChanged && { rankingChanged }),
-		}) satisfies SearchMemoryOutput
+	if (previous && previous.offsets.length !== namespaces.length) {
+		throw new Error(STALE_CURSOR)
 	}
-	const shown = pack(
-		items,
-		(candidate) => view(candidate, CURSOR_RESERVE),
-		args.includeStructuredPassages ? 2 : 1,
+	const limit = args.limit ?? previous?.limit ?? DEFAULT_LIMIT
+
+	const groups = await mapBounded(
+		namespaces,
+		NAMESPACE_CONCURRENCY,
+		async (namespace, index): Promise<Group> => {
+			const offset = previous?.offsets[index] ?? 0
+			const empty = { namespace, items: [], offset, timing: 0 }
+			if (offset === FAILED_OFFSET)
+				return { ...empty, skipped: true, failure: new Error(FAILED_EARLIER) }
+			if (isDone(offset)) return { ...empty, exhausted: true }
+			const client = deps.getClient(namespace)
+			try {
+				const found = await client.searchRanked(
+					args.query,
+					searchMode,
+					args.filter,
+				)
+				const drifted =
+					previous !== undefined &&
+					(await rankPrefix(
+						found.hits.slice(0, offset).map((hit) => hit.id),
+					)) !== previous.prefixes[index]
+				return {
+					...empty,
+					ranked: found.hits,
+					drifted,
+					timing: found.timing,
+					items: found.hits
+						.slice(offset, offset + limit)
+						.map((hit, i) => toItem(hit, offset + i + 1)),
+				}
+			} catch (failure) {
+				return { ...empty, failure }
+			}
+		},
 	)
 
-	const next = offset + shown.length
-	const nextCursor =
-		shown.length === 0 || next >= hits.length
-			? null
-			: encodeCursor({
-					binding,
-					limit,
-					offset: next,
-					prefix: await rankPrefix(hits.slice(0, next).map((hit) => hit.id)),
-				})
+	const attempted = groups.filter((group) => !group.exhausted && !group.skipped)
+	const failed = attempted.filter((group) => group.failure !== undefined)
+	if (!grouped && failed[0]) throw failed[0].failure
+	if (failed.length === attempted.length) {
+		throw new Error(
+			`Search failed in every space. ${failed.map((group) => `${group.namespace}: ${failureText(group.failure)}`).join(" ")}`,
+		)
+	}
 
+	const rankingChanged = groups.some((group) => group.drifted)
+	const view = (shown: Group[], nextCursor: string | null) =>
+		!grouped
+			? singleView(args, shown[0] as Group, nextCursor, rankingChanged)
+			: manyView(args.query, groups, shown, nextCursor, rankingChanged)
+	const shown = pack(groups, (candidate) => view(candidate, CURSOR_RESERVE))
+
+	const offsets = groups.map((group, index) => {
+		if (group.failure !== undefined)
+			return !group.skipped && isRetryable(group.failure)
+				? group.offset
+				: FAILED_OFFSET
+		if (!group.ranked) return DONE_OFFSET
+		const next = group.offset + (shown[index]?.items.length ?? 0)
+		return next >= group.ranked.length ? DONE_OFFSET : next
+	})
+	const prefixes = await Promise.all(
+		groups.map((group, index) => {
+			const offset = offsets[index] ?? DONE_OFFSET
+			if (isDone(offset)) return ""
+			if (!group.ranked) return previous?.prefixes[index] ?? rankPrefix([])
+			return rankPrefix(group.ranked.slice(0, offset).map((hit) => hit.id))
+		}),
+	)
+	const nextCursor = encodeCursor({ binding, limit, offsets, prefixes })
+
+	const structuredContent = view(shown, nextCursor)
 	const text = [
-		...resultLines(shown, hits.length, offset, items.length, searchMode),
-		...continuationLines(nextCursor, rankingChanged),
+		...(!grouped
+			? groupLines("##", groups[0] as Group, shown[0] as Group, searchMode)
+			: groups.flatMap((group, index) => [
+					`## Space: ${group.namespace}`,
+					...groupLines("###", group, shown[index] as Group, searchMode),
+				])),
+		...continuationLines(nextCursor, rankingChanged, grouped),
 	].join("\n")
+
 	return capResult(
-		{
-			content: [textContent(text)],
-			structuredContent: view(shown, nextCursor),
-		},
+		{ content: [textContent(text)], structuredContent },
 		TOO_LARGE,
 	)
 }
@@ -296,24 +380,91 @@ function chunksOf(items: Item[]): Chunk[] {
 	return items.flatMap((item) => ("chunk" in item ? [item.chunk] : []))
 }
 
-// Shortens items to an even share of the budget, then keeps them in rank order until the next would not fit.
+function singleView(
+	args: SearchArgs,
+	group: Group,
+	nextCursor: string | null,
+	rankingChanged: boolean,
+): SearchMemoryOutput {
+	const memories = memoriesOf(group.items)
+	const chunks = chunksOf(group.items)
+	return withLegacyNamespace({
+		query: args.query,
+		namespace: group.namespace,
+		results: memories,
+		chunks,
+		...(args.includeStructuredPassages && { passages: chunks }),
+		total: memories.length,
+		timing: group.timing,
+		matched: group.ranked?.length ?? 0,
+		nextCursor,
+		...(rankingChanged && { rankingChanged }),
+	})
+}
+
+function manyView(
+	query: string,
+	groups: Group[],
+	shown: Group[],
+	nextCursor: string | null,
+	rankingChanged: boolean,
+): SearchMemoryOutput {
+	return {
+		query,
+		groups: shown.map((group, index) => {
+			const found = groups[index] as Group
+			const memories = memoriesOf(group.items)
+			return {
+				namespace: group.namespace,
+				results: memories,
+				chunks: chunksOf(group.items),
+				total: memories.length,
+				...(found.ranked && { matched: found.ranked.length }),
+				...(found.exhausted && { exhausted: true }),
+				...(found.failure !== undefined && {
+					error: failureText(found.failure),
+				}),
+			}
+		}),
+		timing: Math.max(...groups.map((group) => group.timing)),
+		nextCursor,
+		...(rankingChanged && { rankingChanged }),
+	}
+}
+
+// Shortens items to an even share of the budget, then keeps them in rank order, round-robin across spaces, until the next would not fit.
 function pack(
-	items: Item[],
-	view: (shown: Item[]) => unknown,
+	groups: Group[],
+	view: (shown: Group[]) => unknown,
 	chunkCopies = 1,
-): Item[] {
-	const count = items.reduce(
-		(weight, item) => weight + ("chunk" in item ? chunkCopies : 1),
+): Group[] {
+	const count = groups.reduce(
+		(sum, group) =>
+			sum +
+			group.items.reduce(
+				(weight, item) => weight + ("chunk" in item ? chunkCopies : 1),
+				0,
+			),
 		0,
 	)
 	const share =
 		Math.floor(MAX_STRUCTURED_BYTES / Math.max(count, 1)) - ITEM_OVERHEAD_BYTES
 	const cap = (max: number) => Math.min(max, Math.max(MIN_ITEM_BYTES, share))
-	const shown: Item[] = []
-	for (const item of items) {
-		shown.push(clip(item, cap))
+	const shown: Group[] = groups.map((group) => ({ ...group, items: [] }))
+	const queue: { list: Item[]; item: Item }[] = []
+	const rounds = Math.max(0, ...groups.map((group) => group.items.length))
+	for (let round = 0; round < rounds; round++) {
+		groups.forEach((group, index) => {
+			const item = group.items[round]
+			if (!item) return
+			queue.push({ list: (shown[index] as Group).items, item: clip(item, cap) })
+		})
+	}
+
+	for (const { list, item } of queue) {
+		list.push(item)
 		if (jsonByteLength(view(shown)) > MAX_STRUCTURED_BYTES) {
-			shown.pop()
+			list.pop()
 			break
 		}
 	}
@@ -336,6 +487,41 @@ function clip(item: Item, cap: (max: number) => number): Item {
 			title: item.chunk.title && clipText(item.chunk.title, TITLE_BYTES),
 		},
 	}
+}
+
+async function mapBounded<T, R>(
+	items: T[],
+	concurrency: number,
+	run: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+	const results: R[] = new Array(items.length)
+	let next = 0
+	const worker = async () => {
+		while (next < items.length) {
+			const index = next++
+			results[index] = await run(items[index] as T, index)
+		}
+	}
+	await Promise.all(
+		Array.from({ length: Math.min(concurrency, items.length) }, worker),
+	)
+	return results
+}
+
+// A refused space gets the same answer whether or not it exists.
+function failureText(failure: unknown): string {
+	if (failure instanceof Error && Reflect.get(failure, "status") === 403)
+		return NO_ACCESS
+	return clipText(
+		failure instanceof Error ? failure.message : String(failure),
+		ERROR_BYTES,
+	)
+}
+
+function isRetryable(failure: unknown): boolean {
+	const status =
+		failure instanceof Error ? Reflect.get(failure, "status") : undefined
+	return typeof status !== "number" || status === 429 || status >= 500
 }
 
 function rankLabel(rank: number | undefined): string {
@@ -372,26 +558,34 @@ function chunkLines(heading: string, chunks: Chunk[]): string[] {
 	]
 }
 
-function resultLines(
-	shown: Item[],
-	matched: number,
-	offset: number,
-	found: number,
+function groupLines(
+	heading: string,
+	found: Group,
+	shown: Group,
 	searchMode: SearchMode,
 ): string[] {
+	if (found.failure !== undefined)
+		return [`Search failed: ${failureText(found.failure)}`]
+	if (found.exhausted)
+		return ["No more results here; this space was not searched again."]
+	const memories = memoriesOf(shown.items)
+	const chunks = chunksOf(shown.items)
 	const lines = [
-		...memoryLines("##", memoriesOf(shown)),
-		...chunkLines("##", chunksOf(shown)),
+		...memoryLines(heading, memories),
+		...chunkLines(heading, chunks),
 	]
 	if (lines.length > 0) {
+		const ranks = shown.items.map((item) =>
+			"memory" in item ? item.memory.rank : item.chunk.rank,
+		)
 		lines.push(
-			`Showing ranks ${offset + 1}-${offset + shown.length} of ${matched} matches.`,
+			`Showing ranks ${ranks[0]}-${ranks.at(-1)} of ${found.ranked?.length ?? 0} matches.`,
 		)
 		return lines
 	}
-	if (found > 0)
-		return ["More results matched but did not fit in this response."]
-	if (offset > 0) return ["No more matching results."]
+	if (found.items.length > 0)
+		return ["More results matched here but did not fit in this response."]
+	if (found.offset > 0) return ["No more matching results."]
 	return [
 		searchMode === "memories"
 			? "No matching memories found."
@@ -404,6 +598,7 @@ function resultLines(
 function continuationLines(
 	nextCursor: string | null,
 	rankingChanged: boolean,
+	several: boolean,
 ): string[] {
 	const lines: string[] = []
 	if (rankingChanged)
@@ -414,7 +609,7 @@ function continuationLines(
 	if (nextCursor)
 		lines.push(
 			"",
-			`More results remain. To see them, call search_memory again with the same query, searchMode, namespace and filter, plus cursor: "${nextCursor}". That runs the search again as another metered search, and the ranking can shift in between.`,
+			`More results remain. To see them, call search_memory again with the same query, searchMode, ${several ? "namespaces" : "namespace"} and filter, plus cursor: "${nextCursor}". That runs the search again as another metered search, and the ranking can shift in between.`,
 		)
 	return lines
 }

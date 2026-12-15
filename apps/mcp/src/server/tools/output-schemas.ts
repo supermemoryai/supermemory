@@ -112,9 +112,16 @@ const searchChunkSchema = z.object({
 	rank: rankSchema,
 })
 
+const matchedSchema = z
+	.number()
+	.int()
+	.nonnegative()
+	.optional()
+	.describe("Results that matched, counted within the top 100")
+
 export const searchMemoryOutputSchema = z.object({
 	query: z.string(),
-	namespace: z.string(),
+	namespace: z.string().optional(),
 	...legacyNamespaceOutput,
 	profile: z
 		.object({
@@ -122,12 +129,12 @@ export const searchMemoryOutputSchema = z.object({
 			dynamic: z.array(z.string()),
 		})
 		.optional(),
-	results: z.array(searchMemoryResultSchema),
+	results: z.array(searchMemoryResultSchema).optional(),
 	chunks: z
 		.array(searchChunkSchema)
 		.optional()
 		.describe(
-			"Matching document passages; returned whenever searchMode, limit, cursor or filter is passed",
+			"Matching document passages; returned whenever searchMode, limit, cursor, filter or namespaces is passed",
 		),
 	passages: z
 		.array(searchChunkSchema)
@@ -137,15 +144,31 @@ export const searchMemoryOutputSchema = z.object({
 		),
 	total: z
 		.number()
+		.optional()
 		.describe(
 			"Number of matching memories in results; excludes document passages.",
 		),
-	matched: z
-		.number()
-		.int()
-		.nonnegative()
+	matched: matchedSchema,
+	groups: z
+		.array(
+			z.object({
+				namespace: z.string(),
+				results: z.array(searchMemoryResultSchema),
+				chunks: z.array(searchChunkSchema),
+				total: z.number(),
+				matched: matchedSchema,
+				exhausted: z
+					.boolean()
+					.optional()
+					.describe("No results were left here, so it was not searched again"),
+				error: z
+					.string()
+					.optional()
+					.describe("Why searching this space failed"),
+			}),
+		)
 		.optional()
-		.describe("Results that matched, counted within the top 100"),
+		.describe("One entry per space when namespaces is passed"),
 	nextCursor: z
 		.string()
 		.nullable()

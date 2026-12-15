@@ -2,13 +2,16 @@ import { RANKED_TOP_K } from "../client"
 
 const CURSOR_VERSION = 1
 const PREFIX = /^[A-Za-z0-9_-]{11}$/
+export const DONE_OFFSET = -1
+export const FAILED_OFFSET = -2
+
 export const STALE_CURSOR =
-	"This cursor belongs to a different search. Pass the same query, searchMode, namespace and filter as the search that returned it, or search again without cursor."
+	"This cursor belongs to a different search. Pass the same query, searchMode, namespace or namespaces and filter as the search that returned it, or search again without cursor."
 
 export interface ContinuationState {
 	limit: number
-	offset: number
-	prefix: string
+	offsets: number[]
+	prefixes: string[]
 	binding: string
 }
 
@@ -36,13 +39,18 @@ export function rankPrefix(ids: string[]): Promise<string> {
 	return digest(ids, 8)
 }
 
-export function encodeCursor(state: ContinuationState): string {
+export function isDone(offset: number): boolean {
+	return offset === DONE_OFFSET || offset === FAILED_OFFSET
+}
+
+export function encodeCursor(state: ContinuationState): string | null {
+	if (state.offsets.every(isDone)) return null
 	const payload = [
 		CURSOR_VERSION,
 		state.binding,
 		state.limit,
-		state.offset,
-		state.prefix,
+		state.offsets,
+		state.prefixes,
 	]
 	return toBase64Url(new TextEncoder().encode(JSON.stringify(payload)))
 }
@@ -61,18 +69,26 @@ export function decodeCursor(
 	}
 	if (!Array.isArray(payload) || payload.length !== 5)
 		throw new Error(STALE_CURSOR)
-	const [version, boundTo, limit, offset, prefix] = payload
+	const [version, boundTo, limit, offsets, prefixes] = payload
 	const valid =
 		version === CURSOR_VERSION &&
 		boundTo === binding &&
 		Number.isInteger(limit) &&
 		limit >= 1 &&
 		limit <= maxLimit &&
-		Number.isInteger(offset) &&
-		offset >= 1 &&
-		offset < RANKED_TOP_K &&
-		typeof prefix === "string" &&
-		PREFIX.test(prefix)
+		Array.isArray(offsets) &&
+		Array.isArray(prefixes) &&
+		prefixes.length === offsets.length &&
+		offsets.some((offset) => !isDone(offset)) &&
+		offsets.every((offset, index) =>
+			isDone(offset)
+				? prefixes[index] === ""
+				: Number.isInteger(offset) &&
+					offset >= 0 &&
+					offset < RANKED_TOP_K &&
+					typeof prefixes[index] === "string" &&
+					PREFIX.test(prefixes[index]),
+		)
 	if (!valid) throw new Error(STALE_CURSOR)
-	return { binding, limit, offset, prefix }
+	return { binding, limit, offsets, prefixes }
 }

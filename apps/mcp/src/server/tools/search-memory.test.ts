@@ -306,6 +306,45 @@ it("binds a cursor to its search and passes filters to v5 before ranking", async
 	}
 })
 
+it("labels each namespace's results and reports a failing namespace without hiding the others", async () => {
+	const search = await connectSearch((namespace) =>
+		namespace === "locked"
+			? Response.json({ error: "Access restricted" }, { status: 403 })
+			: Response.json({
+					results: chunkHits(2, (i) => `${namespace} passage ${i}`),
+					searchTime: 2,
+				}),
+	)
+	try {
+		const result = await search.call({
+			query: "frameworks",
+			namespaces: ["books", "locked", "books", "notes"],
+		})
+		const structured = searchMemoryOutputSchema.parse(result.structuredContent)
+		expect(structured.groups?.map((group) => group.namespace)).toEqual([
+			"books",
+			"locked",
+			"notes",
+		])
+		expect(structured.groups?.[0]?.chunks[0]?.text).toBe("books passage 0")
+		expect(structured.groups?.[1]?.error).toBe(
+			"This connection does not have access to this space.",
+		)
+		expect(structured.groups?.[2]?.chunks[0]?.text).toBe("notes passage 0")
+		expect(search.bodies).toHaveLength(3)
+		const text = (result.content as { text: string }[])[0]?.text ?? ""
+		expect(text).toContain("## Space: locked\nSearch failed:")
+
+		const allFailed = await search.call({
+			query: "frameworks",
+			namespaces: ["locked"],
+		})
+		expect(allFailed.isError).toBe(true)
+	} finally {
+		await search.close()
+	}
+})
+
 it("keeps the legacy keys but shortens an oversized default result to the budget", async () => {
 	const search = await connectSearch(() =>
 		Response.json({
@@ -348,6 +387,59 @@ it("keeps the legacy keys but shortens an oversized default result to the budget
 	}
 })
 
+it("returns groups for an explicit one-space list", async () => {
+	const search = await connectSearch(() =>
+		Response.json({ results: chunkHits(2, (i) => `p${i}`), searchTime: 1 }),
+	)
+	try {
+		const result = await search.call({
+			query: "frameworks",
+			namespaces: ["books", "books"],
+		})
+		const structured = searchMemoryOutputSchema.parse(result.structuredContent)
+		expect(structured.groups?.map((group) => group.namespace)).toEqual([
+			"books",
+		])
+		expect(search.bodies).toHaveLength(1)
+	} finally {
+		await search.close()
+	}
+})
+
+it("retries a space that failed mid-continuation from where it stopped", async () => {
+	let failNotes = false
+	const search = await connectSearch((namespace) =>
+		namespace === "notes" && failNotes
+			? Response.json({}, { status: 503 })
+			: Response.json({
+					results: chunkHits(30, (i) => `${namespace} ${i}`),
+					searchTime: 1,
+				}),
+	)
+	try {
+		const page = async (cursor?: string) => {
+			const result = await search.call({
+				query: "frameworks",
+				namespaces: ["books", "notes"],
+				limit: 10,
+				...(cursor && { cursor }),
+			})
+			return searchMemoryOutputSchema.parse(result.structuredContent)
+		}
+		const first = await page()
+		failNotes = true
+		const second = await page(first.nextCursor ?? undefined)
+		expect(second.groups?.[1]?.error).toBeDefined()
+		expect(second.groups?.[0]?.chunks[0]?.rank).toBe(11)
+		failNotes = false
+		const third = await page(second.nextCursor ?? undefined)
+		expect(third.groups?.[0]?.chunks[0]?.rank).toBe(21)
+		expect(third.groups?.[1]?.chunks[0]?.rank).toBe(11)
+	} finally {
+		await search.close()
+	}
+})
+
 it("keeps a cursor usable after a failed continuation", async () => {
 	let fail = false
 	const search = await connectSearch(() =>
@@ -376,6 +468,7 @@ it("keeps a cursor usable after a failed continuation", async () => {
 		await search.close()
 	}
 })
+
 it("refuses empty and tampered cursors without searching", async () => {
 	const search = await connectSearch(() =>
 		Response.json({ results: chunkHits(30, (i) => `p${i}`), searchTime: 1 }),
@@ -385,7 +478,7 @@ it("refuses empty and tampered cursors without searching", async () => {
 		const first = await search.call(args)
 		const cursor = (first.structuredContent as { nextCursor: string })
 			.nextCursor
-		const [version, binding, , offset, prefix] = JSON.parse(
+		const [version, binding, , offsets, prefixes] = JSON.parse(
 			atob(cursor.replaceAll("-", "+").replaceAll("_", "/")),
 		)
 		const encode = (value: unknown) =>
@@ -395,21 +488,50 @@ it("refuses empty and tampered cursors without searching", async () => {
 				.replace(/=+$/, "")
 		for (const tampered of [
 			"",
-			encode([version, binding, 0, offset, prefix]),
-			encode([version, binding, 500, offset, prefix]),
-			encode([version, binding, 10, 0, prefix]),
-			encode([version, binding, 10, -1, prefix]),
-			encode([version, binding, 10, 500, prefix]),
-			encode([version, binding, 10, offset, ""]),
-			encode([version, binding, 10, [offset], [prefix]]),
-			encode([version, binding, 10, offset, [prefix]]),
-			encode([version, binding, 10, offset, 12345678901]),
-			encode([version, binding, 10, offset, prefix, "extra"]),
+			encode([version, binding, 0, offsets, prefixes]),
+			encode([version, binding, 500, offsets, prefixes]),
+			encode([version, binding, 10, [-1], [""]]),
+			encode([version, binding, 10, [500], prefixes]),
+			encode([version, binding, 10, offsets, [12345678901]]),
+			encode([version, binding, 10, offsets, prefixes, "extra"]),
 		]) {
 			const result = await search.call({ ...args, cursor: tampered })
 			expect(result.isError).toBe(true)
 		}
 		expect(search.bodies).toHaveLength(1)
+	} finally {
+		await search.close()
+	}
+})
+
+it("keeps reporting a space that was refused instead of calling it exhausted", async () => {
+	const search = await connectSearch((namespace) =>
+		namespace === "locked"
+			? Response.json({ error: "Access restricted" }, { status: 403 })
+			: Response.json({
+					results: chunkHits(30, (i) => `${namespace} ${i}`),
+					searchTime: 1,
+				}),
+	)
+	try {
+		const args = {
+			query: "frameworks",
+			namespaces: ["books", "locked"],
+			limit: 10,
+		}
+		const first = searchMemoryOutputSchema.parse(
+			(await search.call(args)).structuredContent,
+		)
+		const second = searchMemoryOutputSchema.parse(
+			(await search.call({ ...args, cursor: first.nextCursor }))
+				.structuredContent,
+		)
+		expect(second.groups?.[1]).toMatchObject({
+			namespace: "locked",
+			error: expect.stringContaining("failed earlier"),
+		})
+		expect(second.groups?.[1]?.exhausted).toBeUndefined()
+		expect(search.bodies).toHaveLength(3)
 	} finally {
 		await search.close()
 	}
@@ -506,22 +628,6 @@ it("keeps chunks beside memories when the old flag's result is shortened", async
 		)
 		expect(structured.chunks).toEqual(structured.passages)
 		expect(structured.results?.length).toBeGreaterThan(0)
-	} finally {
-		await search.close()
-	}
-})
-
-it("refuses a namespaces argument instead of searching the active space", async () => {
-	const search = await connectSearch(() =>
-		Response.json({ results: [], searchTime: 1 }),
-	)
-	try {
-		const result = await search.call({
-			query: "frameworks",
-			namespaces: ["books", "notes"],
-		})
-		expect(result.isError).toBe(true)
-		expect(search.bodies).toHaveLength(0)
 	} finally {
 		await search.close()
 	}
