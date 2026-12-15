@@ -248,13 +248,13 @@ async function searchRanked(
 	const binding = await searchBinding([
 		deps.actor.organizationId,
 		deps.actor.userId,
-		namespaces,
+		grouped ? namespaces : namespaces[0],
 		args.query,
 		searchMode,
 		args.filter ?? null,
 	])
 	const previous = args.cursor
-		? decodeCursor(args.cursor, binding, MAX_LIMIT)
+		? decodeCursor(args.cursor, binding, MAX_LIMIT, grouped)
 		: undefined
 	if (previous && previous.offsets.length !== namespaces.length) {
 		throw new Error(STALE_CURSOR)
@@ -311,7 +311,11 @@ async function searchRanked(
 		!grouped
 			? singleView(args, shown[0] as Group, nextCursor, rankingChanged)
 			: manyView(args.query, groups, shown, nextCursor, rankingChanged)
-	const shown = pack(groups, (candidate) => view(candidate, CURSOR_RESERVE))
+	const shown = pack(
+		groups,
+		(candidate) => view(candidate, CURSOR_RESERVE),
+		!grouped && args.includeStructuredPassages ? 2 : 1,
+	)
 
 	const offsets = groups.map((group, index) => {
 		if (group.failure !== undefined)
@@ -330,7 +334,10 @@ async function searchRanked(
 			return rankPrefix(group.ranked.slice(0, offset).map((hit) => hit.id))
 		}),
 	)
-	const nextCursor = encodeCursor({ binding, limit, offsets, prefixes })
+	const nextCursor = encodeCursor(
+		{ binding, limit, offsets, prefixes },
+		grouped,
+	)
 
 	const structuredContent = view(shown, nextCursor)
 	const text = [
@@ -609,7 +616,7 @@ function continuationLines(
 	if (nextCursor)
 		lines.push(
 			"",
-			`More results remain. To see them, call search_memory again with the same query, searchMode, ${several ? "namespaces" : "namespace"} and filter, plus cursor: "${nextCursor}". That runs the search again as another metered search, and the ranking can shift in between.`,
+			`More results remain. To see them, call search_memory again with the same query, searchMode, ${several ? "namespaces" : "namespace"} and filter, plus cursor: "${nextCursor}". That runs the search again as ${several ? "one more metered search for each space searched again" : "another metered search"}, and the ranking can shift in between.`,
 		)
 	return lines
 }

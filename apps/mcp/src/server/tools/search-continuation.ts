@@ -43,14 +43,18 @@ export function isDone(offset: number): boolean {
 	return offset === DONE_OFFSET || offset === FAILED_OFFSET
 }
 
-export function encodeCursor(state: ContinuationState): string | null {
+// One-space cursors keep the scalar offset and prefix that cursors from before namespaces carry.
+export function encodeCursor(
+	state: ContinuationState,
+	grouped: boolean,
+): string | null {
 	if (state.offsets.every(isDone)) return null
 	const payload = [
 		CURSOR_VERSION,
 		state.binding,
 		state.limit,
-		state.offsets,
-		state.prefixes,
+		grouped ? state.offsets : state.offsets[0],
+		grouped ? state.prefixes : state.prefixes[0],
 	]
 	return toBase64Url(new TextEncoder().encode(JSON.stringify(payload)))
 }
@@ -59,6 +63,7 @@ export function decodeCursor(
 	cursor: string,
 	binding: string,
 	maxLimit: number,
+	grouped: boolean,
 ): ContinuationState {
 	let payload: unknown
 	try {
@@ -69,7 +74,9 @@ export function decodeCursor(
 	}
 	if (!Array.isArray(payload) || payload.length !== 5)
 		throw new Error(STALE_CURSOR)
-	const [version, boundTo, limit, offsets, prefixes] = payload
+	const [version, boundTo, limit, offsetField, prefixField] = payload
+	const offsets = grouped ? offsetField : [offsetField]
+	const prefixes = grouped ? prefixField : [prefixField]
 	const valid =
 		version === CURSOR_VERSION &&
 		boundTo === binding &&

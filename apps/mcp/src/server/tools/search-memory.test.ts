@@ -481,6 +481,7 @@ it("refuses empty and tampered cursors without searching", async () => {
 		const [version, binding, , offsets, prefixes] = JSON.parse(
 			atob(cursor.replaceAll("-", "+").replaceAll("_", "/")),
 		)
+		expect([typeof offsets, typeof prefixes]).toEqual(["number", "string"])
 		const encode = (value: unknown) =>
 			btoa(JSON.stringify(value))
 				.replaceAll("+", "-")
