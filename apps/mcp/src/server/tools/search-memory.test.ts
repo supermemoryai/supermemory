@@ -489,6 +489,7 @@ it("refuses empty and tampered cursors without searching", async () => {
 				.replace(/=+$/, "")
 		for (const tampered of [
 			"",
+			encode([version, binding, 10, 0, prefixes]),
 			encode([version, binding, 0, offsets, prefixes]),
 			encode([version, binding, 500, offsets, prefixes]),
 			encode([version, binding, 10, [-1], [""]]),

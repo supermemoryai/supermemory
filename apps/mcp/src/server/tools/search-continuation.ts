@@ -49,6 +49,7 @@ export function encodeCursor(
 	grouped: boolean,
 ): string | null {
 	if (state.offsets.every(isDone)) return null
+	if (!grouped && state.offsets[0] === 0) return null
 	const payload = [
 		CURSOR_VERSION,
 		state.binding,
@@ -91,7 +92,7 @@ export function decodeCursor(
 			isDone(offset)
 				? prefixes[index] === ""
 				: Number.isInteger(offset) &&
-					offset >= 0 &&
+					offset >= (grouped ? 0 : 1) &&
 					offset < RANKED_TOP_K &&
 					typeof prefixes[index] === "string" &&
 					PREFIX.test(prefixes[index]),
