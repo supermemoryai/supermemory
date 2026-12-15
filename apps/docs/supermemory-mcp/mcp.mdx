@@ -48,7 +48,9 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | --- | --- | --- | --- |
 | `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
 | `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
-| `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
+| `add_memory` | Save information | `content` (required), `id`, `metadata`, `namespace` | Save confirmation with the document ID |
+| `update_document` | Change a saved document | `documentId` (required), `content`, `metadata`, `namespace` | Update confirmation |
+| `delete_document` | Permanently delete saved documents | `documentIds` (required), `namespace` | Number deleted, and any document that could not be deleted |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
 | `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
@@ -73,11 +75,15 @@ Use the retrieval tools for different questions:
 
 ### Save or forget
 
-`add_memory` saves the supplied `content`. To forget an extracted fact, pass its memory ID to `forget_memory`. If a memory and its source passage have nearly identical text, search may return only the passage and its document ID. Use `list_memories` in the same namespace to look for the fact and get its memory ID. Pure SuperRAG content has no extracted memory to forget.
+`add_memory` saves the supplied `content` as a new document. Pass `metadata`, such as `{ "title": "Q3 plan", "author": "Jane Doe" }`, to describe it. Pass your own `id`, such as a file path or note key, to keep one document per source: saving again with the same `id` in the same space appends the new content to that document, keeping its history, instead of adding a copy. Use `update_document` to replace the content instead.
 
-`forget_memory` also accepts `content` instead of IDs. It searches memories only and forgets an exact text match among the closest five candidates; otherwise it deletes nothing and returns any candidates with their IDs. Forgetting a memory does not delete its source document, so the original passage can still be returned.
+`update_document` changes one document by its ID, either the ID `add_memory` returned or your own `id`. New `content` replaces the old text, and memories are extracted from it again. `metadata` sets the keys you pass and keeps the others.
 
-Space-aware tools use the active space unless you pass `namespace`. `add_memory` only adds information, so it is annotated as non-destructive; `forget_memory` is the only tool that removes memories and carries the destructive annotation. The deprecated `containerTag` input remains supported for existing clients.
+`delete_document` permanently deletes documents by ID, with their passages and the memories extracted from them. It cannot be undone, so the assistant should confirm with you first. To forget an extracted fact, pass its memory ID to `forget_memory`. If a memory and its source passage have nearly identical text, search may return only the passage and its document ID. Use `list_memories` in the same namespace to look for the fact and get its memory ID. Pure SuperRAG content has no extracted memory to forget.
+
+`forget_memory` also accepts `content` instead of IDs. It searches memories only and forgets an exact text match among the closest five candidates; otherwise it deletes nothing and returns any candidates with their IDs. Forgetting a memory does not delete its source document, so the original passage can still be returned. To remove the source as well, use `delete_document`.
+
+Space-aware tools use the active space unless you pass `namespace`. `add_memory` is annotated as non-destructive. `update_document`, `delete_document` and `forget_memory` change or remove saved content and carry the destructive annotation, so clients that ask before destructive actions ask for these. The deprecated `containerTag` input remains supported for existing clients.
 
 If the content is already final, the assistant should use `add_memory`. If you want to review, edit, or choose a space before saving, it should open the `guided-save` widget instead.
 

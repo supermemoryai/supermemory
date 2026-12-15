@@ -9,6 +9,7 @@ import {
 
 const EXPECTED_TOOLS = [
 	"add_memory",
+	"delete_document",
 	"fetch-graph-data",
 	"forget_memory",
 	"getDocument",
@@ -27,6 +28,7 @@ const EXPECTED_TOOLS = [
 	"search_memory",
 	"select-space",
 	"set-active-tag",
+	"update_document",
 	"upload-file",
 	"whoAmI",
 	"who_am_i",
@@ -88,13 +90,19 @@ describeWithAuth("MCP — discovery & identity", () => {
 		expect(memory?.annotations).toMatchObject(ADDITIVE_MEMORY_ANNOTATIONS)
 	})
 
-	it("marks forget_memory as destructive", async () => {
+	it("marks forget_memory, update_document and delete_document as destructive", async () => {
 		const { tools } = await s.client.listTools()
-		const forget = tools.find((t) => t.name === "forget_memory")
-		expect(forget?.annotations).toMatchObject({
-			readOnlyHint: false,
-			destructiveHint: true,
-		})
+		for (const name of [
+			"forget_memory",
+			"update_document",
+			"delete_document",
+		]) {
+			const tool = tools.find((t) => t.name === name)
+			expect(tool?.annotations).toMatchObject({
+				readOnlyHint: false,
+				destructiveHint: true,
+			})
+		}
 	})
 
 	it("lists profile and space resources", async () => {

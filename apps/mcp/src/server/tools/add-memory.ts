@@ -9,6 +9,26 @@ import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
+export const documentIdSchema = z
+	.string()
+	.trim()
+	.min(1, "Document ID is required")
+	.max(255, "Document ID must be 255 characters or less")
+
+export const documentMetadataSchema = z
+	.record(
+		z.string().min(1).max(100),
+		z.union([
+			z.string().max(1024),
+			z.number(),
+			z.boolean(),
+			z.array(z.string().max(1024)).max(200),
+		]),
+	)
+	.describe(
+		"Document metadata, such as {title: 'Q3 plan', author: 'Jane Doe', tags: ['planning']}.",
+	)
+
 // Loose input so a pre-v5 action such as "forget" fails loudly instead of being stripped and saved.
 export function register(deps: ToolDeps) {
 	const inputSchema = z.looseObject({
@@ -18,6 +38,12 @@ export function register(deps: ToolDeps) {
 			.describe(
 				"The information to save, written as plain statements of fact about the user or their work",
 			),
+		id: documentIdSchema
+			.optional()
+			.describe(
+				"Your own document ID, such as a file path or note key. Saving again with the same ID adds the new content to that document instead of creating a copy.",
+			),
+		metadata: documentMetadataSchema.optional(),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
 	})
@@ -27,7 +53,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Save Memory",
 			description:
-				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space and never changes or deletes existing memories. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove outdated information, use forget_memory.",
+				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and metadata keys are merged. To replace a document's content, use update_document. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to change or remove a whole document, use update_document or delete_document.",
 			inputSchema,
 			outputSchema: addMemoryOutputSchema,
 			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
@@ -44,7 +70,11 @@ export function register(deps: ToolDeps) {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 
-				const result = await client.createMemory(args.content)
+				const { id, metadata } = args
+				const result =
+					id === undefined && metadata === undefined
+						? await client.createMemory(args.content)
+						: await client.createMemory(args.content, { id, metadata })
 				const message = `Document accepted (ID: ${result.id}, space: ${result.namespace}). Memories are extracted in the background and can take a moment to show up in search.`
 				const structuredContent: AddMemoryOutput = withLegacyNamespace({
 					action: "save",
