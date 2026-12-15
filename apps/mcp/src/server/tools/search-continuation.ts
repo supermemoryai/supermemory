@@ -59,7 +59,8 @@ export function decodeCursor(
 	} catch {
 		throw new Error(STALE_CURSOR)
 	}
-	if (!Array.isArray(payload)) throw new Error(STALE_CURSOR)
+	if (!Array.isArray(payload) || payload.length !== 5)
+		throw new Error(STALE_CURSOR)
 	const [version, boundTo, limit, offset, prefix] = payload
 	const valid =
 		version === CURSOR_VERSION &&
@@ -70,7 +71,8 @@ export function decodeCursor(
 		Number.isInteger(offset) &&
 		offset >= 1 &&
 		offset < RANKED_TOP_K &&
-		PREFIX.test(String(prefix))
+		typeof prefix === "string" &&
+		PREFIX.test(prefix)
 	if (!valid) throw new Error(STALE_CURSOR)
 	return { binding, limit, offset, prefix }
 }

@@ -402,6 +402,9 @@ it("refuses empty and tampered cursors without searching", async () => {
 			encode([version, binding, 10, 500, prefix]),
 			encode([version, binding, 10, offset, ""]),
 			encode([version, binding, 10, [offset], [prefix]]),
+			encode([version, binding, 10, offset, [prefix]]),
+			encode([version, binding, 10, offset, 12345678901]),
+			encode([version, binding, 10, offset, prefix, "extra"]),
 		]) {
 			const result = await search.call({ ...args, cursor: tampered })
 			expect(result.isError).toBe(true)
@@ -503,6 +506,22 @@ it("keeps chunks beside memories when the old flag's result is shortened", async
 		)
 		expect(structured.chunks).toEqual(structured.passages)
 		expect(structured.results?.length).toBeGreaterThan(0)
+	} finally {
+		await search.close()
+	}
+})
+
+it("refuses a namespaces argument instead of searching the active space", async () => {
+	const search = await connectSearch(() =>
+		Response.json({ results: [], searchTime: 1 }),
+	)
+	try {
+		const result = await search.call({
+			query: "frameworks",
+			namespaces: ["books", "notes"],
+		})
+		expect(result.isError).toBe(true)
+		expect(search.bodies).toHaveLength(0)
 	} finally {
 		await search.close()
 	}

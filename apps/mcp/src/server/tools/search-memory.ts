@@ -57,8 +57,9 @@ interface SearchArgs {
 	includeStructuredPassages?: boolean
 }
 
+// Loose input so a scope argument this tool does not take, such as namespaces, fails instead of searching the active space.
 export function register(deps: Deps) {
-	const inputSchema = z.object({
+	const inputSchema = z.looseObject({
 		query: z
 			.string()
 			.max(1000, "Query exceeds maximum length")
@@ -122,6 +123,11 @@ export function register(deps: Deps) {
 		},
 		async (args) => {
 			try {
+				if (args.namespaces !== undefined) {
+					throw new Error(
+						"search_memory searches one space per call. Pass namespace, and call search_memory once for each space.",
+					)
+				}
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const ranked =
 					args.searchMode !== undefined ||
