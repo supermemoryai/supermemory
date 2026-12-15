@@ -111,7 +111,6 @@ export class ClaudeMemoryTool {
 					}
 					return await this.create(path, command.file_text)
 				case "str_replace":
-					// new_str is optional per Anthropic docs: when omitted, old_str is deleted.
 					if (!command.old_str) {
 						return {
 							success: false,
@@ -362,8 +361,7 @@ export class ClaudeMemoryTool {
 	}
 
 	/**
-	 * String replace command: Replace text in existing file.
-	 * newStr is optional: when omitted, oldStr is deleted (per Anthropic docs).
+	 * String replace command: Replace text in existing file, or delete it when newStr is omitted
 	 */
 	private async strReplace(
 		filePath: string,
@@ -390,7 +388,6 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			// newStr is optional: when undefined, delete oldStr (replace with empty string)
 			const replacement = newStr ?? ""
 			const newContent = originalContent.replace(oldStr, () => replacement)
 
@@ -518,25 +515,15 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			// Check if destination already exists as a DIFFERENT live file.
-			// Per Anthropic docs: "Destination already exists: Return an error (do not overwrite)"
-			// Exception: if destination is the SAME file's legacy ID, allow in-place rename.
 			const destResult = await this.getFileDocument(newPath)
 			const destDocId = destResult.document?.documentId ?? destResult.documentId
-			if (destDocId) {
-				// Destination exists (even if content is still processing).
-				// Check if it's the same file (legacy ID case).
-				const isSameFile = destDocId === readResult.document.documentId
-				if (!isSameFile) {
-					return {
-						success: false,
-						error: `Error: The destination ${newPath} already exists`,
-					}
+			if (destDocId && destDocId !== readResult.document.documentId) {
+				return {
+					success: false,
+					error: `Error: The destination ${newPath} already exists`,
 				}
-				// Same file (legacy ID): proceed with in-place rename below.
 			}
 
-			// Overwrite the destination's existing document (possibly a legacy ID) so no stale copy survives.
 			const target = await this.resolveWriteId(newPath)
 			if ("error" in target) return { success: false, error: target.error }
 

@@ -438,6 +438,32 @@ describe("ClaudeMemoryTool path IDs", () => {
 		expect(result.error).toContain("already exists")
 	})
 
+	it("refuses to rename onto a destination whose content is still processing", async () => {
+		mockDocuments([
+			{
+				id: "cm_memories_s_src_d_txt",
+				filePath: "/memories/src.txt",
+				content: "moved",
+			},
+			{
+				id: "cm_memories_s_dst_d_txt",
+				filePath: "/memories/dst.txt",
+				content: null as unknown as string,
+			},
+		])
+
+		const result = await tool.handleCommand({
+			command: "rename",
+			old_path: "/memories/src.txt",
+			new_path: "/memories/dst.txt",
+		})
+
+		expect(result.success).toBe(false)
+		expect(result.error).toContain("already exists")
+		expect(updateMock).not.toHaveBeenCalled()
+		expect(sdk.delete).not.toHaveBeenCalled()
+	})
+
 	it("renames to non-existing destination → succeeds", async () => {
 		mockDocuments([
 			{
@@ -460,7 +486,9 @@ describe("ClaudeMemoryTool path IDs", () => {
 			"cm_memories_s_newdst_d_txt",
 			expect.objectContaining({
 				content: "moved",
-				metadata: expect.objectContaining({ file_path: "/memories/newdst.txt" }),
+				metadata: expect.objectContaining({
+					file_path: "/memories/newdst.txt",
+				}),
 			}),
 		)
 		expect(sdk.delete).toHaveBeenCalledWith(expect.anything(), {
