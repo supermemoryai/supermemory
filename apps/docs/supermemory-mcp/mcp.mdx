@@ -51,9 +51,9 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
-| `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
+| `get_document` | Read one document, in parts when it is long | `documentId` (required), `namespace`, `offset` (start at `0`) | Document metadata, summary, and one part of the content, with `nextOffset` for the next part (`null` at the end) |
 | `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
-| `list_spaces` | List accessible spaces and resolve a space name to its key | None | Formatted list plus structured `spaces` and `count` fields |
+| `list_spaces` | List accessible spaces and resolve a space name to its key | `page` (start at `1`), `limit` (up to 50, default 50) | Formatted list plus structured `spaces`, `count` and pagination fields |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
 
 ### Search
