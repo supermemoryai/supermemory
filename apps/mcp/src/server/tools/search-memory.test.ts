@@ -4,7 +4,13 @@ import { expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
 import { searchMemoryOutputSchema } from "./output-schemas"
 import { register } from "./search-memory"
-import { errorResult } from "./types"
+import { errorResult, jsonByteLength, MAX_STRUCTURED_BYTES } from "./types"
+
+const actor = {
+	userId: "user-1",
+	organizationId: "org-1",
+	bearerToken: "fixture",
+}
 
 it("returns a retryable search error without issuing another metered request", async () => {
 	const fetchSpy = vi
@@ -79,6 +85,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 	const baseUrl = "http://api.example.test"
 	register({
 		server,
+		actor,
 		resolveNamespace: async (ns) => ns ?? "default",
 		getClient: (ns) => new SupermemoryClient("fixture", ns, baseUrl),
 		errorResult,
@@ -119,11 +126,12 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 			client.callTool({ name: "search_memory", arguments: args })
 		const current = await call({ ...args, includeStructuredPassages: true })
 		const structured = searchMemoryOutputSchema.parse(current.structuredContent)
-		expect(structured.results.map((r) => r.id)).toEqual(
+		expect(structured.results?.map((r) => r.id)).toEqual(
 			memories.slice(0, 10).map((m) => m.id),
 		)
 		expect(structured.total).toBe(10)
 		expect(structured.passages).toHaveLength(5)
+		expect(structured.chunks).toEqual(structured.passages)
 		for (const passage of structured.passages ?? []) {
 			expect(passage).toEqual({
 				text: `${excerpt.slice(0, 2000)}...`,
@@ -154,6 +162,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		})
 		expect(empty.structuredContent).toMatchObject({
 			results: [],
+			chunks: [],
 			passages: [],
 			total: 0,
 		})
@@ -165,5 +174,336 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		fetchSpy.mockRestore()
 		await client.close()
 		await server.close()
+	}
+})
+
+async function connectSearch(
+	answer: (namespace: string, body: Record<string, unknown>) => Response,
+) {
+	const server = new McpServer({ name: "test", version: "1" })
+	const client = new Client({ name: "test", version: "1" })
+	const [clientTransport, serverTransport] =
+		InMemoryTransport.createLinkedPair()
+	const baseUrl = "http://api.example.test"
+	register({
+		server,
+		actor,
+		resolveNamespace: async (ns) => ns ?? "default",
+		getClient: (ns) => new SupermemoryClient("fixture", ns, baseUrl),
+		errorResult,
+	})
+	const bodies: Record<string, unknown>[] = []
+	const fetchSpy = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(async (input, init) => {
+			const req = new Request(input, init)
+			const body = (await req.json()) as Record<string, unknown>
+			bodies.push(body)
+			const namespace = new URL(req.url).pathname.split("/")[2] ?? ""
+			return answer(namespace, body)
+		})
+	await server.connect(serverTransport)
+	await client.connect(clientTransport)
+	return {
+		bodies,
+		call: (args: Record<string, unknown>) =>
+			client.callTool({ name: "search_memory", arguments: args }),
+		close: async () => {
+			fetchSpy.mockRestore()
+			await client.close()
+			await server.close()
+		},
+	}
+}
+
+const chunkHits = (count: number, text: (i: number) => string) =>
+	Array.from({ length: count }, (_, i) => ({
+		id: `chunk-${i}`,
+		chunk: text(i),
+		similarity: 0.9 - i / 1000,
+		included: { document: { id: `doc-${i % 3}`, title: "Book" } },
+	}))
+
+it("pages through a fixed top 100 of passages within the byte budget, with no gaps or repeats", async () => {
+	const long = (i: number) => `passage ${i} «é» "q" ${"x✓".repeat(1500)}`
+	const search = await connectSearch(() =>
+		Response.json({ results: chunkHits(73, long), searchTime: 3 }),
+	)
+	try {
+		const ranks: number[] = []
+		let cursor: string | undefined
+		let pages = 0
+		do {
+			const result = await search.call({
+				query: "frameworks",
+				namespace: "books",
+				searchMode: "chunks",
+				limit: 50,
+				...(cursor && { cursor }),
+			})
+			const structured = searchMemoryOutputSchema.parse(
+				result.structuredContent,
+			)
+			expect(jsonByteLength(structured)).toBeLessThanOrEqual(
+				MAX_STRUCTURED_BYTES,
+			)
+			expect(structured.matched).toBe(73)
+			expect(structured.passages).toBeUndefined()
+			for (const passage of structured.chunks ?? []) {
+				const rank = passage.rank ?? 0
+				expect(passage.text).toMatch(new RegExp(`^passage ${rank - 1} `))
+				ranks.push(rank)
+			}
+			cursor = structured.nextCursor ?? undefined
+			pages++
+		} while (cursor && pages < 10)
+		expect(ranks).toEqual(Array.from({ length: 73 }, (_, i) => i + 1))
+		expect(pages).toBeGreaterThan(1)
+		for (const body of search.bodies) {
+			expect(body).toMatchObject({ searchMode: "chunks", limit: 100 })
+		}
+	} finally {
+		await search.close()
+	}
+})
+
+it("binds a cursor to its search and passes filters to v5 before ranking", async () => {
+	const search = await connectSearch(() =>
+		Response.json({
+			results: chunkHits(30, (i) => `passage ${i}`),
+			searchTime: 1,
+		}),
+	)
+	try {
+		const first = await search.call({
+			query: "frameworks",
+			namespace: "books",
+			searchMode: "chunks",
+			limit: 10,
+			filter: { field: "author", value: "Jane Doe" },
+		})
+		expect(search.bodies[0]).toMatchObject({
+			searchMode: "chunks",
+			filter: { field: "author", operator: "eq", value: "Jane Doe" },
+		})
+		const cursor = (first.structuredContent as { nextCursor: string })
+			.nextCursor
+		for (const changed of [
+			{ searchMode: "chunks", filter: { field: "author", value: "John Roe" } },
+			{ searchMode: "hybrid", filter: { field: "author", value: "Jane Doe" } },
+		]) {
+			const other = await search.call({
+				query: "frameworks",
+				namespace: "books",
+				cursor,
+				...changed,
+			})
+			expect(other.isError).toBe(true)
+		}
+		expect(search.bodies).toHaveLength(1)
+	} finally {
+		await search.close()
+	}
+})
+
+it("keeps the legacy keys but shortens an oversized default result to the budget", async () => {
+	const search = await connectSearch(() =>
+		Response.json({
+			results: [
+				...chunkHits(8, () => "é".repeat(5_000)),
+				...Array.from({ length: 12 }, (_, i) => ({
+					id: `memory-${i}`,
+					memory: "ü".repeat(6_300),
+					similarity: 0.8,
+				})),
+			],
+			searchTime: 1,
+		}),
+	)
+	try {
+		for (const includeStructuredPassages of [false, true]) {
+			const result = await search.call({
+				query: "frameworks",
+				namespace: "books",
+				includeStructuredPassages,
+			})
+			expect(result.isError).toBeFalsy()
+			expect(Object.keys(result.structuredContent ?? {}).sort()).toEqual(
+				[
+					"containerTag",
+					"namespace",
+					"query",
+					"results",
+					"total",
+					"timing",
+					...(includeStructuredPassages ? ["chunks", "passages"] : []),
+				].sort(),
+			)
+			expect(jsonByteLength(result.structuredContent)).toBeLessThanOrEqual(
+				MAX_STRUCTURED_BYTES,
+			)
+		}
+	} finally {
+		await search.close()
+	}
+})
+
+it("keeps a cursor usable after a failed continuation", async () => {
+	let fail = false
+	const search = await connectSearch(() =>
+		fail
+			? Response.json({}, { status: 503 })
+			: Response.json({
+					results: chunkHits(30, (i) => `books ${i}`),
+					searchTime: 1,
+				}),
+	)
+	try {
+		const args = { query: "frameworks", namespace: "books", limit: 10 }
+		const first = searchMemoryOutputSchema.parse(
+			(await search.call(args)).structuredContent,
+		)
+		fail = true
+		const failed = await search.call({ ...args, cursor: first.nextCursor })
+		expect(failed.isError).toBe(true)
+		fail = false
+		const second = searchMemoryOutputSchema.parse(
+			(await search.call({ ...args, cursor: first.nextCursor }))
+				.structuredContent,
+		)
+		expect(second.chunks?.[0]?.rank).toBe(11)
+	} finally {
+		await search.close()
+	}
+})
+it("refuses empty and tampered cursors without searching", async () => {
+	const search = await connectSearch(() =>
+		Response.json({ results: chunkHits(30, (i) => `p${i}`), searchTime: 1 }),
+	)
+	try {
+		const args = { query: "frameworks", namespace: "books", limit: 10 }
+		const first = await search.call(args)
+		const cursor = (first.structuredContent as { nextCursor: string })
+			.nextCursor
+		const [version, binding, , offset, prefix] = JSON.parse(
+			atob(cursor.replaceAll("-", "+").replaceAll("_", "/")),
+		)
+		const encode = (value: unknown) =>
+			btoa(JSON.stringify(value))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replace(/=+$/, "")
+		for (const tampered of [
+			"",
+			encode([version, binding, 0, offset, prefix]),
+			encode([version, binding, 500, offset, prefix]),
+			encode([version, binding, 10, 0, prefix]),
+			encode([version, binding, 10, -1, prefix]),
+			encode([version, binding, 10, 500, prefix]),
+			encode([version, binding, 10, offset, ""]),
+			encode([version, binding, 10, [offset], [prefix]]),
+		]) {
+			const result = await search.call({ ...args, cursor: tampered })
+			expect(result.isError).toBe(true)
+		}
+		expect(search.bodies).toHaveLength(1)
+	} finally {
+		await search.close()
+	}
+})
+
+it("ranks memories and chunks in one list, or one kind when searchMode asks", async () => {
+	const hits = [
+		{ id: "memory-0", memory: "Fact 0", similarity: 0.95 },
+		...chunkHits(2, (i) => `passage ${i}`),
+		{ id: "memory-1", memory: "Fact 1", similarity: 0.85 },
+	]
+	const search = await connectSearch((_namespace, body) =>
+		Response.json({
+			results: hits.filter((hit) =>
+				body.searchMode === "memories"
+					? "memory" in hit
+					: body.searchMode === "chunks"
+						? "chunk" in hit
+						: true,
+			),
+			searchTime: 1,
+		}),
+	)
+	try {
+		const hybrid = searchMemoryOutputSchema.parse(
+			(await search.call({ query: "frameworks", limit: 3 })).structuredContent,
+		)
+		expect(search.bodies[0]).toMatchObject({ searchMode: "hybrid", limit: 100 })
+		expect(hybrid.results?.map((r) => [r.id, r.rank])).toEqual([
+			["memory-0", 1],
+		])
+		expect(hybrid.chunks?.map((c) => [c.text, c.rank])).toEqual([
+			["passage 0", 2],
+			["passage 1", 3],
+		])
+		expect(hybrid.matched).toBe(4)
+		expect(hybrid.nextCursor).toEqual(expect.any(String))
+
+		const next = searchMemoryOutputSchema.parse(
+			(
+				await search.call({
+					query: "frameworks",
+					cursor: hybrid.nextCursor,
+				})
+			).structuredContent,
+		)
+		expect(next.results?.map((r) => [r.id, r.rank])).toEqual([["memory-1", 4]])
+		expect(next.chunks).toEqual([])
+		expect(next.nextCursor).toBeNull()
+
+		const memories = searchMemoryOutputSchema.parse(
+			(await search.call({ query: "frameworks", searchMode: "memories" }))
+				.structuredContent,
+		)
+		expect(search.bodies.at(-1)).toMatchObject({ searchMode: "memories" })
+		expect(memories.results?.map((r) => r.id)).toEqual(["memory-0", "memory-1"])
+		expect(memories.chunks).toEqual([])
+		expect(memories.total).toBe(2)
+	} finally {
+		await search.close()
+	}
+})
+
+it("keeps chunks beside memories when the old flag's result is shortened", async () => {
+	const source = "d".repeat(255)
+	const search = await connectSearch(() =>
+		Response.json({
+			results: [
+				...Array.from({ length: 5 }, (_, i) => ({
+					id: `chunk-${i}`,
+					chunk: `chunk ${i} ${"é".repeat(3_000)}`,
+					similarity: 0.9,
+					included: { document: { id: source, title: "Book" } },
+				})),
+				...Array.from({ length: 10 }, (_, i) => ({
+					id: `memory-${i}`,
+					memory: "語".repeat(360),
+					similarity: 0.8,
+				})),
+			],
+			searchTime: 1,
+		}),
+	)
+	try {
+		const result = await search.call({
+			query: "q".repeat(500),
+			namespace: "books",
+			includeStructuredPassages: true,
+		})
+		const structured = searchMemoryOutputSchema.parse(result.structuredContent)
+		expect(jsonByteLength(structured)).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES)
+		expect(structured.passages?.map((p) => p.text.slice(0, 7))).toEqual(
+			Array.from({ length: 5 }, (_, i) => `chunk ${i}`),
+		)
+		expect(structured.chunks).toEqual(structured.passages)
+		expect(structured.results?.length).toBeGreaterThan(0)
+	} finally {
+		await search.close()
 	}
 })
