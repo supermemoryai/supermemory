@@ -837,8 +837,9 @@ export function createOpenAIMiddleware(
 			return observeStream(
 				value,
 				(chunk) => {
-					const choice = (chunk as OpenAI.Chat.Completions.ChatCompletionChunk)
-						.choices?.[0]
+					const choice = (
+						chunk as OpenAI.Chat.Completions.ChatCompletionChunk
+					).choices?.find((streamed) => streamed.index === 0)
 					const delta = choice?.delta
 					if (delta?.content) text += delta.content
 					if (delta?.tool_calls?.length) calledTool = true
