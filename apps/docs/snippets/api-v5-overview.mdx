@@ -6,7 +6,6 @@
 
 The API base URL and bearer keys do not change.
 
-v3 and v4 shut down on December 31, 2026. Organizations created on or after December 12, 2026 already can't use them: API-key and OAuth calls to retired v3 and v4 routes return `410` with `code: "legacy_api_unavailable"`, and the error names the v5 route to use. OAuth callbacks and other `/v3/connections` paths that aren't retired keep working.
 
 **Where parameters live:** `GET` options go in the query string. `POST`, `PATCH`, and `PUT` options go in the JSON body, or as form fields on file uploads; the one exception is list pagination (`page`, `limit`, `sort`, `order`), which stays in the query string. `DELETE` options such as `moveTo` go in the query string, while bulk deletes send their `ids` in the JSON body. Most routes reject options sent in the wrong place with `400`. `DELETE /ns/{namespace}` does not: it ignores a JSON body, so a `moveTo` sent in the body permanently deletes the namespace instead of moving it. v5 application routes are unversioned; [`/v5/reference`](https://api.supermemory.ai/v5/reference) is the interactive v5 reference, not an API path prefix.
 
