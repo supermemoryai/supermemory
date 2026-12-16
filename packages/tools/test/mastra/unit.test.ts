@@ -748,7 +748,6 @@ describe("SupermemoryOutputProcessor", () => {
 	})
 })
 
-// Mastra decides which messages reach an output processor, so these run a real Agent.
 describe("SupermemoryOutputProcessor in an Agent", () => {
 	const memory = { thread: "thread-1", resource: "user-1" }
 	let originalFetch: typeof globalThis.fetch
@@ -789,8 +788,8 @@ describe("SupermemoryOutputProcessor in an Agent", () => {
 		steps: LanguageModelV2Content[][],
 		config: Partial<AgentConfig> = {},
 	) => {
+		// Mastra 1.9 repeats a reply that arrives within a few ms of the input.
 		const nextStep = async () => {
-			// Mastra 1.9 repeats a reply that arrives within a few ms of the input.
 			await new Promise((resolve) => setTimeout(resolve, 10))
 			const content = steps.shift() ?? []
 			const isToolCall = content.some((part) => part.type === "tool-call")

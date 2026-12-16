@@ -282,6 +282,7 @@ export class SupermemoryOutputProcessor implements Processor {
 		this.ctx = createProcessorContext(options)
 	}
 
+	// `messages` is only the response; persisted input keeps the user's turn even after a tool approval.
 	async processOutputResult(
 		args: ProcessOutputResultArgs,
 	): Promise<MastraDBMessage[]> {
@@ -294,8 +295,6 @@ export class SupermemoryOutputProcessor implements Processor {
 		const effectiveId = getEffectiveId(this.ctx, requestContext)
 
 		try {
-			// `messages` is only the response. Earlier turns are left out because re-sending
-			// them appends them again. get.input is empty after a tool approval.
 			const input = messageList.getPersisted.input.db()
 			const lastReply = input.map((msg) => msg.role).lastIndexOf("assistant")
 			const conversationMessages = this.convertToConversationMessages([
@@ -332,6 +331,7 @@ export class SupermemoryOutputProcessor implements Processor {
 		return messages
 	}
 
+	// Parts win over content.content, which other processors can leave stale.
 	private convertToConversationMessages(
 		messages: MastraDBMessage[],
 	): ConversationMessage[] {
@@ -343,7 +343,6 @@ export class SupermemoryOutputProcessor implements Processor {
 				continue
 			}
 
-			// Other processors may edit only the parts, leaving content.content stale.
 			if (Array.isArray(content.parts) && content.parts.length > 0) {
 				const textParts = content.parts
 					.filter(
