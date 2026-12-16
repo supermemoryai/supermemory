@@ -72,24 +72,11 @@ const normalizeBaseUrl = (url?: string): string => {
 
 type AfterResponse<T> = (value: T) => T
 
-// SDK helpers validate the completion after create resolves and reject truncated or filtered answers, so those must not be saved.
-const helperWillReject = (
-	requestOptions: OpenAI.RequestOptions | undefined,
-	finishReason: unknown,
-) => {
-	if (finishReason !== "length" && finishReason !== "content_filter") {
-		return false
-	}
-	const options = requestOptions as
-		| {
-				headers?: Record<string, unknown>
-				__metadata?: { helperMethod?: unknown }
-		  }
-		| undefined
-	return Boolean(
-		options?.__metadata?.helperMethod ||
-			options?.headers?.["X-Stainless-Helper-Method"],
-	)
+type Stage = Array<() => void>
+
+type HelperRunner = {
+	on?(event: "end", listener: () => void): unknown
+	errored?: boolean
 }
 
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
@@ -133,8 +120,11 @@ class DeferredAPIPromise<T> extends Promise<T> {
 	): DeferredAPIPromise<Awaited<U>> {
 		return new DeferredAPIPromise(
 			this.#ready.then(({ request, afterResponse }) => ({
-				request: request._thenUnwrap(transform) as OpenAIRequest<Awaited<U>>,
-				afterResponse: afterResponse as AfterResponse<Awaited<U>> | undefined,
+				request: request._thenUnwrap((data, props) => {
+					const result = transform(data, props)
+					afterResponse?.(data)
+					return result
+				}) as OpenAIRequest<Awaited<U>>,
 			})),
 		)
 	}
@@ -605,8 +595,13 @@ export function createOpenAIMiddleware(
 	const captureTurn = (
 		conversation: ConversationMessage[],
 		userText: string,
+		stage?: Stage,
 	) => {
 		if (addMemory !== "always") return
+		if (stage) {
+			stage.push(() => captureTurn(conversation, userText))
+			return
+		}
 		if (id ? !hasPersistableUserConversationMessage(conversation) : !userText) {
 			return
 		}
@@ -625,6 +620,7 @@ export function createOpenAIMiddleware(
 	const prepareResponsesWithMemory = async (
 		params: Parameters<typeof originalResponsesCreate>[0],
 		requestOptions?: OpenAI.RequestOptions,
+		stage?: Stage,
 	) => {
 		if (!originalResponsesCreate) {
 			throw new Error(
@@ -680,6 +676,7 @@ export function createOpenAIMiddleware(
 					{ role: "assistant", content: extractResponsesOutputText(response) },
 				],
 				turn.userText,
+				stage,
 			)
 		}
 		const afterResponseFor =
@@ -769,11 +766,16 @@ export function createOpenAIMiddleware(
 	const createResponsesWithMemory = (
 		params: Parameters<typeof originalResponsesCreate>[0],
 		requestOptions?: OpenAI.RequestOptions,
-	) => deferAPIPromise(() => prepareResponsesWithMemory(params, requestOptions))
+		stage?: Stage,
+	) =>
+		deferAPIPromise(() =>
+			prepareResponsesWithMemory(params, requestOptions, stage),
+		)
 
 	const prepareCreateWithMemory = async (
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
 		requestOptions?: OpenAI.RequestOptions,
+		stage?: Stage,
 	) => {
 		const messages = Array.isArray(params.messages) ? params.messages : []
 		const forward = (
@@ -814,7 +816,11 @@ export function createOpenAIMiddleware(
 		const conversation = convertChatConversationMessages(messages)
 		const userText = extractTextContent(latestUser.content)
 		const finishTurn = (content: string) =>
-			captureTurn([...conversation, { role: "assistant", content }], userText)
+			captureTurn(
+				[...conversation, { role: "assistant", content }],
+				userText,
+				stage,
+			)
 
 		type ChatResult = Awaited<ReturnType<typeof originalCreate>>
 		const afterResponse: AfterResponse<ChatResult> = (value) => {
@@ -822,19 +828,13 @@ export function createOpenAIMiddleware(
 				const choice = (value as OpenAI.Chat.Completions.ChatCompletion)
 					.choices?.[0]
 				const message = choice?.message
-				if (
-					message &&
-					!message.tool_calls?.length &&
-					!message.function_call &&
-					!helperWillReject(requestOptions, choice.finish_reason)
-				) {
+				if (message && !message.tool_calls?.length && !message.function_call) {
 					finishTurn(message.content ?? "")
 				}
 				return value
 			}
 			let text = ""
 			let calledTool = false
-			let finishReason: unknown
 			return observeStream(
 				value,
 				(chunk) => {
@@ -845,12 +845,9 @@ export function createOpenAIMiddleware(
 					if (delta?.content) text += delta.content
 					if (delta?.tool_calls?.length || delta?.function_call)
 						calledTool = true
-					if (choice?.finish_reason) finishReason = choice.finish_reason
 				},
 				() => {
-					if (!calledTool && !helperWillReject(requestOptions, finishReason)) {
-						finishTurn(text)
-					}
+					if (!calledTool) finishTurn(text)
 				},
 			)
 		}
@@ -861,13 +858,63 @@ export function createOpenAIMiddleware(
 	const createWithMemory = (
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
 		requestOptions?: OpenAI.RequestOptions,
-	) => deferAPIPromise(() => prepareCreateWithMemory(params, requestOptions))
+		stage?: Stage,
+	) =>
+		deferAPIPromise(() =>
+			prepareCreateWithMemory(params, requestOptions, stage),
+		)
+
+	const stagedClient = (stage: Stage) =>
+		routedClient(baseClient, {
+			chat: cloneWithOverrides(baseChat, {
+				completions: cloneWithOverrides(baseCompletions, {
+					create: (
+						params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
+						requestOptions?: OpenAI.RequestOptions,
+					) => createWithMemory(params, requestOptions, stage),
+				}),
+			}),
+			...(baseResponses && originalResponsesCreate
+				? {
+						responses: cloneWithOverrides(baseResponses, {
+							create: (
+								params: Parameters<typeof originalResponsesCreate>[0],
+								requestOptions?: OpenAI.RequestOptions,
+							) => createResponsesWithMemory(params, requestOptions, stage),
+						}),
+					}
+				: {}),
+		})
+
+	// Stream and tool-runner helpers validate after create resolves, so their turns are saved only once the helper ends without an error.
+	const stagedHelpers = (resource: object | undefined) => {
+		const helpers: Record<string, unknown> = {}
+		if (!resource) return helpers
+		for (const name of ["stream", "runTools", "runFunctions"]) {
+			const helper = Reflect.get(resource, name)
+			if (typeof helper !== "function") continue
+			helpers[name] = (...args: unknown[]) => {
+				const stage: Stage = []
+				const runner = helper.apply(
+					Object.create(resource, { _client: { value: stagedClient(stage) } }),
+					args,
+				) as HelperRunner
+				runner?.on?.("end", () => {
+					if (runner.errored) return
+					for (const save of stage) save()
+				})
+				return runner
+			}
+		}
+		return helpers
+	}
 
 	const routes: Record<PropertyKey, unknown> = {}
 	const helperClient = routedClient(baseClient, routes)
 	const wrappedCompletions = cloneWithOverrides(baseCompletions, {
 		create: createWithMemory as unknown as typeof originalCreate,
 		_client: helperClient,
+		...stagedHelpers(baseCompletions),
 	})
 	const wrappedChat = cloneWithOverrides(baseChat, {
 		completions: wrappedCompletions,
@@ -879,6 +926,7 @@ export function createOpenAIMiddleware(
 					create:
 						createResponsesWithMemory as unknown as typeof originalResponsesCreate,
 					_client: helperClient,
+					...stagedHelpers(baseResponses),
 				})
 			: undefined
 	const baseBeta = (
@@ -886,7 +934,10 @@ export function createOpenAIMiddleware(
 	).beta
 	const baseBetaChat = baseBeta?.chat
 	const wrappedBetaCompletions = baseBetaChat?.completions
-		? cloneWithOverrides(baseBetaChat.completions, { _client: helperClient })
+		? cloneWithOverrides(baseBetaChat.completions, {
+				_client: helperClient,
+				...stagedHelpers(baseBetaChat.completions),
+			})
 		: undefined
 	const wrappedBeta =
 		baseBeta && baseBetaChat && wrappedBetaCompletions
