@@ -111,11 +111,10 @@ export class ClaudeMemoryTool {
 					}
 					return await this.create(path, command.file_text)
 				case "str_replace":
-					// new_str may be "" (deleting text) but must be present.
-					if (!command.old_str || command.new_str === undefined) {
+					if (!command.old_str) {
 						return {
 							success: false,
-							error: "old_str and new_str are required for str_replace command",
+							error: "old_str is required for str_replace command",
 						}
 					}
 					return await this.strReplace(path, command.old_str, command.new_str)
@@ -362,12 +361,12 @@ export class ClaudeMemoryTool {
 	}
 
 	/**
-	 * String replace command: Replace text in existing file
+	 * String replace command: Replace text in existing file, or delete it when newStr is omitted
 	 */
 	private async strReplace(
 		filePath: string,
 		oldStr: string,
-		newStr: string,
+		newStr?: string,
 	): Promise<MemoryResponse> {
 		try {
 			// First, find and read the existing file
@@ -389,10 +388,8 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			// Replace the string. The function replacer keeps `$` sequences
-			// in the replacement literal — a bare string here would expand
-			// patterns like $&, $', and $` and silently corrupt the file.
-			const newContent = originalContent.replace(oldStr, () => newStr)
+			const replacement = newStr ?? ""
+			const newContent = originalContent.replace(oldStr, () => replacement)
 
 			await this.writeFile(readResult.document.documentId, newContent, {
 				...readResult.document.metadata,
@@ -518,19 +515,19 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			// Overwrite the destination's existing document (possibly a legacy ID) so no stale copy survives.
-			const target = await this.resolveWriteId(newPath)
+			const target = await this.resolveRenameTarget(newPath)
 			if ("error" in target) return { success: false, error: target.error }
 
-			await this.writeFile(target.id, readResult.document.content, {
-				...readResult.document.metadata,
-				file_path: newPath,
-				last_modified: new Date().toISOString(),
+			await this.client.add(this.namespace, {
+				content: readResult.document.content,
+				id: target.id,
+				metadata: {
+					...readResult.document.metadata,
+					file_path: newPath,
+					last_modified: new Date().toISOString(),
+				},
 			})
-
-			if (readResult.document.documentId !== target.id) {
-				await this.deleteFile(readResult.document.documentId)
-			}
+			await this.deleteFile(readResult.document.documentId)
 
 			return {
 				success: true,
@@ -639,6 +636,25 @@ export class ClaudeMemoryTool {
 				error: error instanceof Error ? error.message : "Unknown error",
 			}
 		}
+	}
+
+	// One lookup must prove the path free; the API has no conditional create, and add appends instead of replacing.
+	private async resolveRenameTarget(
+		newPath: string,
+	): Promise<{ id: string } | { error: string }> {
+		const existing = await this.getFileDocument(newPath)
+		if (existing.success || existing.documentId) {
+			return { error: `Error: The destination ${newPath} already exists` }
+		}
+		if (!existing.notFound) {
+			return {
+				error: `Could not confirm ${newPath} is free: ${existing.error ?? "lookup failed"}`,
+			}
+		}
+		if (existing.occupied) {
+			return { error: `Another document already uses the ID for ${newPath}` }
+		}
+		return { id: this.normalizePathToId(newPath) }
 	}
 
 	/** The ID a write to filePath must use; errors rather than guessing when the lookup fails. */
