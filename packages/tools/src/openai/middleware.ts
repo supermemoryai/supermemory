@@ -70,7 +70,7 @@ const normalizeBaseUrl = (url?: string): string => {
 	return url?.trim().replace(/\/+$/, "") || defaultUrl
 }
 
-type AfterResponse<T> = (value: T) => T
+type AfterResponse<T> = (value: T, parsedByHelper?: boolean) => T
 
 type Stage = Array<() => void>
 
@@ -122,7 +122,7 @@ class DeferredAPIPromise<T> extends Promise<T> {
 			this.#ready.then(({ request, afterResponse }) => ({
 				request: request._thenUnwrap((data, props) => {
 					const result = transform(data, props)
-					afterResponse?.(data)
+					afterResponse?.(data, true)
 					return result
 				}) as OpenAIRequest<Awaited<U>>,
 			})),
@@ -681,9 +681,12 @@ export function createOpenAIMiddleware(
 		}
 		const afterResponseFor =
 			(turn: ResponsesTurn): AfterResponse<ResponsesResult> =>
-			(value) => {
+			(value, parsedByHelper) => {
 				if (!params.stream) {
-					finishTurn(turn, value as ResponseLike)
+					const { status } = value as { status?: unknown }
+					if (!parsedByHelper || status === "completed") {
+						finishTurn(turn, value as ResponseLike)
+					}
 					return value
 				}
 				return observeStream(
