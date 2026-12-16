@@ -31,11 +31,13 @@ const getBaseClient = (client: OpenAI) =>
 
 const cloneWithOverrides = <T extends object>(
 	source: T,
-	overrides: Partial<T>,
+	overrides: Partial<T> | Record<string, unknown>,
 ): T => {
 	const descriptors = Object.getOwnPropertyDescriptors(source)
 
-	for (const key of Reflect.ownKeys(overrides) as Array<keyof T>) {
+	for (const key of Reflect.ownKeys(overrides) as Array<
+		keyof typeof overrides
+	>) {
 		const current = Object.getOwnPropertyDescriptor(source, key)
 		Reflect.set(descriptors, key, {
 			configurable: current?.configurable ?? true,
@@ -48,28 +50,20 @@ const cloneWithOverrides = <T extends object>(
 	return Object.create(Object.getPrototypeOf(source), descriptors) as T
 }
 
-// SDK helpers (parse, stream, runTools) call create through this._client; a proxy keeps the SDK's private fields reachable.
-const routeHelpersThrough = (
+// SDK helpers (parse, stream, runTools) call create through this._client; the proxy target is a blank object so a frozen client can't trip proxy invariants.
+const routedClient = (
 	baseClient: object,
-	overrides: Record<PropertyKey, unknown>,
-	resources: unknown[],
-) => {
-	const helperClient = new Proxy(baseClient, {
-		get(target, key) {
-			if (Object.hasOwn(overrides, key)) return overrides[key]
-			const value = Reflect.get(target, key, target)
-			return typeof value === "function" ? value.bind(target) : value
+	routes: Record<PropertyKey, unknown>,
+): object =>
+	new Proxy(Object.create(Object.getPrototypeOf(baseClient)) as object, {
+		get(_target, key) {
+			if (Object.hasOwn(routes, key)) return routes[key]
+			const value = Reflect.get(baseClient, key, baseClient)
+			return typeof value === "function" ? value.bind(baseClient) : value
 		},
+		has: (_target, key) =>
+			Object.hasOwn(routes, key) || Reflect.has(baseClient, key),
 	})
-	for (const resource of resources) {
-		if (!resource) continue
-		Object.defineProperty(resource, "_client", {
-			value: helperClient,
-			configurable: true,
-			writable: true,
-		})
-	}
-}
 
 const normalizeBaseUrl = (url?: string): string => {
 	const defaultUrl = "https://api.supermemory.ai"
@@ -867,17 +861,22 @@ export function createOpenAIMiddleware(
 		requestOptions?: OpenAI.RequestOptions,
 	) => deferAPIPromise(() => prepareCreateWithMemory(params, requestOptions))
 
+	const routes: Record<PropertyKey, unknown> = {}
+	const helperClient = routedClient(baseClient, routes)
 	const wrappedCompletions = cloneWithOverrides(baseCompletions, {
 		create: createWithMemory as unknown as typeof originalCreate,
+		_client: helperClient,
 	})
 	const wrappedChat = cloneWithOverrides(baseChat, {
 		completions: wrappedCompletions,
+		_client: helperClient,
 	})
 	const wrappedResponses =
 		baseResponses && originalResponsesCreate
 			? cloneWithOverrides(baseResponses, {
 					create:
 						createResponsesWithMemory as unknown as typeof originalResponsesCreate,
+					_client: helperClient,
 				})
 			: undefined
 	const baseBeta = (
@@ -885,7 +884,7 @@ export function createOpenAIMiddleware(
 	).beta
 	const baseBetaChat = baseBeta?.chat
 	const wrappedBetaCompletions = baseBetaChat?.completions
-		? cloneWithOverrides(baseBetaChat.completions, {})
+		? cloneWithOverrides(baseBetaChat.completions, { _client: helperClient })
 		: undefined
 	const wrappedBeta =
 		baseBeta && baseBetaChat && wrappedBetaCompletions
@@ -895,21 +894,15 @@ export function createOpenAIMiddleware(
 					}),
 				})
 			: undefined
-	const overrides = {
+	Object.assign(routes, {
 		chat: wrappedChat,
 		...(wrappedResponses ? { responses: wrappedResponses } : {}),
 		...(wrappedBeta ? { beta: wrappedBeta } : {}),
-	}
+	})
 	const wrappedClient = cloneWithOverrides(
 		baseClient,
-		overrides as Partial<OpenAI>,
+		routes as Partial<OpenAI>,
 	)
-	routeHelpersThrough(baseClient, overrides, [
-		wrappedChat,
-		wrappedCompletions,
-		wrappedResponses,
-		wrappedBetaCompletions,
-	])
 
 	Object.defineProperty(wrappedClient, BASE_CLIENT_SYMBOL, {
 		value: baseClient,
