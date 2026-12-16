@@ -15,6 +15,7 @@ import type {
 import {
 	createSupermemoryContext,
 	enhanceMessagesWithMemories,
+	resolveOperationNamespace,
 	saveConversation,
 } from "./middleware"
 
@@ -50,7 +51,9 @@ const getOutputText = (output: unknown): string => {
  * These hooks intercept the agent lifecycle to inject memories
  * before LLM calls and save conversations after completion.
  *
- * @param namespace - The namespace (e.g. user ID) for scoping memories
+ * @param namespace - The namespace for scoping memories. When set, it is used exactly as given.
+ *   When omitted, memory is scoped to the requesting user (VoltAgent's `userId`), and an
+ *   operation without a user gets no memory.
  * @param options - Configuration options for memory behavior
  * @returns VoltAgent hooks object with onPrepareMessages and onEnd
  *
@@ -73,7 +76,7 @@ const getOutputText = (output: unknown): string => {
  * ```
  */
 export function createSupermemoryHooks(
-	namespace: string,
+	namespace: string | undefined,
 	options: SupermemoryVoltAgent,
 ): VoltAgentHooks {
 	const ctx = createSupermemoryContext(namespace, options)
@@ -88,10 +91,19 @@ export function createSupermemoryHooks(
 					agentName: args.agent.name,
 				})
 
+				const namespace = await resolveOperationNamespace(
+					ctx,
+					args.context?.userId,
+				)
+				if (namespace === undefined) {
+					ctx.logger.debug("No user for this operation; skipping memory")
+					return { messages: args.messages }
+				}
 				const enhancedMessages = await enhanceMessagesWithMemories(
 					preparedMessages,
 					ctx,
 					args.context?.conversationId ?? ctx.id,
+					namespace,
 				)
 
 				ctx.logger.debug("Messages enhanced with memories", {
@@ -137,7 +149,21 @@ export function createSupermemoryHooks(
 					return
 				}
 
-				await saveConversation(messages, ctx)
+				const namespace = await resolveOperationNamespace(
+					ctx,
+					args.context?.userId,
+				)
+				if (namespace === undefined) {
+					ctx.logger.debug("No user for this operation; skipping save")
+					return
+				}
+				// A configured namespace keeps saving under the configured id. Per-user memory
+				// saves under the conversation it recalled from.
+				const conversationId =
+					ctx.namespace === undefined
+						? (args.context?.conversationId ?? ctx.id)
+						: ctx.id
+				await saveConversation(messages, ctx, namespace, conversationId)
 			} catch (error) {
 				ctx.logger.error("Error in onEnd", {
 					error: error instanceof Error ? error.message : "Unknown error",

@@ -21,9 +21,15 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
 	agentConfig: T
 
 	/**
-	 * Required. The namespace (e.g. user ID) for scoping memories (e.g., "user-123")
+	 * The namespace for scoping memories (e.g., "user-123").
+	 *
+	 * When set, every operation recalls from and saves to exactly this namespace, whoever the
+	 * user is. Use it for a per-user agent, or for a namespace users deliberately share.
+	 *
+	 * When omitted, memory is scoped to the requesting user (`userId` on the agent call, or
+	 * `memory.userId`). An operation that names no user gets no memory.
 	 */
-	namespace: string
+	namespace?: string
 }
 
 /**
@@ -40,7 +46,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *
  * @param options - Configuration object containing agent config and Supermemory options
  * @param options.agentConfig - The VoltAgent agent configuration to enhance
- * @param options.namespace - Required. The namespace (e.g. user ID) for scoping memories (e.g., "user-123")
+ * @param options.namespace - Optional. A fixed namespace (e.g., "user-123") used exactly as given. Omit it to scope memory to each request's user (`userId`)
  * @param options.mode - Memory retrieval mode: "profile" (default), "query", or "full"
  * @param options.addMemory - Memory persistence: "always" (default for VoltAgent) or "never"
  * @param options.id - Required. ID that groups messages into a single document
@@ -87,7 +93,7 @@ interface WithSupermemoryOptions<T extends VoltAgentConfig>
  *     instructions: "You are a helpful assistant",
  *     model: openai("gpt-4o"),
  *   },
- *   namespace: "user-123",      // Required: user/project ID
+ *   namespace: "user-123",      // Optional: omit to scope memory per user
  *   mode: "full",                   // "profile" | "query" | "full"
  *   addMemory: "always",            // "always" | "never"
  *   id: "conv-456",           // Group messages by conversation

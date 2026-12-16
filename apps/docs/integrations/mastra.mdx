@@ -39,7 +39,7 @@ const agent = new Agent(withSupermemory(
     instructions: "You are a helpful assistant.",
   },
   {
-    namespace: "user-123",  // Required: scopes memories to this user
+    // No namespace: memory is scoped per user (the Mastra resource id)
     id: "conv-456",      // Required: groups messages for contextual memory
     mode: "full",
   }
@@ -99,7 +99,7 @@ sequenceDiagram
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `namespace` | `string` | **Required** | User/container tag for scoping memories |
+| `namespace` | `string` | - | Optional. If set, every request uses this exact namespace (shared mode, same as 3.3.0). If omitted, memory is scoped per user from the request's resource id |
 | `id` | `string` | **Required** | Groups messages into a single document for contextual memory |
 | `apiKey` | `string` | `SUPERMEMORY_API_KEY` env | Your Supermemory API key |
 | `baseUrl` | `string` | `https://api.supermemory.ai` | Custom API endpoint |
@@ -310,7 +310,6 @@ import { openai } from "@ai-sdk/openai"
 const agent = new Agent(withSupermemory(
   { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
   {
-    namespace: "user-123",
     id: "fallback-conv",  // Used only when RequestContext doesn't provide a threadId
     mode: "full",
   }
@@ -327,6 +326,36 @@ await agent.generate("Hello!", { requestContext: ctx })
 <Note>
   **Server-side usage**: Always use `RequestContext` to pass unique conversation IDs per request. Using a fixed `id` for all requests will merge conversations from different users.
 </Note>
+
+---
+
+## Per-user vs shared namespace
+
+`namespace` decides how memory is scoped:
+
+- **Omitted (default, per-user mode)**: recall and capture are scoped to the requesting user. The user is the Mastra resource id, taken from `RequestContext` (`MASTRA_RESOURCE_ID_KEY`) or from `memory.resource`. One shared agent instance can serve many users without mixing their memories. If a request has no user id, memory is skipped for that request instead of reading or writing a shared namespace.
+- **Set (shared mode)**: the literal `namespace` is used exactly as given (for example `"tenant42:alice"` or `"team"`), whatever user the request carries. Behavior is the same as 3.3.0, including how messages are grouped.
+
+```typescript
+import { RequestContext, MASTRA_RESOURCE_ID_KEY, MASTRA_THREAD_ID_KEY } from "@mastra/core/request-context"
+
+// Per-user: no namespace
+const agent = new Agent(withSupermemory(
+  { id: "my-assistant", name: "My Assistant", model: openai("gpt-4o"), instructions: "..." },
+  { id: "fallback-conv", mode: "full" }
+))
+
+const ctx = new RequestContext()
+ctx.set(MASTRA_RESOURCE_ID_KEY, "alice")
+ctx.set(MASTRA_THREAD_ID_KEY, "alice-session-1")
+await agent.generate("Hello!", { requestContext: ctx })
+
+// Shared: literal namespace
+const sharedAgent = new Agent(withSupermemory(
+  { id: "support-bot", name: "Support", model: openai("gpt-4o"), instructions: "..." },
+  { namespace: "team", id: "support-conversation" }
+))
+```
 
 ---
 
@@ -433,7 +462,7 @@ function createSupermemoryProcessors(
 
 ```typescript
 interface SupermemoryMastraOptions {
-  namespace: string         // Required: User/container tag for scoping memories
+  namespace?: string        // Optional: literal namespace for shared memory. Omit to scope per user
   id: string             // Required: Groups messages for contextual memory generation
   apiKey?: string
   baseUrl?: string
