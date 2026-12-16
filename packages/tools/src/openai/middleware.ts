@@ -78,6 +78,26 @@ const normalizeBaseUrl = (url?: string): string => {
 
 type AfterResponse<T> = (value: T) => T
 
+// SDK helpers validate the completion after create resolves and reject truncated or filtered answers, so those must not be saved.
+const helperWillReject = (
+	requestOptions: OpenAI.RequestOptions | undefined,
+	finishReason: unknown,
+) => {
+	if (finishReason !== "length" && finishReason !== "content_filter") {
+		return false
+	}
+	const options = requestOptions as
+		| {
+				headers?: Record<string, unknown>
+				__metadata?: { helperMethod?: unknown }
+		  }
+		| undefined
+	return Boolean(
+		options?.__metadata?.helperMethod ||
+			options?.headers?.["X-Stainless-Helper-Method"],
+	)
+}
+
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
 
 type OpenAIRequest<T> = PromiseLike<T> & {
@@ -806,25 +826,35 @@ export function createOpenAIMiddleware(
 		type ChatResult = Awaited<ReturnType<typeof originalCreate>>
 		const afterResponse: AfterResponse<ChatResult> = (value) => {
 			if (!params.stream) {
-				const message = (value as OpenAI.Chat.Completions.ChatCompletion)
-					.choices?.[0]?.message
-				if (message && !message.tool_calls?.length) {
+				const choice = (value as OpenAI.Chat.Completions.ChatCompletion)
+					.choices?.[0]
+				const message = choice?.message
+				if (
+					message &&
+					!message.tool_calls?.length &&
+					!helperWillReject(requestOptions, choice.finish_reason)
+				) {
 					finishTurn(message.content ?? "")
 				}
 				return value
 			}
 			let text = ""
 			let calledTool = false
+			let finishReason: unknown
 			return observeStream(
 				value,
 				(chunk) => {
-					const delta = (chunk as OpenAI.Chat.Completions.ChatCompletionChunk)
-						.choices?.[0]?.delta
+					const choice = (chunk as OpenAI.Chat.Completions.ChatCompletionChunk)
+						.choices?.[0]
+					const delta = choice?.delta
 					if (delta?.content) text += delta.content
 					if (delta?.tool_calls?.length) calledTool = true
+					if (choice?.finish_reason) finishReason = choice.finish_reason
 				},
 				() => {
-					if (!calledTool) finishTurn(text)
+					if (!calledTool && !helperWillReject(requestOptions, finishReason)) {
+						finishTurn(text)
+					}
 				},
 			)
 		}
