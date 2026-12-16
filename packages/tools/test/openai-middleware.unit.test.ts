@@ -405,7 +405,12 @@ describe("OpenAI middleware memory context", () => {
 		)
 		const Cat = z.object({ cat: z.string() })
 		const messages: ChatMessage[] = [{ role: "user", content: "Name my cat" }]
-		const completions = wrapped.beta.chat.completions
+		const completions =
+			(
+				wrapped as {
+					beta?: { chat?: { completions?: typeof wrapped.chat.completions } }
+				}
+			).beta?.chat?.completions ?? wrapped.chat.completions
 
 		const parsed = await completions.parse({
 			model: "m",

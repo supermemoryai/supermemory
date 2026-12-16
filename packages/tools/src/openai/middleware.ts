@@ -80,7 +80,12 @@ type AfterResponse<T> = (value: T) => T
 
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
 
-type OpenAIRequest<T> = PromiseLike<T> & { asResponse(): Promise<Response> }
+type OpenAIRequest<T> = PromiseLike<T> & {
+	asResponse(): Promise<Response>
+	_thenUnwrap(
+		transform: (data: T, props: unknown) => unknown,
+	): OpenAIRequest<unknown>
+}
 
 type PreparedRequest<T> = {
 	request: OpenAIRequest<T>
@@ -106,6 +111,18 @@ class DeferredAPIPromise<T> extends Promise<T> {
 
 	asResponse(): Promise<Response> {
 		return this.#ready.then(({ request }) => request.asResponse())
+	}
+
+	// SDK parse helpers transform the result here; the SDK's own transform runs first so a rejected parse never saves.
+	_thenUnwrap<U>(
+		transform: (data: T, props: unknown) => U,
+	): DeferredAPIPromise<Awaited<U>> {
+		return new DeferredAPIPromise(
+			this.#ready.then(({ request, afterResponse }) => ({
+				request: request._thenUnwrap(transform) as OpenAIRequest<Awaited<U>>,
+				afterResponse: afterResponse as AfterResponse<Awaited<U>> | undefined,
+			})),
+		)
 	}
 
 	async withResponse() {
@@ -833,23 +850,30 @@ export function createOpenAIMiddleware(
 						createResponsesWithMemory as unknown as typeof originalResponsesCreate,
 				})
 			: undefined
-	const baseBetaCompletions = baseClient.beta?.chat?.completions
-	const wrappedBetaCompletions = baseBetaCompletions
-		? cloneWithOverrides(baseBetaCompletions, {})
+	const baseBeta = (
+		baseClient as { beta?: { chat?: { completions?: object } } }
+	).beta
+	const baseBetaChat = baseBeta?.chat
+	const wrappedBetaCompletions = baseBetaChat?.completions
+		? cloneWithOverrides(baseBetaChat.completions, {})
 		: undefined
-	const wrappedBeta = wrappedBetaCompletions
-		? cloneWithOverrides(baseClient.beta, {
-				chat: cloneWithOverrides(baseClient.beta.chat, {
-					completions: wrappedBetaCompletions,
-				}),
-			})
-		: undefined
+	const wrappedBeta =
+		baseBeta && baseBetaChat && wrappedBetaCompletions
+			? cloneWithOverrides(baseBeta, {
+					chat: cloneWithOverrides(baseBetaChat, {
+						completions: wrappedBetaCompletions,
+					}),
+				})
+			: undefined
 	const overrides = {
 		chat: wrappedChat,
 		...(wrappedResponses ? { responses: wrappedResponses } : {}),
 		...(wrappedBeta ? { beta: wrappedBeta } : {}),
 	}
-	const wrappedClient = cloneWithOverrides(baseClient, overrides)
+	const wrappedClient = cloneWithOverrides(
+		baseClient,
+		overrides as Partial<OpenAI>,
+	)
 	routeHelpersThrough(baseClient, overrides, [
 		wrappedChat,
 		wrappedCompletions,
