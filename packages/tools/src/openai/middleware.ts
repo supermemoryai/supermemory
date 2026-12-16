@@ -825,6 +825,7 @@ export function createOpenAIMiddleware(
 				if (
 					message &&
 					!message.tool_calls?.length &&
+					!message.function_call &&
 					!helperWillReject(requestOptions, choice.finish_reason)
 				) {
 					finishTurn(message.content ?? "")
@@ -842,7 +843,8 @@ export function createOpenAIMiddleware(
 					).choices?.find((streamed) => streamed.index === 0)
 					const delta = choice?.delta
 					if (delta?.content) text += delta.content
-					if (delta?.tool_calls?.length) calledTool = true
+					if (delta?.tool_calls?.length || delta?.function_call)
+						calledTool = true
 					if (choice?.finish_reason) finishReason = choice.finish_reason
 				},
 				() => {
