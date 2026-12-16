@@ -515,27 +515,19 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			const destResult = await this.getFileDocument(newPath)
-			const destDocId = destResult.document?.documentId ?? destResult.documentId
-			if (destDocId && destDocId !== readResult.document.documentId) {
-				return {
-					success: false,
-					error: `Error: The destination ${newPath} already exists`,
-				}
-			}
-
-			const target = await this.resolveWriteId(newPath)
+			const target = await this.resolveRenameTarget(newPath)
 			if ("error" in target) return { success: false, error: target.error }
 
-			await this.writeFile(target.id, readResult.document.content, {
-				...readResult.document.metadata,
-				file_path: newPath,
-				last_modified: new Date().toISOString(),
+			await this.client.add(this.namespace, {
+				content: readResult.document.content,
+				id: target.id,
+				metadata: {
+					...readResult.document.metadata,
+					file_path: newPath,
+					last_modified: new Date().toISOString(),
+				},
 			})
-
-			if (readResult.document.documentId !== target.id) {
-				await this.deleteFile(readResult.document.documentId)
-			}
+			await this.deleteFile(readResult.document.documentId)
 
 			return {
 				success: true,
@@ -644,6 +636,25 @@ export class ClaudeMemoryTool {
 				error: error instanceof Error ? error.message : "Unknown error",
 			}
 		}
+	}
+
+	// One lookup must prove the path free; the API has no conditional create, and add appends instead of replacing.
+	private async resolveRenameTarget(
+		newPath: string,
+	): Promise<{ id: string } | { error: string }> {
+		const existing = await this.getFileDocument(newPath)
+		if (existing.success || existing.documentId) {
+			return { error: `Error: The destination ${newPath} already exists` }
+		}
+		if (!existing.notFound) {
+			return {
+				error: `Could not confirm ${newPath} is free: ${existing.error ?? "lookup failed"}`,
+			}
+		}
+		if (existing.occupied) {
+			return { error: `Another document already uses the ID for ${newPath}` }
+		}
+		return { id: this.normalizePathToId(newPath) }
 	}
 
 	/** The ID a write to filePath must use; errors rather than guessing when the lookup fails. */
