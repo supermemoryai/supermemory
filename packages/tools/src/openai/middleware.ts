@@ -139,11 +139,10 @@ class DeferredAPIPromise<T> extends Promise<T> {
 		)
 	}
 
+	// The SDK may retry while reading the body, so the raw response is only final once parsing settles.
 	async withResponse() {
-		const [data, response] = await Promise.all([
-			this.#parse(),
-			this.asResponse(),
-		])
+		const data = await this.#parse()
+		const response = await this.asResponse()
 		return { data, response, request_id: response.headers.get("x-request-id") }
 	}
 
