@@ -107,7 +107,7 @@ export function register(deps: Deps) {
 			.boolean()
 			.optional()
 			.describe(
-				"Deprecated. Use searchMode or limit instead; those calls always return chunks in structuredContent.",
+				"Deprecated. Use searchMode or limit instead; those calls return chunks in structuredContent.",
 			),
 		...legacyNamespaceInput,
 	})
@@ -159,7 +159,7 @@ async function searchOne(deps: Deps, args: SearchArgs, namespace: string) {
 			query: args.query,
 			namespace,
 			results: memories,
-			...(args.includeStructuredPassages && { chunks, passages: chunks }),
+			...(args.includeStructuredPassages && { passages: chunks }),
 			total: memories.length,
 			timing,
 		})

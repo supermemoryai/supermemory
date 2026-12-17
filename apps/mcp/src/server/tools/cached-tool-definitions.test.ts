@@ -5,6 +5,7 @@ import { SupermemoryClient } from "../client"
 import * as getDocument from "./get-document"
 import * as listNamespaces from "./list-namespaces"
 import releasedTools from "./released-tools.json"
+import * as searchMemory from "./search-memory"
 import { errorResult } from "./types"
 
 const baseUrl = "http://api.example.test"
@@ -20,10 +21,12 @@ async function connectWithReleasedDefinitions() {
 			throw new Error("no session")
 		},
 		errorResult,
+		actor: { userId: "user-1", organizationId: "org-1", bearerToken: "t" },
 	}
 	const current = new McpServer({ name: "current", version: "1" })
 	listNamespaces.register({ ...deps, server: current } as never)
 	getDocument.register({ ...deps, server: current } as never)
+	searchMemory.register({ ...deps, server: current } as never)
 
 	const [clientSide, proxyFront] = InMemoryTransport.createLinkedPair()
 	const [currentBack, currentServerSide] = InMemoryTransport.createLinkedPair()
@@ -116,6 +119,43 @@ it("keeps the released shape for complete results and adds cursors only to incom
 				arguments: { documentId: "long" },
 			}),
 		).rejects.toThrow("data/document must NOT have additional properties")
+	} finally {
+		await client.close()
+	}
+})
+
+it("answers released search_memory calls, including the old passages flag, in the released shape", async () => {
+	vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+		Response.json({
+			results: [
+				{ id: "memory-1", memory: "Fact", similarity: 0.8 },
+				{
+					id: "chunk-1",
+					chunk: "Passage",
+					similarity: 0.9,
+					included: { document: { id: "book", title: "Book" } },
+				},
+			],
+			searchTime: 1,
+		}),
+	)
+	const client = await connectWithReleasedDefinitions()
+	try {
+		for (const extra of [{}, { includeStructuredPassages: true }]) {
+			const result = await client.callTool({
+				name: "search_memory",
+				arguments: { query: "facts", namespace: "test-space", ...extra },
+			})
+			expect(result.isError).toBeFalsy()
+			expect(result.structuredContent).not.toHaveProperty("chunks")
+		}
+		const flagged = await client.callTool({
+			name: "search_memory",
+			arguments: { query: "facts", includeStructuredPassages: true },
+		})
+		expect(flagged.structuredContent).toMatchObject({
+			passages: [{ text: "Passage", documentId: "book" }],
+		})
 	} finally {
 		await client.close()
 	}
