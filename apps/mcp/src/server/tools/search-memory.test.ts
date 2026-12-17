@@ -131,7 +131,7 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		)
 		expect(structured.total).toBe(10)
 		expect(structured.passages).toHaveLength(5)
-		expect(structured.chunks).toEqual(structured.passages)
+		expect(structured).not.toHaveProperty("chunks")
 		for (const passage of structured.passages ?? []) {
 			expect(passage).toEqual({
 				text: `${excerpt.slice(0, 2000)}...`,
@@ -162,7 +162,6 @@ it("keeps passage IDs out of memory results and passages visible to cached clien
 		})
 		expect(empty.structuredContent).toMatchObject({
 			results: [],
-			chunks: [],
 			passages: [],
 			total: 0,
 		})
@@ -375,7 +374,7 @@ it("keeps the legacy keys but shortens an oversized default result to the budget
 					"results",
 					"total",
 					"timing",
-					...(includeStructuredPassages ? ["chunks", "passages"] : []),
+					...(includeStructuredPassages ? ["passages"] : []),
 				].sort(),
 			)
 			expect(jsonByteLength(result.structuredContent)).toBeLessThanOrEqual(
@@ -597,7 +596,7 @@ it("ranks memories and chunks in one list, or one kind when searchMode asks", as
 	}
 })
 
-it("keeps chunks beside memories when the old flag's result is shortened", async () => {
+it("keeps passages beside memories when the old flag's result is shortened", async () => {
 	const source = "d".repeat(255)
 	const search = await connectSearch(() =>
 		Response.json({
@@ -628,7 +627,7 @@ it("keeps chunks beside memories when the old flag's result is shortened", async
 		expect(structured.passages?.map((p) => p.text.slice(0, 7))).toEqual(
 			Array.from({ length: 5 }, (_, i) => `chunk ${i}`),
 		)
-		expect(structured.chunks).toEqual(structured.passages)
+		expect(structured).not.toHaveProperty("chunks")
 		expect(structured.results?.length).toBeGreaterThan(0)
 	} finally {
 		await search.close()

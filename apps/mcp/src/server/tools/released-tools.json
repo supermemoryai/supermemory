@@ -148,5 +148,126 @@
 			"$schema": "https://json-schema.org/draft/2020-12/schema",
 			"additionalProperties": false
 		}
+	},
+	{
+		"name": "search_memory",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"query": {
+					"type": "string",
+					"maxLength": 1000,
+					"description": "The question or phrase to search for"
+				},
+				"includeStructuredPassages": {
+					"description": "Set true to also return document passages in structuredContent.passages. The text response always includes matching passages.",
+					"type": "boolean"
+				},
+				"namespace": {
+					"description": "Space key to use for this call. If the user names a space, call list_spaces to resolve its key and pass it here. If no space is named, omit this field so the server uses the active space or account default.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				},
+				"containerTag": {
+					"description": "Deprecated alias of namespace. Prefer namespace.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				}
+			},
+			"required": ["query"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema"
+		},
+		"outputSchema": {
+			"type": "object",
+			"properties": {
+				"query": {
+					"type": "string"
+				},
+				"namespace": {
+					"type": "string"
+				},
+				"containerTag": {
+					"type": "string"
+				},
+				"profile": {
+					"type": "object",
+					"properties": {
+						"static": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"dynamic": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					},
+					"required": ["static", "dynamic"],
+					"additionalProperties": false
+				},
+				"results": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"text": {
+								"type": "string"
+							},
+							"similarity": {
+								"type": "number"
+							},
+							"documentId": {
+								"type": "string"
+							},
+							"title": {
+								"type": "string"
+							}
+						},
+						"required": ["id", "text", "similarity"],
+						"additionalProperties": false
+					}
+				},
+				"passages": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"text": {
+								"type": "string"
+							},
+							"similarity": {
+								"type": "number"
+							},
+							"documentId": {
+								"type": ["string", "null"]
+							},
+							"title": {
+								"type": ["string", "null"]
+							}
+						},
+						"required": ["text", "similarity", "documentId", "title"],
+						"additionalProperties": false
+					}
+				},
+				"total": {
+					"type": "number",
+					"description": "Number of matching memories in results; excludes document passages."
+				},
+				"timing": {
+					"type": "number"
+				}
+			},
+			"required": ["query", "namespace", "results", "total", "timing"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"additionalProperties": false
+		}
 	}
 ]
