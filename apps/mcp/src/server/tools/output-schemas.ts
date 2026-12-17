@@ -88,6 +88,30 @@ export const listMemoriesOutputSchema = memoriesListSchema
 
 export type ListMemoriesOutput = z.infer<typeof listMemoriesOutputSchema>
 
+const rankSchema = z
+	.number()
+	.int()
+	.positive()
+	.optional()
+	.describe("Position of this result among all matches, starting at 1")
+
+const searchMemoryResultSchema = z.object({
+	id: z.string(),
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().optional(),
+	title: z.string().optional(),
+	rank: rankSchema,
+})
+
+const searchChunkSchema = z.object({
+	text: z.string(),
+	similarity: z.number(),
+	documentId: z.string().nullable(),
+	title: z.string().nullable(),
+	rank: rankSchema,
+})
+
 export const searchMemoryOutputSchema = z.object({
 	query: z.string(),
 	namespace: z.string(),
@@ -98,33 +122,48 @@ export const searchMemoryOutputSchema = z.object({
 			dynamic: z.array(z.string()),
 		})
 		.optional(),
-	results: z.array(
-		z.object({
-			id: z.string(),
-			text: z.string(),
-			similarity: z.number(),
-			documentId: z.string().optional(),
-			title: z.string().optional(),
-		}),
-	),
+	results: z.array(searchMemoryResultSchema),
+	chunks: z
+		.array(searchChunkSchema)
+		.optional()
+		.describe(
+			"Matching document passages; returned whenever searchMode, limit, cursor or filter is passed",
+		),
 	passages: z
-		.array(
-			z.object({
-				text: z.string(),
-				similarity: z.number(),
-				documentId: z.string().nullable(),
-				title: z.string().nullable(),
-			}),
-		)
-		.optional(),
+		.array(searchChunkSchema)
+		.optional()
+		.describe(
+			"Deprecated: chunks for callers that pass includeStructuredPassages",
+		),
 	total: z
 		.number()
 		.describe(
 			"Number of matching memories in results; excludes document passages.",
 		),
+	matched: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe("Results that matched, counted within the top 100"),
+	nextCursor: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Pass as cursor with the same arguments for the next results; null when none remain",
+		),
+	rankingChanged: z
+		.boolean()
+		.optional()
+		.describe(
+			"Results shown before have moved in the ranking since the previous call, so results may repeat or be skipped",
+		),
 	timing: z.number(),
 })
 
+export type SearchMemoryResult = z.infer<typeof searchMemoryResultSchema>
+export type SearchChunk = z.infer<typeof searchChunkSchema>
 export type SearchMemoryOutput = z.infer<typeof searchMemoryOutputSchema>
 
 export const getProfileOutputSchema = z.object({
