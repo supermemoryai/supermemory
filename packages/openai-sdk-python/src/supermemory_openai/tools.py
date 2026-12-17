@@ -18,6 +18,7 @@ from openai.types.shared_params import FunctionDefinition
 from supermemory.types import DocumentRef, SearchResponse
 
 from .exceptions import SupermemoryConfigurationError
+from .identifiers import to_identifier
 
 TOOL_DESCRIPTIONS = {
     "search_memories": (
@@ -384,8 +385,15 @@ def _resolve_namespace(config: SupermemoryToolsConfig) -> str:
             raise SupermemoryConfigurationError(
                 "Pass namespace or the deprecated project_id/container_tags, not both with different values."
             )
-        return namespace
-    return alias or DEFAULT_NAMESPACE
+        resolved = namespace
+    else:
+        resolved = alias or DEFAULT_NAMESPACE
+    try:
+        return to_identifier(resolved)
+    except ValueError as e:
+        raise SupermemoryConfigurationError(
+            "Supermemory tools config requires a non-empty namespace."
+        ) from e
 
 
 def _normalize_fact(text: str) -> str:
