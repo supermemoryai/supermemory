@@ -155,6 +155,8 @@ Each file is stored as one document in the namespace, tagged with `metadata.sour
 }
 ```
 
+Leave out `new_str` to delete `old_str`.
+
 ### Insert
 
 ```typescript
@@ -181,6 +183,8 @@ Each file is stored as one document in the namespace, tagged with `metadata.sour
   new_path: "/memories/new-name.txt"
 }
 ```
+
+Rename returns an error if a file already exists at `new_path`, including one that is still processing. It never overwrites.
 
 ## Complete example
 
