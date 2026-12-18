@@ -74,7 +74,7 @@ async function testCustomPrompt() {
 </context>
 `.trim()
 
-	const _model = withSupermemory(anthropic("claude-3-sonnet-20240229"), {
+	const _model = withSupermemory(anthropic("claude-sonnet-5-5"), {
 		containerTag: "user-123",
 		customId: "conv-1",
 		mode: "full",
