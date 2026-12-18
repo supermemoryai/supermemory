@@ -86,7 +86,7 @@ const withMemory = await generateText({ model: wrapped, prompt: "hi" })
 if (withMemory.text !== "ok" || !prompts.at(-1)?.includes("User prefers dark mode"))
 	throw new Error("withSupermemory: memory was not injected into the prompt")
 
-// Saving is fire-and-forget, so wait for the document request to land.
+// generateText waits for the save (up to 5 seconds); the poll is a fallback.
 const savedAfter = async (count: number) => {
 	for (let i = 0; i < 50 && saved.length < count; i++) await Bun.sleep(20)
 	return saved[count - 1] ?? ""
