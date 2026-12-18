@@ -1,0 +1,86 @@
+---
+title: "Pydantic AI"
+sidebarTitle: "Pydantic AI"
+description: "Add persistent memory to Pydantic AI agents with Supermemory"
+icon: "/icons/hugeicons/brain-01.svg"
+---
+
+[Pydantic AI](https://ai.pydantic.dev) is a Python agent framework. The `supermemory-pydantic-ai` package adds Supermemory as a Pydantic AI capability, so your agents remember users across conversations.
+
+## What you can do
+
+- Recall the user's profile and the memories relevant to each prompt, before the model runs
+- Save each run's prompt and output to Supermemory
+- Keep the provider's prompt cache hitting across turns
+
+## Setup
+
+```bash
+pip install supermemory-pydantic-ai
+```
+
+The package requires Python 3.11+, `pydantic-ai-slim>=2.77.0` and `supermemory>=5.0.0,<6`. Install the extra for your model provider too, such as `pydantic-ai-slim[openai]`.
+
+```bash
+# .env
+SUPERMEMORY_API_KEY=your-supermemory-api-key
+OPENAI_API_KEY=your-openai-api-key
+```
+
+<Note>Get your Supermemory API key from [console.supermemory.ai](https://console.supermemory.ai).</Note>
+
+## Quick start
+
+Add the `Supermemory` capability to an agent. Its first argument is the namespace, a stable ID for the user whose memory this is.
+
+```python
+from pydantic_ai import Agent
+from supermemory_pydantic_ai import Supermemory
+
+agent = Agent(
+    "openai:gpt-5.2",
+    capabilities=[Supermemory("user-123")],
+)
+
+result = await agent.run("I prefer Rust for CLI tools.")
+result = await agent.run(
+    "Which language should I use for my next CLI?",
+    message_history=result.all_messages(),
+)
+```
+
+## How it works
+
+- **Recall.** At the start of each run, the capability searches the namespace for the run's prompt. In the first run of a conversation it also loads the user profile. The memories go into the request right before the user's prompt, framed as data so the model doesn't treat them as instructions.
+- **Prompt caching.** Memories become part of the message history, so later runs send them unchanged. The profile isn't repeated, and search results already shown are left out.
+- **Failures.** Recall is capped at 3 seconds and a save at 5 seconds, with no retries. If Supermemory is slow or unavailable, the run continues without memories, and a profile that failed to load is fetched again on the next run.
+- **Saving.** After a run, the prompt and output are added to one document per conversation, keyed by Pydantic AI's `conversation_id`.
+
+## Options
+
+```python
+Supermemory(
+    "user-123",
+    api_key=None,             # defaults to SUPERMEMORY_API_KEY
+    mode="full",              # "profile", "query" or "full"
+    store_conversations=True, # save each run's prompt and output
+    base_url=None,            # custom Supermemory API URL
+)
+```
+
+| `mode` | Recalls |
+| --- | --- |
+| `"profile"` | The user profile, once per conversation |
+| `"query"` | Search results for each run's prompt |
+| `"full"` (default) | Both |
+
+## Related docs
+
+<CardGroup cols={2}>
+  <Card title="User profiles" icon="/icons/hugeicons/user.svg" href="/recall/user-profiles">
+    How automatic profiling works
+  </Card>
+  <Card title="Search" icon="/icons/hugeicons/search-01.svg" href="/recall/search">
+    Filtering and search modes
+  </Card>
+</CardGroup>
