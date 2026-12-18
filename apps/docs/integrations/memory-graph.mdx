@@ -320,12 +320,32 @@ export default function PaginatedGraph() {
 |------|------|---------|-------------|
 | `highlightDocumentIds` | `string[]` | `[]` | Document IDs to highlight |
 | `highlightsVisible` | `boolean` | `true` | Whether highlights shown |
-| `maxNodes` | `number` | - | Maximum number of nodes to display |
+| `maxNodes` | `number` | - | Caps the total document plus memory node count; a memory shared by several documents counts once |
+| `showMinimap` | `boolean` | `false` | Show an overview minimap with a draggable viewport indicator |
+| `showFps` | `boolean` | `false` | Show an FPS counter overlay |
+| `canvasRef` | `RefObject<HTMLCanvasElement \| null>` | - | External ref to the canvas, for example for screenshot export |
 | `colors` | `Partial<GraphThemeColors>` | - | Theme color overrides |
 | `labels` | `MemoryGraphLabels` | - | User-facing label overrides |
+| `layering` | `MemoryGraphLayering` | - | Overlay layering controls, such as the hover popover z-index |
 | `appearance` | `GraphAppearance` | - | Opt-in document node and connection styles (see above) |
+
+`containerTags`, `documentIds` and `legendId` are in `MemoryGraphProps` but `MemoryGraph` does not use them. Filter `documents` before you pass them in.
+
+### Interaction props
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `onNodeSelect` | `(nodeId: string \| null) => void` | - | Called when the selected node changes; `null` when the selection is cleared |
 | `openDocumentOnEnter` | `boolean` | `false` | Enable the Enter action that calls `onOpenDocument` |
 | `onOpenDocument` | `(documentId: string) => void` | - | Called when the user opens a document |
+
+### Slideshow props
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `isSlideshowActive` | `boolean` | - | Whether slideshow mode is active |
+| `onSlideshowNodeChange` | `(nodeId: string \| null) => void` | - | Called as the slideshow moves between nodes |
+| `onSlideshowStop` | `() => void` | - | Called when the slideshow ends |
 
 ---
 
@@ -426,6 +446,20 @@ import {
   FORCE_CONFIG,
   GRAPH_SETTINGS
 } from '@supermemory/memory-graph';
+```
+
+### Mock data
+
+`@supermemory/memory-graph/mock-data` generates fake `GraphApiDocument[]` data for local development and stress testing, without a live API key:
+
+```typescript
+import { generateMockGraphData } from '@supermemory/memory-graph/mock-data';
+
+const { documents } = generateMockGraphData({
+  documentCount: 100,
+  memoriesPerDoc: [2, 5],
+  seed: 12345,
+});
 ```
 
 ---
