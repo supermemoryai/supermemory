@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from agent_framework import ChatResponse, Message
 
 from supermemory_agent_framework import (
     AgentSupermemory,
@@ -169,4 +170,102 @@ class TestMemoryInjection:
         client.profile.assert_not_awaited()
         client.search.assert_awaited_once_with(
             "user-123", query="machine learning", threshold=0.6, search_mode="memories"
+        )
+
+
+class TestSaveConversation:
+    @staticmethod
+    def _middleware(add_memory="always"):
+        conn = _make_conn()
+        client = SimpleNamespace(
+            add=AsyncMock(),
+            profile=AsyncMock(
+                return_value=SimpleNamespace(
+                    profile=SimpleNamespace(static=["Likes Rust"], dynamic=[]),
+                    search_results=SimpleNamespace(results=[]),
+                )
+            ),
+        )
+        conn.client = client
+        middleware = SupermemoryChatMiddleware(
+            conn, options=SupermemoryMiddlewareOptions(add_memory=add_memory)
+        )
+        return middleware, client
+
+    @pytest.mark.asyncio
+    async def test_saves_user_message_and_assistant_reply(self) -> None:
+        middleware, client = self._middleware()
+        context = SimpleNamespace(
+            messages=[Message("user", ["Remember that I like TypeScript."])],
+            result=None,
+        )
+
+        async def call_next() -> None:
+            context.result = ChatResponse(
+                messages=[Message("assistant", ["Got it, noted."])]
+            )
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        client.add.assert_awaited_once()
+        assert client.add.await_args.kwargs["content"] == (
+            "User: Remember that I like TypeScript.\n\nAssistant: Got it, noted."
+        )
+
+    @pytest.mark.asyncio
+    async def test_does_not_save_when_model_call_fails(self) -> None:
+        middleware, client = self._middleware()
+        context = SimpleNamespace(messages=[Message("user", ["Hello"])], result=None)
+
+        async def call_next() -> None:
+            raise RuntimeError("model failed")
+
+        with pytest.raises(RuntimeError):
+            await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        client.add.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_saved_conversation_excludes_injected_memories(self) -> None:
+        middleware, client = self._middleware()
+        context = SimpleNamespace(
+            messages=[
+                Message("system", ["Be helpful."]),
+                Message("user", ["Hello"]),
+            ],
+            result=None,
+        )
+
+        async def call_next() -> None:
+            context.result = ChatResponse(messages=[Message("assistant", ["Hi"])])
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+
+        content = client.add.await_args.kwargs["content"]
+        assert "Likes Rust" not in content
+        assert content.endswith("User: Hello\n\nAssistant: Hi")
+
+    @pytest.mark.asyncio
+    async def test_streaming_saves_once_the_stream_is_consumed(self) -> None:
+        middleware, client = self._middleware()
+        hooks = []
+        result = SimpleNamespace(with_result_hook=hooks.append)
+        context = SimpleNamespace(messages=[Message("user", ["Hello"])], result=None)
+
+        async def call_next() -> None:
+            context.result = result
+
+        await middleware.process(context, call_next)
+        await middleware.wait_for_background_tasks()
+        client.add.assert_not_awaited()
+
+        final = ChatResponse(messages=[Message("assistant", ["Hi"])])
+        assert hooks[0](final) is final
+        await middleware.wait_for_background_tasks()
+
+        assert client.add.await_args.kwargs["content"] == (
+            "User: Hello\n\nAssistant: Hi"
         )
