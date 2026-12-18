@@ -4,7 +4,7 @@ import type {
 	GraphApiDocument,
 	GraphApiMemory,
 	MemoryRelation,
-} from "./api-types"
+} from "./api-types.js"
 
 export type { GraphApiDocument, GraphApiMemory }
 
@@ -150,9 +150,9 @@ export interface GraphCanvasProps {
 	onNodeDragEnd: () => void
 	onViewportChange?: (zoom: number, popoverVisible: boolean) => void
 	canvasRef?: React.RefObject<HTMLCanvasElement | null>
-	simulation?: import("./canvas/simulation").ForceSimulation
+	simulation?: import("./canvas/simulation.js").ForceSimulation
 	viewportRef?: React.RefObject<
-		import("./canvas/viewport").ViewportState | null
+		import("./canvas/viewport.js").ViewportState | null
 	>
 }
 
@@ -237,4 +237,4 @@ export type {
 	DocumentWithMemories,
 	MemoryEntry,
 	GraphPage,
-} from "./api-types"
+} from "./api-types.js"
