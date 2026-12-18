@@ -47,6 +47,11 @@ export type {
 
 type DreamingStatus = "dreaming" | "done"
 
+export type DocumentMetadata = Record<
+	string,
+	string | number | boolean | string[]
+>
+
 export interface DocumentSummary {
 	id: string
 	title: string | null
@@ -323,13 +328,19 @@ export class SupermemoryClient {
 
 	async createMemory(
 		content: string,
+		document: { id?: string; metadata?: DocumentMetadata } = {},
 	): Promise<{ id: string; status: string; namespace: string }> {
 		this.refuseWhileOutOfCredits("Create memory request")
 		try {
-			const result = await this.client.add(this.namespace, {
-				content,
-				metadata: { sm_source: MCP_SOURCE },
-			})
+			const result = await this.client.add(
+				this.namespace,
+				{
+					content,
+					...(document.id && { id: document.id }),
+					metadata: { ...document.metadata, sm_source: MCP_SOURCE },
+				},
+				document.id ? { maxRetries: 0 } : undefined,
+			)
 			return {
 				id: result.id,
 				status: result.status,
@@ -337,6 +348,51 @@ export class SupermemoryClient {
 			}
 		} catch (error) {
 			this.handleOperationError("Create memory request", error)
+		}
+	}
+
+	// Retrying an append or a replacement whose response was lost would apply it twice.
+	async updateDocument(
+		id: string,
+		changes: { content?: string; metadata?: DocumentMetadata },
+	): Promise<{ id: string; status: string; namespace: string }> {
+		this.refuseWhileOutOfCredits("Update document request")
+		try {
+			const result = await this.client.documents.update(
+				this.namespace,
+				id,
+				changes,
+				{ maxRetries: 0 },
+			)
+			return {
+				id: result.id,
+				status: result.status,
+				namespace: this.namespace,
+			}
+		} catch (error) {
+			this.handleOperationError("Update document request", error)
+		}
+	}
+
+	// Retrying a committed delete would report the deleted documents as not found.
+	async deleteDocuments(ids: string[]): Promise<{
+		count: number
+		errors: { id: string; error: string }[]
+		namespace: string
+	}> {
+		try {
+			const result = await this.client.documents.delete(
+				this.namespace,
+				{ ids },
+				{ maxRetries: 0 },
+			)
+			return {
+				count: result.count,
+				errors: result.errors,
+				namespace: this.namespace,
+			}
+		} catch (error) {
+			this.handleOperationError("Delete document request", error)
 		}
 	}
 

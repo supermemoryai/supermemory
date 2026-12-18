@@ -1,4 +1,5 @@
 import * as addMemory from "./add-memory"
+import * as deleteDocument from "./delete-document"
 import * as fetchGraphData from "./fetch-graph-data"
 import * as forgetMemory from "./forget-memory"
 import * as getDocument from "./get-document"
@@ -14,6 +15,7 @@ import * as searchMemory from "./search-memory"
 import * as selectSpace from "./select-space"
 import * as setActiveTag from "./set-active-tag"
 import type { ToolDeps } from "./types"
+import * as updateDocument from "./update-document"
 import * as uploadFile from "./upload-file"
 import * as whoAmI from "./who-am-i"
 
@@ -70,6 +72,8 @@ export function registerAllTools(toolDeps: ToolDeps) {
 	fetchGraphData.register(deps)
 	addMemory.register(deps)
 	forgetMemory.register(deps)
+	updateDocument.register(deps)
+	deleteDocument.register(deps)
 	guidedSave.register(deps)
 	saveMemory.register(deps)
 	uploadFile.register(deps)
