@@ -38,7 +38,7 @@ interface AgentConfig {
  * - Output processor: Saves conversations after responses (when addMemory is "always")
  *
  * @param config - The Mastra agent configuration to enhance
- * @param options - Configuration options including required namespace and id
+ * @param options - Configuration options: the required id, and an optional namespace (omit it to scope memory to each request's user)
  * @returns Enhanced agent config with Supermemory processors injected
  *
  * @example
@@ -75,11 +75,11 @@ export function withSupermemory<T extends AgentConfig>(
 	if (
 		typeof options !== "object" ||
 		options === null ||
-		!options.namespace ||
+		(options.namespace !== undefined && !options.namespace) ||
 		!options.id
 	) {
 		throw new Error(
-			"withSupermemory: options must be an object with required namespace and id fields. " +
+			"withSupermemory: options must be an object with a required id field, and a non-empty namespace if you set one. " +
 				"The API changed in v2.0.0 — see https://docs.supermemory.ai/integrations/mastra for the new signature.",
 		)
 	}

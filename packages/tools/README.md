@@ -443,7 +443,7 @@ const agent = new Agent(withSupermemory(
     instructions: "You are a helpful assistant.",
   },
   {
-    namespace: "user-123",  // Required: scopes memories to this user
+    // No namespace: memory is scoped per user (the Mastra resource id)
     id: "conv-456",      // Required: groups messages for contextual memory
     mode: "full",
   }
@@ -609,11 +609,18 @@ const response = await agent.generate("Hello!", { requestContext: ctx })
 
 > **Server-side usage**: Always use `RequestContext` to pass unique conversation IDs per request. Using a fixed `id` for all requests will merge conversations from different users.
 
+#### Per-user vs shared namespace
+
+`namespace` decides how memory is scoped:
+
+- **Omitted (default, per-user mode)**: recall and capture are scoped to the requesting user, taken from the Mastra resource id (`MASTRA_RESOURCE_ID_KEY` in `RequestContext`, or `memory.resource`). One shared agent can serve many users without mixing memories. A request with no user id skips memory instead of touching a shared namespace.
+- **Set (shared mode)**: the literal `namespace` is used exactly as given (e.g. `"tenant42:alice"` or `"team"`), whatever user the request carries. Behavior is identical to 3.3.0, including message grouping.
+
 #### Mastra Configuration Options
 
 ```typescript
 interface SupermemoryMastraOptions {
-  namespace: string         // Required: Namespace (e.g. user ID) for scoping memories
+  namespace?: string        // Optional: literal namespace for shared memory. Omit to scope per user
   id: string             // Required: Groups messages into a single document for contextual memory
   apiKey?: string              // Supermemory API key (or use SUPERMEMORY_API_KEY env var)
   baseUrl?: string             // Custom API endpoint
@@ -640,14 +647,17 @@ const agent = new Agent(
       instructions: "You are a helpful assistant.",
       model: openai("gpt-4o"),
     },
-    namespace: "user-123",   // Required: the namespace to read and write
     id: "conversation-456",  // Required: groups this conversation into one document
+    // namespace omitted: memory is scoped per user (the operation's userId)
+    // namespace: "team",    // optional: one literal namespace for everyone
     mode: "full",
   }),
 )
 
 const result = await agent.generateText("What's my favorite programming language?")
 ```
+
+In per-user mode (no `namespace`), recall, the per-turn cache and capture all use the operation's `userId` and `conversationId`, and a request with no `userId` skips memory. Setting `namespace` uses that literal namespace for every request (shared mode).
 
 `@voltagent/core` is a peer dependency; install it yourself.
 
