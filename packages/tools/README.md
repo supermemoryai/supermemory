@@ -740,6 +740,7 @@ interface WithSupermemoryOptions {
   baseUrl?: string
   promptTemplate?: (data: MemoryPromptData) => string
   skipMemoryOnError?: boolean
+  waitUntil?: (promise: Promise<unknown>) => void
 }
 ```
 
@@ -749,6 +750,7 @@ interface WithSupermemoryOptions {
 - **mode**: Memory search mode - "profile" (default), "query", or "full"
 - **addMemory**: Automatic memory storage mode - "always" (default) or "never"
 - **skipMemoryOnError**: If memory retrieval fails or hits the internal timeout, continue with the original prompt (default: true)
+- **waitUntil**: Lets the host finish the conversation save after the response ends, for example `waitUntil` from `@vercel/functions`. Without it, the response stays open until the save is done (up to 5 seconds), since a serverless host can stop once the response ends. That wait follows every model call, including each tool step, and counts toward the AI SDK's `timeout.chunkMs` (and `timeout.stepMs` in AI SDK 7)
 
 ## Available Tools
 
