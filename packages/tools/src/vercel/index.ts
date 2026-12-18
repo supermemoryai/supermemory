@@ -9,7 +9,7 @@ import {
 	injectCachedMemories,
 	transformParamsWithMemory,
 	extractAssistantResponseText,
-	saveMemoryAfterResponse,
+	queueConversationSave,
 } from "./middleware"
 import type { PromptTemplate, MemoryPromptData } from "./memory-prompt"
 
@@ -208,17 +208,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 							const assistantResponseText = extractAssistantResponseText(
 								result.content as unknown[],
 							)
-							saveMemoryAfterResponse(
-								ctx.client,
-								ctx.namespace,
-								ctx.id,
-								assistantResponseText,
-								params,
-								ctx.logger,
-								ctx.apiKey,
-								ctx.normalizedBaseUrl,
-								ctx.includeToolCalls,
-							)
+							queueConversationSave(ctx, params, assistantResponseText)
 						}
 
 						return result
@@ -282,17 +272,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 									ctx.addMemory === "always" &&
 									hasPersistableUserContent(params)
 								) {
-									saveMemoryAfterResponse(
-										ctx.client,
-										ctx.namespace,
-										ctx.id,
-										generatedText,
-										params,
-										ctx.logger,
-										ctx.apiKey,
-										ctx.normalizedBaseUrl,
-										ctx.includeToolCalls,
-									)
+									queueConversationSave(ctx, params, generatedText)
 								}
 							},
 						})
