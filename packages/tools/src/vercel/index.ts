@@ -14,6 +14,8 @@ import {
 import type { PromptTemplate, MemoryPromptData } from "./memory-prompt"
 
 const DEFAULT_MEMORY_RETRIEVAL_TIMEOUT_MS = 5000
+// Longest a response stays open for its conversation save; the save itself keeps going.
+const MAX_SAVE_WAIT_MS = 5000
 
 interface WrapVercelLanguageModelOptions {
 	/** The namespace for memory search (e.g., user ID, project ID) */
@@ -75,6 +77,18 @@ interface WrapVercelLanguageModelOptions {
 	 * Either way, a failed retrieval is retried on the next user message.
 	 */
 	skipMemoryOnError?: boolean
+	/**
+	 * Lets the host finish saving the conversation after the response ends,
+	 * for example `waitUntil` from `@vercel/functions`, or
+	 * `(promise) => ctx.waitUntil(promise)` in a Cloudflare Worker.
+	 *
+	 * Without it, the response stays open until the save is done (up to 5
+	 * seconds), because a serverless host can stop the function once the
+	 * response ends. That wait follows every model call, including each tool
+	 * step, and counts toward the AI SDK's `timeout.chunkMs` (and `timeout.stepMs`
+	 * in AI SDK 7).
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void
 }
 
 /**
@@ -108,6 +122,7 @@ interface WrapVercelLanguageModelOptions {
  * @param options.includeToolCalls - Optional flag to save tool calls and results with the conversation (default: false)
  * @param options.promptTemplate - Optional function to format memory data into the injected memory block
  * @param options.skipMemoryOnError - When memory retrieval fails or times out: `true` (default) continues without injected memories; `false` throws
+ * @param options.waitUntil - Optional host function, such as Vercel's or Cloudflare's `waitUntil`, that finishes the conversation save after the response ends; without it, the response waits for the save (up to 5 seconds)
  *
  * @returns A wrapped language model that automatically includes relevant memories in prompts
  *
@@ -166,6 +181,30 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 
 	const skipMemoryOnError = options.skipMemoryOnError ?? true
 
+	// A serverless host can stop the function once the response ends, so the
+	// response waits for the save (at most MAX_SAVE_WAIT_MS) unless the host's
+	// waitUntil keeps the function alive for it.
+	const finishSave = async (save: Promise<void>) => {
+		if (options.waitUntil) {
+			try {
+				options.waitUntil(save)
+				return
+			} catch (error) {
+				ctx.logger.warn("waitUntil threw; waiting for the save instead", {
+					error: error instanceof Error ? error.message : "Unknown error",
+				})
+			}
+		}
+		let timer: ReturnType<typeof setTimeout> | undefined
+		await Promise.race([
+			save,
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, MAX_SAVE_WAIT_MS)
+			}),
+		])
+		clearTimeout(timer)
+	}
+
 	// Proxy keeps prototype/getter fields (e.g. provider, modelId) that `{ ...model }` drops.
 	return new Proxy(model, {
 		get(target, prop, receiver) {
@@ -208,7 +247,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 							const assistantResponseText = extractAssistantResponseText(
 								result.content as unknown[],
 							)
-							saveMemoryAfterResponse(
+							const save = saveMemoryAfterResponse(
 								ctx.client,
 								ctx.namespace,
 								ctx.id,
@@ -219,6 +258,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 								ctx.normalizedBaseUrl,
 								ctx.includeToolCalls,
 							)
+							await finishSave(save)
 						}
 
 						return result
@@ -282,7 +322,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 									ctx.addMemory === "always" &&
 									hasPersistableUserContent(params)
 								) {
-									saveMemoryAfterResponse(
+									const save = saveMemoryAfterResponse(
 										ctx.client,
 										ctx.namespace,
 										ctx.id,
@@ -293,6 +333,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 										ctx.normalizedBaseUrl,
 										ctx.includeToolCalls,
 									)
+									await finishSave(save)
 								}
 							},
 						})
