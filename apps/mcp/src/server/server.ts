@@ -10,6 +10,7 @@ import { registerContextPrompt } from "./prompts/context"
 import { registerNamespacesResource } from "./resources/namespaces"
 import { registerProfileResource } from "./resources/profile"
 import { registerWidgetResource } from "./resources/widget"
+import { registerCodeContext } from "./tools/code-context"
 import { registerAllTools } from "./tools"
 import { errorResult } from "./tools/types"
 import type { ActorContext, ServerEnv } from "./types"
@@ -132,6 +133,22 @@ export function createSupermemoryServer(
 		getClientInfo: clientInfoFromContext,
 		errorResult,
 	})
+
+	if (
+		env.ENOLA_MCP_URL &&
+		env.ENOLA_TOKEN &&
+		env.ENOLA_NAMESPACE &&
+		env.ENOLA_ORGANIZATION_ID === actor.organizationId
+	) {
+		registerCodeContext(
+			{ server, resolveNamespace, getClient, errorResult },
+			{
+				url: env.ENOLA_MCP_URL,
+				token: env.ENOLA_TOKEN,
+				namespace: env.ENOLA_NAMESPACE,
+			},
+		)
+	}
 
 	// Clients that cached the pre-v5 tool list refetch it on this notice
 	server.server.oninitialized = () => {
