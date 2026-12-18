@@ -1,7 +1,7 @@
 ---
 title: "Using supermemory local with different providers"
 sidebarTitle: "Providers"
-description: "Copy-paste .env setup for Ollama, OpenAI, Anthropic, Gemini, and OpenRouter"
+description: "Copy-paste .env setup for Ollama, OpenAI, Anthropic, Gemini, OpenRouter, and Inference.net"
 icon: "/icons/hugeicons/route-01.svg"
 ---
 
@@ -58,5 +58,17 @@ OPENAI_MODEL=openai/gpt-4o-mini
 ```
 
 Set `OPENAI_MODEL` to any model slug from [OpenRouter's model list](https://openrouter.ai/models) — routing, fallback, and pricing all follow OpenRouter's own rules from there.
+</Tab>
+
+<Tab title="Inference.net">
+[Inference.net](https://inference.net/) exposes open-weight models through an OpenAI-compatible endpoint, so it uses the same `OPENAI_BASE_URL` configuration:
+
+```bash .env
+OPENAI_BASE_URL=https://api.inference.net/v1
+OPENAI_API_KEY=inference-...
+OPENAI_MODEL=deepseek-v4.1-flash-1017
+```
+
+Set `OPENAI_MODEL` to any model ID from the [Inference.net model catalog](https://inference.net/models) (for example `deepseek-v4.1-flash-1017`, `moonshotai/kimi-k3.1-pro`, or `glm-5.3`).
 </Tab>
 </Tabs>
