@@ -75,6 +75,15 @@ function paginationSummary(
 	return `page ${currentPage} of ${totalPages}, ${totalItems} ${itemName} total`
 }
 
+// Pages are numbered at the limit the client asked for, so the next page needs the same limit (list_spaces does this too).
+function nextPageHint(
+	tool: string,
+	pagination: { currentPage: number; limit?: number },
+): string {
+	const limit = pagination.limit ? `, limit: ${pagination.limit}` : ""
+	return `More available - call ${tool} with page: ${pagination.currentPage + 1}${limit}.`
+}
+
 export function formatDocumentsList(response: DocumentsListResponse): string {
 	const { documents, pagination } = response
 
@@ -115,9 +124,7 @@ export function formatDocumentsList(response: DocumentsListResponse): string {
 	]
 
 	if (pagination.currentPage < pagination.totalPages) {
-		parts.push(
-			`More available - call list_documents with page: ${pagination.currentPage + 1}.`,
-		)
+		parts.push(nextPageHint("list_documents", pagination))
 	}
 
 	return parts.join("\n")
@@ -170,10 +177,7 @@ export function formatMemoryEntriesList(
 	]
 
 	if (pagination.currentPage < pagination.totalPages) {
-		parts.push(
-			"",
-			`More available - call list_memories with page: ${pagination.currentPage + 1}.`,
-		)
+		parts.push("", nextPageHint("list_memories", pagination))
 	}
 
 	return parts.join("\n")
