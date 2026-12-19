@@ -419,7 +419,20 @@ class SupermemoryLiveKit:
                 threshold=self.params.search_threshold,
                 timeout=timeout,
             )
-        responses = dict(zip(calls, await asyncio.gather(*calls.values())))
+        results = await asyncio.gather(*calls.values(), return_exceptions=True)
+        responses: dict[str, Any] = {}
+        first_error: Optional[BaseException] = None
+        for name, result in zip(calls, results):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, BaseException):
+                if first_error is None:
+                    first_error = result
+                logger.warning("memory %s failed", name, exc_info=result)
+            else:
+                responses[name] = result
+        if calls and not responses and first_error is not None:
+            raise first_error
         profile = _field(responses.get("profile"), "profile")
         raw_results = list(_field(responses.get("search"), "results", default=[]) or [])
         return {

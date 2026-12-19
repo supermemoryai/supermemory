@@ -225,6 +225,69 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(client.searches, [])
         self.assertIn("Name is Ada", ctx.items[-1].content)
 
+    def test_full_mode_keeps_search_when_profile_fails(self):
+        class BrokenProfile(FakeProfile):
+            async def __call__(self, namespace, **kwargs):
+                self.calls.append({"namespace": namespace, **kwargs})
+                raise RuntimeError("profile unavailable")
+
+        client = FakeClient(
+            BrokenProfile(
+                results=[
+                    SimpleNamespace(memory="Lives in Lisbon"),
+                    SimpleNamespace(memory="Prefers short replies"),
+                ]
+            )
+        )
+        plugin = memory(client, namespace="user_1")
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="where do I live?", created_at=2.0)
+
+        with self.assertLogs("supermemory_livekit", level="WARNING"):
+            asyncio.run(plugin.enrich(ctx))
+
+        self.assertIn("Lives in Lisbon", ctx.items[-1].content)
+        self.assertIn("Prefers short replies", ctx.items[-1].content)
+
+    def test_full_mode_keeps_profile_when_search_fails(self):
+        class BrokenSearchClient(FakeClient):
+            async def search(self, namespace, **kwargs):
+                self.searches.append({"namespace": namespace, **kwargs})
+                raise RuntimeError("search unavailable")
+
+        client = BrokenSearchClient(
+            FakeProfile(static=["Name is Ada"], dynamic=["Working on LiveKit"])
+        )
+        plugin = memory(client, namespace="user_1")
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="who am I?", created_at=2.0)
+
+        with self.assertLogs("supermemory_livekit", level="WARNING"):
+            asyncio.run(plugin.enrich(ctx))
+
+        self.assertIn("Name is Ada", ctx.items[-1].content)
+        self.assertIn("Working on LiveKit", ctx.items[-1].content)
+
+    def test_full_mode_returns_none_when_both_profile_and_search_fail(self):
+        class BrokenBothClient(FakeClient):
+            async def search(self, namespace, **kwargs):
+                self.searches.append({"namespace": namespace, **kwargs})
+                raise RuntimeError("search unavailable")
+
+        class BrokenProfile(FakeProfile):
+            async def __call__(self, namespace, **kwargs):
+                self.calls.append({"namespace": namespace, **kwargs})
+                raise RuntimeError("profile unavailable")
+
+        plugin = memory(BrokenBothClient(BrokenProfile()), namespace="user_1")
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="hello", created_at=2.0)
+
+        with self.assertLogs("supermemory_livekit", level="WARNING"):
+            asyncio.run(plugin.enrich(ctx))
+
+        self.assertEqual(len(ctx.items), 1)
+
     def test_enrich_injects_when_the_user_message_is_already_present(self):
         client = FakeClient(FakeProfile(static=["The secret word is kelp"]))
         plugin = memory(client, namespace="user_1")
