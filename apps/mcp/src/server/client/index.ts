@@ -207,12 +207,28 @@ function apiErrorText(
 	}
 }
 
+// A 400 ValidationErrorResponse lists one issue per field: {"error": [{"message": "...", "path": ["query"]}]}.
+function validationIssues(error: unknown): string | undefined {
+	if (!Array.isArray(error)) return undefined
+	const issues = error.flatMap((issue) => {
+		const message = objectProperty(issue, "message")
+		if (typeof message !== "string" || !message) return []
+		const path = objectProperty(issue, "path")
+		const field =
+			Array.isArray(path) && path.length > 0 ? `${path.join(".")}: ` : ""
+		return [`${field}${message}`]
+	})
+	return issues.length > 0 ? issues.join("; ") : undefined
+}
+
 // Unwrap {"error": "..."} bodies so users see the real reason, not raw JSON.
 function extractApiErrorMessage(raw: unknown): string | undefined {
 	if (!raw) return undefined
 	if (typeof raw === "object") {
 		const error = objectProperty(raw, "error")
 		if (typeof error === "string" && error) return error
+		const issues = validationIssues(error)
+		if (issues) return issues
 		const message = objectProperty(raw, "message")
 		if (typeof message === "string" && message) return message
 		return undefined
@@ -628,10 +644,13 @@ export class SupermemoryClient {
 			throw new Error("Request to Supermemory API timed out")
 		}
 
-		if (error instanceof TypeError) {
+		// The SDK wraps a failed fetch in its own error and keeps the TypeError as the cause.
+		const fetchError =
+			error instanceof TypeError ? error : objectProperty(error, "cause")
+		if (fetchError instanceof TypeError) {
 			if (
-				error.message.includes("fetch") ||
-				error.message.includes("network")
+				fetchError.message.includes("fetch") ||
+				fetchError.message.includes("network")
 			) {
 				throw new Error("Network error. Please check your connection.")
 			}
