@@ -1,8 +1,5 @@
-import type {
-	DocumentDetails,
-	DocumentsListResponse,
-	MemoryEntriesResponse,
-} from "./client"
+import type { DocumentDetails, MemoryEntriesResponse } from "./client"
+import type { ListDocumentsOutput } from "./tools/output-schemas"
 
 const MAX_LIST_FIELD_CHARS = 500
 
@@ -75,7 +72,7 @@ function paginationSummary(
 	return `page ${currentPage} of ${totalPages}, ${totalItems} ${itemName} total`
 }
 
-export function formatDocumentsList(response: DocumentsListResponse): string {
+export function formatDocumentsList(response: ListDocumentsOutput): string {
 	const { documents, pagination } = response
 
 	if (documents.length === 0) {
@@ -116,7 +113,7 @@ export function formatDocumentsList(response: DocumentsListResponse): string {
 
 	if (pagination.currentPage < pagination.totalPages) {
 		parts.push(
-			`More available - call list_documents with page: ${pagination.currentPage + 1}.`,
+			`More available - call list_documents with page: ${pagination.currentPage + 1}, limit: ${pagination.limit}.`,
 		)
 	}
 
@@ -172,7 +169,7 @@ export function formatMemoryEntriesList(
 	if (pagination.currentPage < pagination.totalPages) {
 		parts.push(
 			"",
-			`More available - call list_memories with page: ${pagination.currentPage + 1}.`,
+			`More available - call list_memories with page: ${pagination.currentPage + 1}, limit: ${pagination.limit}.`,
 		)
 	}
 
