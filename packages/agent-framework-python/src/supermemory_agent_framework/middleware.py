@@ -515,6 +515,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         for memory in reversed(list(self._conversations.values())):
             if any(memory.holds(keys[i], answers.get(i)) for i in earlier):
                 self._conversations[conversation] = memory
+                self._evict_conversations()
                 break
         return conversation
 
@@ -523,10 +524,14 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         memory = self._conversations.get(conversation)
         if memory is None:
             memory = self._conversations[conversation] = _TurnMemory()
-            while len(self._conversations) > _MAX_CONVERSATIONS:
-                self._conversations.popitem(last=False)
+            self._evict_conversations()
         self._conversations.move_to_end(conversation)
         return memory
+
+    def _evict_conversations(self) -> None:
+        """Drop the least recently used conversation ids beyond the cap."""
+        while len(self._conversations) > _MAX_CONVERSATIONS:
+            self._conversations.popitem(last=False)
 
     def _replace(self, context: Any, index: int, updated: Any) -> None:
         """Swap a call-local message and record it for compaction reconciliation."""
