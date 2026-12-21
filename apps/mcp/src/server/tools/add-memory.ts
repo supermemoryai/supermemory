@@ -53,7 +53,7 @@ export function register(deps: ToolDeps) {
 		id: documentIdSchema
 			.optional()
 			.describe(
-				"Your own document ID, such as a file path or note key, never an ID Supermemory returned. Saving again with the same ID appends the new content to that document instead of creating a copy.",
+				"Your own document ID, such as a file path or note key, never one Supermemory generated. Saving again with the same ID appends the new content to that document instead of creating a copy.",
 			),
 		metadata: documentMetadataSchema.optional(),
 		namespace: optionalNamespaceSchema,
@@ -84,19 +84,20 @@ export function register(deps: ToolDeps) {
 
 				const { id, metadata } = args
 				if (
-					id !== undefined &&
-					(args.namespaces !== undefined ||
-						(args.namespace !== undefined &&
-							args.containerTag !== undefined &&
-							args.namespace !== args.containerTag))
+					args.namespaces !== undefined ||
+					args.containerTags !== undefined ||
+					(id !== undefined &&
+						args.namespace !== undefined &&
+						args.containerTag !== undefined &&
+						args.namespace !== args.containerTag)
 				) {
 					throw new Error(
-						"Saving with id needs one space: pass namespace only, or nothing for the active space.",
+						"add_memory saves to one space: pass namespace only, or nothing for the active space.",
 					)
 				}
 				if (id !== undefined && GENERATED_ID.test(id)) {
 					throw new Error(
-						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. Leave id out to save a new document, or choose your own ID such as a file path or note key.",
+						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. Leave id out, or choose your own ID such as a file path or note key.",
 					)
 				}
 				const result =
