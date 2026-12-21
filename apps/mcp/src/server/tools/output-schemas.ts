@@ -56,15 +56,6 @@ export const forgetMemoryOutputSchema = addMemoryOutputSchema.extend({
 	action: z.literal("forget"),
 })
 
-export const documentChangeOutputSchema = z.object({
-	namespace: z.string(),
-	message: z.string(),
-	id: z.string().describe("Document ID"),
-	status: documentStatusSchema,
-})
-
-export type DocumentChangeOutput = z.infer<typeof documentChangeOutputSchema>
-
 export const deleteDocumentOutputSchema = z.object({
 	namespace: z.string(),
 	deleted: z.number().describe("Number of documents deleted"),

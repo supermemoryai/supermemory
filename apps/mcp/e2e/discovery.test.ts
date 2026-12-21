@@ -28,7 +28,6 @@ const EXPECTED_TOOLS = [
 	"search_memory",
 	"select-space",
 	"set-active-tag",
-	"update_document",
 	"upload-file",
 	"whoAmI",
 	"who_am_i",
@@ -90,13 +89,9 @@ describeWithAuth("MCP — discovery & identity", () => {
 		expect(memory?.annotations).toMatchObject(ADDITIVE_MEMORY_ANNOTATIONS)
 	})
 
-	it("marks forget_memory, update_document and delete_document as destructive", async () => {
+	it("marks forget_memory and delete_document as destructive", async () => {
 		const { tools } = await s.client.listTools()
-		for (const name of [
-			"forget_memory",
-			"update_document",
-			"delete_document",
-		]) {
+		for (const name of ["forget_memory", "delete_document"]) {
 			const tool = tools.find((t) => t.name === name)
 			expect(tool?.annotations).toMatchObject({
 				readOnlyHint: false,

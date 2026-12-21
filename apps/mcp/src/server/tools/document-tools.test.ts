@@ -5,7 +5,6 @@ import { SupermemoryClient } from "../client"
 import * as addMemory from "./add-memory"
 import * as deleteDocument from "./delete-document"
 import { errorResult, type ToolDeps } from "./types"
-import * as updateDocument from "./update-document"
 
 async function connect(answer: (request: Request) => Response) {
 	const server = new McpServer({ name: "test", version: "1" })
@@ -19,8 +18,7 @@ async function connect(answer: (request: Request) => Response) {
 			new SupermemoryClient("fixture", ns, "http://api.example.test"),
 		errorResult,
 	} as unknown as ToolDeps
-	for (const tool of [addMemory, updateDocument, deleteDocument])
-		tool.register(deps)
+	for (const tool of [addMemory, deleteDocument]) tool.register(deps)
 	const requests: { method: string; path: string; body: unknown }[] = []
 	const fetchSpy = vi
 		.spyOn(globalThis, "fetch")
@@ -47,7 +45,7 @@ async function connect(answer: (request: Request) => Response) {
 	}
 }
 
-it("saves under the caller's ID with metadata, and updates by that ID", async () => {
+it("saves under the caller's ID with metadata", async () => {
 	const session = await connect(() =>
 		Response.json({ id: "notes/plan.md", status: "queued" }),
 	)
@@ -58,15 +56,6 @@ it("saves under the caller's ID with metadata, and updates by that ID", async ()
 			metadata: { title: "Q3 plan", tags: ["planning"] },
 		})
 		expect(saved.structuredContent).toMatchObject({ id: "notes/plan.md" })
-		const updated = await session.call("update_document", {
-			documentId: "notes/plan.md",
-			metadata: { author: "Jane Doe" },
-		})
-		expect(updated.isError).toBeFalsy()
-		const nothing = await session.call("update_document", {
-			documentId: "notes/plan.md",
-		})
-		expect(nothing.isError).toBe(true)
 		expect(session.requests).toEqual([
 			{
 				method: "POST",
@@ -80,11 +69,6 @@ it("saves under the caller's ID with metadata, and updates by that ID", async ()
 						sm_source: "supermemory-mcp",
 					},
 				},
-			},
-			{
-				method: "PATCH",
-				path: "/ns/notes/document/notes%2Fplan.md",
-				body: { metadata: { author: "Jane Doe" } },
 			},
 		])
 	} finally {
@@ -134,17 +118,17 @@ it("never retries a write that names a document, and keeps IDs exactly as given"
 			content: "more",
 			id: " book ",
 		})
-		const updated = await session.call("update_document", {
-			documentId: " book ",
-			content: "new",
+		const deleted = await session.call("delete_document", {
+			documentIds: [" book "],
 		})
 		expect(saved.isError).toBe(true)
-		expect(updated.isError).toBe(true)
+		expect(deleted.isError).toBe(true)
 		expect(session.requests.map((r) => [r.method, r.path])).toEqual([
 			["POST", "/ns/notes/document"],
-			["PATCH", "/ns/notes/document/%20book%20"],
+			["DELETE", "/ns/notes/document"],
 		])
 		expect(session.requests[0]?.body).toMatchObject({ id: " book " })
+		expect(session.requests[1]?.body).toEqual({ ids: [" book "] })
 	} finally {
 		await session.close()
 	}
@@ -161,13 +145,8 @@ it("refuses ambiguous or unsafe document writes before calling the API", async (
 				"add_memory",
 				{ content: "x", id: "note", namespace: "a", containerTag: "b" },
 			],
-			[
-				"update_document",
-				{ documentId: "HRFMv35tEKWghDzSSMzsR7 ", content: "x" },
-			],
+			["delete_document", { documentIds: ["HRFMv35tEKWghDzSSMzsR7 "] }],
 			["add_memory", { content: "x", metadata: { sm_source: "me" } }],
-			["update_document", { documentId: "a", metadata: {} }],
-			["update_document", { documentId: "a", content: "x", namespaces: ["b"] }],
 			["delete_document", { documentIds: ["a"], namespaces: ["b"] }],
 			["delete_document", { documentIds: ["a"], containerTag: "b" }],
 			[

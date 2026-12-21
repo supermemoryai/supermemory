@@ -65,7 +65,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Save Memory",
 			description:
-				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and the metadata keys passed replace those keys. To change a document by an ID Supermemory returned, or to replace its content, use update_document. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to change or remove a whole document, use update_document or delete_document.",
+				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and the metadata keys passed replace those keys. To replace a document's content, delete it with delete_document after the user confirms, then save the new version. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to remove a whole document, use delete_document.",
 			inputSchema,
 			outputSchema: addMemoryOutputSchema,
 			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
@@ -96,7 +96,7 @@ export function register(deps: ToolDeps) {
 				}
 				if (id !== undefined && GENERATED_ID.test(id)) {
 					throw new Error(
-						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. To change that document, use update_document. To save under your own ID, choose one such as a file path or note key.",
+						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. Leave id out to save a new document, or choose your own ID such as a file path or note key.",
 					)
 				}
 				const result =

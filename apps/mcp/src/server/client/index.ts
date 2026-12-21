@@ -294,6 +294,7 @@ export class SupermemoryClient {
 		this.namespace = namespace || DEFAULT_NAMESPACE
 	}
 
+	// Retrying an append whose response was lost would apply it twice.
 	async createMemory(
 		content: string,
 		document: { id?: string; metadata?: DocumentMetadata } = {},
@@ -316,29 +317,6 @@ export class SupermemoryClient {
 			}
 		} catch (error) {
 			this.handleOperationError("Create memory request", error)
-		}
-	}
-
-	// Retrying an append or a replacement whose response was lost would apply it twice.
-	async updateDocument(
-		id: string,
-		changes: { content?: string; metadata?: DocumentMetadata },
-	): Promise<{ id: string; status: string; namespace: string }> {
-		this.refuseWhileOutOfCredits("Update document request")
-		try {
-			const result = await this.client.documents.update(
-				this.namespace,
-				id,
-				changes,
-				{ maxRetries: 0 },
-			)
-			return {
-				id: result.id,
-				status: result.status,
-				namespace: this.namespace,
-			}
-		} catch (error) {
-			this.handleOperationError("Update document request", error)
 		}
 	}
 
