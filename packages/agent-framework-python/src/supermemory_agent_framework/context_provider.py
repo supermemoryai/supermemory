@@ -8,7 +8,8 @@ following the same pattern as the built-in Mem0 integration.
 """
 
 import asyncio
-from typing import Any, Awaitable, Callable, Literal, Optional
+from collections import OrderedDict
+from typing import Any, Awaitable, Callable, Literal, Optional, Sequence
 
 from agent_framework import ChatMiddleware
 
@@ -29,6 +30,7 @@ from .utils import (
 )
 
 _PROFILE_STATE_KEY = "profile_block"
+_MAX_PAUSED_SESSIONS = 100
 
 
 class _FinalReplySaver(ChatMiddleware):
@@ -124,6 +126,7 @@ class SupermemoryContextProvider(BaseContextProvider):
         self._logger = create_logger(verbose)
         self._client = connection.client
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self._paused: OrderedDict[str, list[Any]] = OrderedDict()
 
     async def before_run(
         self,
@@ -231,12 +234,21 @@ class SupermemoryContextProvider(BaseContextProvider):
             state: This provider's scoped, persisted session state.
         """
         if self._store_conversations:
-            self._save_run(context, getattr(context, "response", None))
+            self._save_run(context, getattr(context, "response", None), run_ended=True)
 
     # Streaming callers can stop at the final chunk, which skips after_run, so the run-scoped saver may already have saved this run.
-    def _save_run(self, context: Any, response: Any) -> None:
-        """Save the run's input and final reply once."""
-        if not _is_final(response) or not _has_reply_text(response):
+    def _save_run(self, context: Any, response: Any, run_ended: bool = False) -> None:
+        """Save the run's input and final reply once, carrying input over from paused runs."""
+        session_id = getattr(context, "session_id", None)
+        if not _is_final(response):
+            if run_ended and session_id:
+                inputs = list(getattr(context, "input_messages", None) or [])
+                self._paused[session_id] = [*self._paused.get(session_id, []), *inputs]
+                self._paused.move_to_end(session_id)
+                while len(self._paused) > _MAX_PAUSED_SESSIONS:
+                    self._paused.popitem(last=False)
+            return
+        if not _has_reply_text(response):
             return
         metadata = getattr(context, "metadata", None)
         saved_key = f"{self.source_id}:saved"
@@ -244,7 +256,10 @@ class SupermemoryContextProvider(BaseContextProvider):
             if metadata.get(saved_key):
                 return
             metadata[saved_key] = True
-        conversation_text = self._extract_conversation_from_context(context, response)
+        earlier = self._paused.pop(session_id, []) if session_id else []
+        conversation_text = self._extract_conversation_from_context(
+            context, response, earlier
+        )
         if not conversation_text:
             self._logger.debug("No conversation content to store")
             return
@@ -337,10 +352,10 @@ class SupermemoryContextProvider(BaseContextProvider):
         return ""
 
     def _extract_conversation_from_context(
-        self, context: Any, response: Any = None
+        self, context: Any, response: Any = None, earlier: Sequence[Any] = ()
     ) -> str:
         """Extract conversation text from context for storage."""
-        messages: list[Any] = []
+        messages: list[Any] = list(earlier)
 
         if hasattr(context, "input_messages"):
             messages.extend(context.input_messages or [])

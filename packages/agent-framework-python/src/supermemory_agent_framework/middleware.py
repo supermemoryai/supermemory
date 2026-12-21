@@ -159,6 +159,17 @@ def _message_role(message: Any) -> Any:
     return getattr(message, "role", None)
 
 
+def _turn_read(message: Any) -> tuple[Any, str]:
+    """Read a message's role and text, treating tool and approval responses as no turn."""
+    contents = getattr(message, "contents", None)
+    if contents and all(
+        str(getattr(content, "type", "")).endswith(("_result", "_response"))
+        for content in contents
+    ):
+        return None, ""
+    return _message_role(message), _message_text(message)
+
+
 def _message_text(message: Any) -> str:
     """Read the text of a framework object or dict message of any role."""
     if isinstance(message, dict):
@@ -248,7 +259,6 @@ class _TurnMemory:
         self.answers: dict[str, str] = {}
         self.profile: Optional[str] = None
         self.server_turns = 0
-        self.pending: Optional[list[Any]] = None
 
     # A trimmed history can drop the reply that fingerprinted a kept message's key; the reply that answered it, or a unique text match, still finds its block.
     def find(self, key: str, answer: Optional[str] = None) -> Optional[str]:
@@ -272,7 +282,8 @@ class _TurnMemory:
     def holds(self, key: str, answer: Optional[str]) -> bool:
         """Whether this conversation froze the turn, by its full key or its recorded reply."""
         if "\0" in key and key in self.turns:
-            return True
+            recorded = self.answers.get(key)
+            return answer is None or recorded is None or recorded == answer
         text = key.split("\0", 1)[0]
         return answer is not None and any(
             k.split("\0", 1)[0] == text and self.answers.get(k) == answer
@@ -290,30 +301,33 @@ class _TurnMemory:
 
 def _awaits_caller(content: Any) -> bool:
     """Whether a reply content still needs a tool result, approval or other input."""
-    kind = getattr(content, "type", None)
-    if kind == "function_call":
-        return not (
-            getattr(content, "hosted", False)
-            or getattr(content, "informational_only", False)
-        )
-    return kind in (
-        "function_approval_request",
-        "user_input_request",
-        "oauth_consent_request",
+    if getattr(content, "user_input_request", False):
+        return True
+    return getattr(content, "type", None) == "function_call" and not (
+        getattr(content, "hosted", False)
+        or getattr(content, "informational_only", False)
     )
 
 
+# Agent-level responses also carry the run's resolved tool calls, so only requests after the last tool result or approval response keep the turn open.
 def _is_final(response: Any) -> bool:
     """Whether a reply ends the turn rather than pausing for tools, approval or polling."""
     if getattr(response, "continuation_token", None) is not None:
         return False
-    replies = list(getattr(response, "messages", None) or [])
-    if not replies:
-        return True
-    return not any(
-        _awaits_caller(content)
-        for content in getattr(replies[-1], "contents", None) or []
+    contents = [
+        content
+        for reply in getattr(response, "messages", None) or []
+        for content in getattr(reply, "contents", None) or []
+    ]
+    answered = max(
+        (
+            index
+            for index, content in enumerate(contents)
+            if str(getattr(content, "type", "")).endswith(("_result", "_response"))
+        ),
+        default=-1,
     )
+    return not any(_awaits_caller(content) for content in contents[answered + 1 :])
 
 
 def _has_reply_text(response: Any) -> bool:
@@ -461,6 +475,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         self._supermemory_client = connection.client
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._conversations: OrderedDict[str, _TurnMemory] = OrderedDict()
+        self._paused: OrderedDict[str, list[Any]] = OrderedDict()
 
     async def process(
         self,
@@ -483,10 +498,12 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         memory, has_user = await self._apply_memories(context)
         await call_next()
         result = getattr(context, "result", None)
+        options = getattr(context, "options", None)
+        resumed = options.get("conversation_id") if isinstance(options, dict) else None
         if memory is not None and result is not None:
             _on_final_reply(
                 result,
-                lambda reply: self._finish(memory, original, has_user, reply),
+                lambda reply: self._finish(memory, original, has_user, resumed, reply),
                 self._logger,
             )
 
@@ -494,7 +511,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
     async def _apply_memories(self, context: Any) -> tuple[Optional[_TurnMemory], bool]:
         """Recall for a new user turn and re-apply the conversation's blocks."""
         messages = context.messages
-        keys = turn_keys(messages, lambda m: (_message_role(m), _message_text(m)))
+        keys = turn_keys(messages, _turn_read)
         if not keys:
             self._logger.debug("No user message found, skipping memory search")
             conversation = _conversation_id(context)
@@ -505,7 +522,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             return known, False
 
         last = max(keys)
-        answers = turn_answers(messages, lambda m: (_message_role(m), _message_text(m)))
+        answers = turn_answers(messages, _turn_read)
         conversation = _conversation_id(context) or self._root_conversation(
             keys, answers
         )
@@ -550,12 +567,12 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         conversation = f"root:{keys[min(keys)]}"
         if conversation in self._conversations:
             return conversation
-        earlier = [index for index in keys if index != max(keys)]
+        answered = [index for index in keys if index in answers]
         for known, memory in reversed(list(self._conversations.items())):
             if (
-                earlier
+                answered
                 and known.startswith("root:")
-                and all(memory.holds(keys[i], answers.get(i)) for i in earlier)
+                and all(memory.holds(keys[i], answers.get(i)) for i in answered)
             ):
                 self._alias(conversation, memory)
                 break
@@ -627,7 +644,12 @@ class SupermemoryChatMiddleware(ChatMiddleware):
 
     # Service-stored history sends only the tool result after a tool step, so the paused turn's messages are kept until its final reply.
     def _finish(
-        self, memory: _TurnMemory, messages: list[Any], has_user: bool, response: Any
+        self,
+        memory: _TurnMemory,
+        messages: list[Any],
+        has_user: bool,
+        resumed: Optional[str],
+        response: Any,
     ) -> None:
         """Track the service conversation id and save the turn once it has ended."""
         conversation_id = getattr(response, "conversation_id", None)
@@ -636,13 +658,16 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         if self._options.add_memory != "always":
             return
         if not has_user:
-            if memory.pending is None:
+            earlier = self._paused.pop(resumed, None) if resumed else None
+            if earlier is None:
                 return
-            messages = [*memory.pending, *messages]
+            messages = [*earlier, *messages]
         if not _is_final(response):
-            memory.pending = messages
+            if conversation_id:
+                self._paused[conversation_id] = messages
+                while len(self._paused) > _MAX_CONVERSATIONS:
+                    self._paused.popitem(last=False)
             return
-        memory.pending = None
         if _has_reply_text(response):
             self._save_turn(messages, response)
 
