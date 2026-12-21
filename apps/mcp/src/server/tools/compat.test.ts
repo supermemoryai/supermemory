@@ -14,6 +14,7 @@ type Registered = {
 		context: unknown,
 	) => Promise<{
 		structuredContent?: Record<string, unknown>
+		content?: Array<{ text: string }>
 		isError?: boolean
 	}>
 }
@@ -47,6 +48,20 @@ function fakeDeps() {
 				updatedAt: "2026-01-02",
 			},
 		]),
+		listNamespacePage: vi.fn().mockResolvedValue({
+			namespaces: [
+				{
+					id: "1",
+					namespace: "legacy_ns",
+					description: null,
+					documentCount: 2,
+					memoryCount: 1,
+					createdAt: "2026-01-01",
+					updatedAt: "2026-01-02",
+				},
+			],
+			pagination: { currentPage: 1, limit: 100, totalItems: 1, totalPages: 1 },
+		}),
 	}
 	const deps = {
 		server: {
@@ -127,6 +142,11 @@ describe("containerTag compatibility", () => {
 		})
 		const missing = await tool.cb({}, {})
 		expect(missing.isError).toBe(true)
+		const unknown = await tool.cb({ namespace: "acme_billing" }, {})
+		expect(unknown.isError).toBe(true)
+		expect(unknown.content?.[0]?.text).toContain(
+			"'acme_billing' doesn't exist yet. It's created automatically",
+		)
 	})
 
 	it("lists spaces with both keys per item", async () => {

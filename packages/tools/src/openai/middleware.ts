@@ -1,6 +1,5 @@
 import { LRUCache } from "lru-cache"
 import type OpenAI from "openai"
-import { APIPromise } from "openai/core"
 import type { Supermemory } from "supermemory"
 import {
 	addConversation,
@@ -32,11 +31,13 @@ const getBaseClient = (client: OpenAI) =>
 
 const cloneWithOverrides = <T extends object>(
 	source: T,
-	overrides: Partial<T>,
+	overrides: Partial<T> | Record<string, unknown>,
 ): T => {
 	const descriptors = Object.getOwnPropertyDescriptors(source)
 
-	for (const key of Reflect.ownKeys(overrides) as Array<keyof T>) {
+	for (const key of Reflect.ownKeys(overrides) as Array<
+		keyof typeof overrides
+	>) {
 		const current = Object.getOwnPropertyDescriptor(source, key)
 		Reflect.set(descriptors, key, {
 			configurable: current?.configurable ?? true,
@@ -49,35 +50,114 @@ const cloneWithOverrides = <T extends object>(
 	return Object.create(Object.getPrototypeOf(source), descriptors) as T
 }
 
+// SDK helpers (parse, stream, runTools) call create through this._client; the proxy target is a blank object so a frozen client can't trip proxy invariants.
+const routedClient = (
+	baseClient: object,
+	routes: Record<PropertyKey, unknown>,
+): object =>
+	new Proxy(Object.create(Object.getPrototypeOf(baseClient)) as object, {
+		get(_target, key) {
+			if (Object.hasOwn(routes, key)) return routes[key]
+			const value = Reflect.get(baseClient, key, baseClient)
+			return typeof value === "function" ? value.bind(baseClient) : value
+		},
+		has: (_target, key) =>
+			Object.hasOwn(routes, key) || Reflect.has(baseClient, key),
+	})
+
 const normalizeBaseUrl = (url?: string): string => {
 	const defaultUrl = "https://api.supermemory.ai"
 	return url?.trim().replace(/\/+$/, "") || defaultUrl
 }
 
-type AfterResponse<T> = (value: T) => T
+type AfterResponse<T> = (value: T, parsedByHelper?: boolean) => T
+
+type Stage = Array<() => void>
+
+type HelperRunner = {
+	on?(event: "end", listener: () => void): unknown
+	errored?: boolean
+}
 
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
 
-const deferAPIPromise = <T>(
-	start: () => Promise<{
-		request: APIPromise<T>
-		afterResponse?: AfterResponse<T>
-	}>,
-): APIPromise<T> => {
-	const ready = start()
-
-	const responsePromise = ready.then(async ({ request }) => ({
-		response: await request.asResponse(),
-		options: {} as never,
-		controller: new AbortController(),
-	}))
-
-	return new APIPromise<T>(responsePromise, async () => {
-		const { request, afterResponse } = await ready
-		const value = await request
-		return (afterResponse ? afterResponse(value) : value) as typeof value
-	})
+type OpenAIRequest<T> = PromiseLike<T> & {
+	asResponse(): Promise<Response>
+	_thenUnwrap(
+		transform: (data: T, props: unknown) => unknown,
+	): OpenAIRequest<unknown>
 }
+
+type PreparedRequest<T> = {
+	request: OpenAIRequest<T>
+	afterResponse?: AfterResponse<T>
+}
+
+class DeferredAPIPromise<T> extends Promise<T> {
+	#ready: Promise<PreparedRequest<T>>
+	#parsed?: Promise<T>
+
+	constructor(ready: Promise<PreparedRequest<T>>) {
+		super((resolve) => resolve(null as T))
+		this.#ready = ready
+	}
+
+	#parse(): Promise<T> {
+		this.#parsed ??= this.#ready.then(async ({ request, afterResponse }) => {
+			const value = await request
+			return afterResponse ? afterResponse(value) : value
+		})
+		return this.#parsed
+	}
+
+	asResponse(): Promise<Response> {
+		return this.#ready.then(({ request }) => request.asResponse())
+	}
+
+	// SDK parse helpers transform the result here; the SDK's own transform runs first so a rejected parse never saves.
+	_thenUnwrap<U>(
+		transform: (data: T, props: unknown) => U,
+	): DeferredAPIPromise<Awaited<U>> {
+		return new DeferredAPIPromise(
+			this.#ready.then(({ request, afterResponse }) => ({
+				request: request._thenUnwrap((data, props) => {
+					const result = transform(data, props)
+					afterResponse?.(data, true)
+					return result
+				}) as OpenAIRequest<Awaited<U>>,
+			})),
+		)
+	}
+
+	// The SDK may retry while reading the body, so the raw response is only final once parsing settles.
+	async withResponse() {
+		const data = await this.#parse()
+		const response = await this.asResponse()
+		return { data, response, request_id: response.headers.get("x-request-id") }
+	}
+
+	// biome-ignore lint/suspicious/noThenProperty: parses lazily like openai's APIPromise, so asResponse() callers keep the body
+	override then<R1 = T, R2 = never>(
+		onfulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+		onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+	): Promise<R1 | R2> {
+		return this.#parse().then(onfulfilled, onrejected)
+	}
+
+	override catch<R = never>(
+		onrejected?: ((reason: unknown) => R | PromiseLike<R>) | null,
+	): Promise<T | R> {
+		return this.#parse().catch(onrejected)
+	}
+
+	override finally(onfinally?: (() => void) | null): Promise<T> {
+		return this.#parse().finally(onfinally)
+	}
+}
+
+// Builds an APIPromise look-alike instead of importing openai's, because its import path and constructor change across openai 4 to 7.
+const deferAPIPromise = <T>(start: () => Promise<PreparedRequest<T>>) =>
+	new DeferredAPIPromise<T>(start())
 
 type StreamLike = AsyncIterable<unknown> & { controller?: AbortController }
 
@@ -515,8 +595,13 @@ export function createOpenAIMiddleware(
 	const captureTurn = (
 		conversation: ConversationMessage[],
 		userText: string,
+		stage?: Stage,
 	) => {
 		if (addMemory !== "always") return
+		if (stage) {
+			stage.push(() => captureTurn(conversation, userText))
+			return
+		}
 		if (id ? !hasPersistableUserConversationMessage(conversation) : !userText) {
 			return
 		}
@@ -535,6 +620,7 @@ export function createOpenAIMiddleware(
 	const prepareResponsesWithMemory = async (
 		params: Parameters<typeof originalResponsesCreate>[0],
 		requestOptions?: OpenAI.RequestOptions,
+		stage?: Stage,
 	) => {
 		if (!originalResponsesCreate) {
 			throw new Error(
@@ -590,13 +676,17 @@ export function createOpenAIMiddleware(
 					{ role: "assistant", content: extractResponsesOutputText(response) },
 				],
 				turn.userText,
+				stage,
 			)
 		}
 		const afterResponseFor =
 			(turn: ResponsesTurn): AfterResponse<ResponsesResult> =>
-			(value) => {
+			(value, parsedByHelper) => {
 				if (!params.stream) {
-					finishTurn(turn, value as ResponseLike)
+					const { status } = value as { status?: unknown }
+					if (!parsedByHelper || status === "completed") {
+						finishTurn(turn, value as ResponseLike)
+					}
 					return value
 				}
 				return observeStream(
@@ -679,11 +769,16 @@ export function createOpenAIMiddleware(
 	const createResponsesWithMemory = (
 		params: Parameters<typeof originalResponsesCreate>[0],
 		requestOptions?: OpenAI.RequestOptions,
-	) => deferAPIPromise(() => prepareResponsesWithMemory(params, requestOptions))
+		stage?: Stage,
+	) =>
+		deferAPIPromise(() =>
+			prepareResponsesWithMemory(params, requestOptions, stage),
+		)
 
 	const prepareCreateWithMemory = async (
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
 		requestOptions?: OpenAI.RequestOptions,
+		stage?: Stage,
 	) => {
 		const messages = Array.isArray(params.messages) ? params.messages : []
 		const forward = (
@@ -724,14 +819,19 @@ export function createOpenAIMiddleware(
 		const conversation = convertChatConversationMessages(messages)
 		const userText = extractTextContent(latestUser.content)
 		const finishTurn = (content: string) =>
-			captureTurn([...conversation, { role: "assistant", content }], userText)
+			captureTurn(
+				[...conversation, { role: "assistant", content }],
+				userText,
+				stage,
+			)
 
 		type ChatResult = Awaited<ReturnType<typeof originalCreate>>
 		const afterResponse: AfterResponse<ChatResult> = (value) => {
 			if (!params.stream) {
-				const message = (value as OpenAI.Chat.Completions.ChatCompletion)
-					.choices?.[0]?.message
-				if (message && !message.tool_calls?.length) {
+				const choice = (value as OpenAI.Chat.Completions.ChatCompletion)
+					.choices?.[0]
+				const message = choice?.message
+				if (message && !message.tool_calls?.length && !message.function_call) {
 					finishTurn(message.content ?? "")
 				}
 				return value
@@ -741,10 +841,13 @@ export function createOpenAIMiddleware(
 			return observeStream(
 				value,
 				(chunk) => {
-					const delta = (chunk as OpenAI.Chat.Completions.ChatCompletionChunk)
-						.choices?.[0]?.delta
+					const choice = (
+						chunk as OpenAI.Chat.Completions.ChatCompletionChunk
+					).choices?.find((streamed) => streamed.index === 0)
+					const delta = choice?.delta
 					if (delta?.content) text += delta.content
-					if (delta?.tool_calls?.length) calledTool = true
+					if (delta?.tool_calls?.length || delta?.function_call)
+						calledTool = true
 				},
 				() => {
 					if (!calledTool) finishTurn(text)
@@ -758,24 +861,104 @@ export function createOpenAIMiddleware(
 	const createWithMemory = (
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
 		requestOptions?: OpenAI.RequestOptions,
-	) => deferAPIPromise(() => prepareCreateWithMemory(params, requestOptions))
+		stage?: Stage,
+	) =>
+		deferAPIPromise(() =>
+			prepareCreateWithMemory(params, requestOptions, stage),
+		)
 
+	const stagedClient = (stage: Stage) =>
+		routedClient(baseClient, {
+			chat: cloneWithOverrides(baseChat, {
+				completions: cloneWithOverrides(baseCompletions, {
+					create: (
+						params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
+						requestOptions?: OpenAI.RequestOptions,
+					) => createWithMemory(params, requestOptions, stage),
+				}),
+			}),
+			...(baseResponses && originalResponsesCreate
+				? {
+						responses: cloneWithOverrides(baseResponses, {
+							create: (
+								params: Parameters<typeof originalResponsesCreate>[0],
+								requestOptions?: OpenAI.RequestOptions,
+							) => createResponsesWithMemory(params, requestOptions, stage),
+						}),
+					}
+				: {}),
+		})
+
+	// Stream and tool-runner helpers validate after create resolves, so their turns are saved only once the helper ends without an error.
+	const stagedHelpers = (resource: object | undefined) => {
+		const helpers: Record<string, unknown> = {}
+		if (!resource) return helpers
+		for (const name of ["stream", "runTools", "runFunctions"]) {
+			const helper = Reflect.get(resource, name)
+			if (typeof helper !== "function") continue
+			helpers[name] = (...args: unknown[]) => {
+				const stage: Stage = []
+				const runner = helper.apply(
+					Object.create(resource, { _client: { value: stagedClient(stage) } }),
+					args,
+				) as HelperRunner
+				runner?.on?.("end", () => {
+					if (runner.errored) return
+					for (const save of stage) save()
+				})
+				return runner
+			}
+		}
+		return helpers
+	}
+
+	const routes: Record<PropertyKey, unknown> = {}
+	const helperClient = routedClient(baseClient, routes)
 	const wrappedCompletions = cloneWithOverrides(baseCompletions, {
-		create: createWithMemory as typeof originalCreate,
+		create: createWithMemory as unknown as typeof originalCreate,
+		_client: helperClient,
+		...stagedHelpers(baseCompletions),
 	})
 	const wrappedChat = cloneWithOverrides(baseChat, {
 		completions: wrappedCompletions,
+		_client: helperClient,
 	})
 	const wrappedResponses =
 		baseResponses && originalResponsesCreate
 			? cloneWithOverrides(baseResponses, {
-					create: createResponsesWithMemory as typeof originalResponsesCreate,
+					create:
+						createResponsesWithMemory as unknown as typeof originalResponsesCreate,
+					_client: helperClient,
+					...stagedHelpers(baseResponses),
 				})
 			: undefined
-	const wrappedClient = cloneWithOverrides(baseClient, {
+	const baseBeta = (
+		baseClient as { beta?: { chat?: { completions?: object } } }
+	).beta
+	const baseBetaChat = baseBeta?.chat
+	const wrappedBetaCompletions = baseBetaChat?.completions
+		? cloneWithOverrides(baseBetaChat.completions, {
+				_client: helperClient,
+				...stagedHelpers(baseBetaChat.completions),
+			})
+		: undefined
+	const wrappedBeta =
+		baseBeta && baseBetaChat && wrappedBetaCompletions
+			? cloneWithOverrides(baseBeta, {
+					chat: cloneWithOverrides(baseBetaChat, {
+						completions: wrappedBetaCompletions,
+					}),
+				})
+			: undefined
+	Object.assign(routes, {
 		chat: wrappedChat,
 		...(wrappedResponses ? { responses: wrappedResponses } : {}),
+		...(wrappedBeta ? { beta: wrappedBeta } : {}),
 	})
+	const wrappedClient = cloneWithOverrides(
+		baseClient,
+		routes as Partial<OpenAI>,
+	)
 
 	Object.defineProperty(wrappedClient, BASE_CLIENT_SYMBOL, {
 		value: baseClient,

@@ -233,7 +233,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Install SMFS](https://supermemory.ai/docs/smfs/install.md): Install, log in, mount.
 - [Mount](https://supermemory.ai/docs/smfs/mount.md): Mount a Supermemory container, generate memories, and sync.
 - [Bash tool](https://supermemory.ai/docs/smfs/bash-tool.md): @supermemory/bash. The SMFS idea wrapped as a single agent tool, for serverless and edge runtimes. @supermemory/bash 0.1+ is on v5 and takes `namespace`.
-- [Bash tool (Python)](https://supermemory.ai/docs/smfs/bash-tool-python.md): supermemory-bash. The SMFS idea wrapped as a single agent tool, for Python agents and serverless runtimes. supermemory-bash still calls the legacy API; its container_tag option is the namespace.
+- [Bash tool (Python)](https://supermemory.ai/docs/smfs/bash-tool-python.md): supermemory-bash. The SMFS idea wrapped as a single agent tool, for Python agents and serverless runtimes. supermemory-bash 0.1+ is on v5 and takes `namespace`.
 - [Daytona](https://supermemory.ai/docs/smfs/providers/daytona.md): Give your AI agent persistent memory inside a Daytona sandbox using SMFS
 - [E2B](https://supermemory.ai/docs/smfs/providers/e2b.md): Give your AI agent persistent memory inside an E2B sandbox using SMFS
 - [Vercel AI SDK](https://supermemory.ai/docs/smfs/providers/vercel.md): Give a Vercel AI SDK agent persistent memory with SMFS: mount it as a filesystem on a long-lived Node server, or use the Bash Tool on serverless functions. The serverless pattern uses @supermemory/bash.

@@ -1,4 +1,4 @@
-v5 exposes only the organization-wide context needed to guide memory formation. Internal controls and profile bucket mutation are no longer part of this settings resource.
+The v5 organization resource holds the organization-wide context that guides memory formation. Connector OAuth credentials have their own route under `/organization`. Internal controls are no longer part of the public API.
 
 ### Endpoint mapping
 
@@ -7,6 +7,7 @@ v5 exposes only the organization-wide context needed to guide memory formation. 
 | `GET /v3/settings` | `GET /organization` |
 | `PATCH /v3/settings` | `PATCH /organization` |
 | `filterPrompt` | `organizationalContext` |
+| `*ClientId`, `*ClientSecret`, `*CustomKeyEnabled` on `PATCH /v3/settings` | `PATCH /organization/connector-credentials` |
 
 ### Read organization settings
 
@@ -62,6 +63,7 @@ await supermemory.organization.update({
 
 - Organization profile-bucket mutation is not exposed through organization settings.
 - Bucket suggestion is not part of v5.
+- `chunkSize` is not part of v5. Chunk size is fixed, so drop it from your settings calls.
 - Organization data reset is not part of v5.
 - Namespace-owned profile buckets are managed through `/ns/{namespace}/profile/buckets`.
 

@@ -4,7 +4,7 @@ description: "The Supermemory MCP server gives every MCP-compatible assistant on
 icon: "/icons/hugeicons/ai-brain-01.svg"
 ---
 
-Supermemory MCP gives every MCP-compatible assistant a shared memory layer, so technical and non-technical teams can collaborate with AI using the same authorized context. Connect once to search decisions, save knowledge, upload source material, and explore relationships from the AI tools your team already uses.
+Supermemory MCP gives every MCP-compatible assistant a shared memory layer, so technical and non-technical teams can collaborate with AI using the same authorized context. Connect once to search decisions, save knowledge, upload source material, and explore relationships from the AI tools your team already uses. See the [Supermemory MCP server](https://supermemory.ai/mcp/) page for a short summary, including when a local MCP memory server is the better fit.
 
 Engineering and research teams can carry project context across assistants, while finance, legal, medical, and operations teams can work from their own source material. Ask naturally. The assistant selects the right Supermemory tool without requiring code or tool names. See the [tools reference](#tools) for exact inputs and results.
 
@@ -46,21 +46,27 @@ Your assistant chooses these tools automatically. Use this table when you need t
 
 | Tool | Use it for | Inputs | Result |
 | --- | --- | --- | --- |
-| `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `includeStructuredPassages` | Matching memories with memory IDs, and ranked document passages with source references |
+| `search_memory` | Search memories and source documents together | `query` (required), `namespace`, `searchMode`, `limit`, `cursor`, `filter` | Matching memories with memory IDs, and ranked document chunks with source references |
 | `get_profile` | Stable and recent profile context for one space | `namespace` | Profile facts |
 | `add_memory` | Save information | `content` (required), `namespace` | Save confirmation |
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
-| `get_document` | Read the available content of one document | `documentId` (required), `namespace` | Document metadata, summary, and available content |
+| `get_document` | Read the available content of one document | `documentId` (required), `offset`, `namespace` | Document metadata, summary, and one part of the content; with `offset`, also `contentLength` and `nextOffset` |
 | `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
-| `list_spaces` | List accessible spaces and resolve a space name to its key | None | Formatted list plus structured `spaces` and `count` fields |
+| `list_spaces` | List accessible spaces and resolve a space name to its key | `page`, `limit` | Formatted list plus structured `spaces` and `count` fields; with `page` or `limit`, also `pagination` |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
 
 ### Search
 
 `search_memory` uses one [metered search](/overview/billing) to find both extracted memories and document passages, including uploads indexed as SuperRAG. Ask one question; you don't need to know how the source was ingested. The text response separates matching memories from passages and shows their sources when available.
 
-For structured responses, `results` and `total` still refer only to memories. Pass `includeStructuredPassages: true` to also receive a `passages` array with excerpt text, similarity, document ID and title when available. This option changes the output format, not the search. Only IDs in `results[].id` can be passed to `forget_memory`; use a passage's `documentId` with `get_document` to read the source.
+For structured responses, `results` and `total` refer only to memories. Calls that pass `searchMode`, `limit`, `cursor` or `filter` also return a `chunks` array with excerpt text, similarity, document ID and title when available. A call with only `query` and `namespace` keeps the original output, without `chunks`, so clients that cached the earlier tool list keep working. The older `includeStructuredPassages: true` still works: on its own it returns the original output plus a `passages` array, exactly as before; combined with a new input it returns `passages` as well as `chunks`. Only IDs in `results[].id` can be passed to `forget_memory`; use a chunk's `documentId` with `get_document` to read the source.
+
+`searchMode` matches the v5 search API: `hybrid` (the default) ranks memories and chunks together, `memories` returns extracted memories only, and `chunks` returns document chunks only. `limit` sets how many results to return (up to 50; 10 by default). These calls rank within the top 100 matches and give each result its `rank`, plus `matched` and `nextCursor`. To continue, call again with the same arguments and `cursor` set to `nextCursor` until it is null. Each continuation runs the search again as one more metered search. This is not a snapshot. If content changed in between, the ranking can shift, so results may repeat or be skipped; `rankingChanged` is set when results shown earlier have moved. Long results are shortened so the structured result stays under 24,000 bytes of JSON; use `get_document` to read more of the source.
+
+To search one book, keep it in its own space and pass that `namespace`, or tag it and pass `filter: { field, value }` to match a document metadata key exactly, such as `{ field: "title", value: "Affect Regulation Guide" }` or `{ field: "author", value: "Jane Doe" }`. The filter applies before ranking, so other sources can't crowd out the matches.
+
+Each call searches one space. To search several spaces, the assistant calls `search_memory` once per space, in parallel when it can.
 
 Use the retrieval tools for different questions:
 
@@ -69,7 +75,13 @@ Use the retrieval tools for different questions:
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
 - Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
 
-`list_documents` and `list_memories` default to 10 results per page and accept up to 50.
+`list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` returns 50 spaces per page by default, which is also its maximum. Pass `page: 1` on the first call to get `pagination`, then call again with `page` increased by one and the same `limit` until `currentPage` reaches `totalPages`.
+
+`get_document` returns long content in parts. Each structured result, metadata included, stays under 24,000 bytes of JSON, about half of what Claude Code and Codex show inline. Pass `offset: 0` on the first call and, while `nextOffset` is not null, call again with `offset` set to `nextOffset`. Parts vary in length, so never compute an offset yourself. Offsets count UTF-16 code units, and parts never split a code point. Invalid lone surrogates in a document are sent as U+FFFD. Titles are shortened to 500 bytes, summaries to 4,000 bytes and space descriptions to 116 bytes, counted as escaped JSON.
+
+Pages and parts are read live, not from a snapshot. If spaces or a document change between calls, a later page can skip or repeat an item, and parts can mix two versions of a document.
+
+Complete results return the same structured fields as before these arguments existed. When more remains, `get_document` also returns `contentLength` and `nextOffset` and `list_spaces` returns `pagination`, even without paging arguments. A client that saved the older tool list rejects those added fields with a schema error until it refreshes its tool list, usually by reconnecting the server.
 
 ### Save or forget
 

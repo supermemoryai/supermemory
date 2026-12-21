@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Streamed chat completions now save only choice zero to memory, even when alternatives arrive first.
+
 ## 1.2.0
 
 - Calls only the v5 `/ns/{namespace}/...` routes and requires `supermemory>=5.0.0,<6`. The legacy v3/v4 routes shut down on December 31, 2026.
