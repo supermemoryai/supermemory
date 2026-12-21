@@ -499,7 +499,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             self._logger.debug("No user message found, skipping memory search")
             conversation = _conversation_id(context)
             known = self._conversations.get(conversation) if conversation else None
-            if known is not None:
+            if conversation and known is not None:
                 self._conversations.move_to_end(conversation)
                 self._apply_profile(context, known.profile or "")
             return known, False
