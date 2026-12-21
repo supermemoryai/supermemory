@@ -6,6 +6,7 @@
 
 The API base URL and bearer keys do not change.
 
+
 **Where parameters live:** `GET` options go in the query string. `POST`, `PATCH`, and `PUT` options go in the JSON body, or as form fields on file uploads; the one exception is list pagination (`page`, `limit`, `sort`, `order`), which stays in the query string. `DELETE` options such as `moveTo` go in the query string, while bulk deletes send their `ids` in the JSON body. Most routes reject options sent in the wrong place with `400`. `DELETE /ns/{namespace}` does not: it ignores a JSON body, so a `moveTo` sent in the body permanently deletes the namespace instead of moving it. v5 application routes are unversioned; [`/v5/reference`](https://api.supermemory.ai/v5/reference) is the interactive v5 reference, not an API path prefix.
 
 ## Recommended migration process
@@ -74,6 +75,7 @@ URL values are positional (`namespace` first, then `id` where there is one); eve
 | Legacy memory forget routes | `DELETE /ns/{namespace}/memories...` | `supermemory.memories.forget` / `supermemory.memories.forgetMatching` |
 | Container-tag settings and lifecycle | `/namespaces` and `/ns/{namespace}` | `supermemory.namespaces.list` / `get` / `update` / `delete` |
 | `GET/PATCH /v3/settings` | `GET/PATCH /organization` | `supermemory.organization.get` / `update` |
+| Connector OAuth fields on `GET/PATCH /v3/settings` | `GET/PATCH /organization/connector-credentials` | `supermemory.organization.getOrganizationConnectorCredentials` / `patchOrganizationConnectorCredentials` (TypeScript 5.1.3+) |
 
 ### Connectors
 

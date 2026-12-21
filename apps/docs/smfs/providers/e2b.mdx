@@ -54,7 +54,7 @@ FROM e2b/code-interpreter:latest
 
 RUN apt-get update && apt-get install -y fuse3 && rm -rf /var/lib/apt/lists/*
 RUN echo 'user_allow_other' >> /etc/fuse.conf
-RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.1-rc2
+RUN curl -fsSL https://smfs.ai/install | bash -s -- 0.0.5
 ENV PATH="/root/.local/bin:$PATH"
 RUN pip install claude-agent-sdk
 ```
@@ -260,6 +260,6 @@ the agent never touches the filesystem directly.
 - Use `smfs grep 'query'` for semantic search across all files in the container
 - Without a custom template, add the install steps to your run script:
   ```python
-  sbx.commands.run("curl -fsSL https://smfs.ai/install | bash -s -- 0.0.1-rc2", timeout=60)
+  sbx.commands.run("curl -fsSL https://smfs.ai/install | bash -s -- 0.0.5", timeout=60)
   sbx.commands.run("pip install claude-agent-sdk", timeout=60)
   ```

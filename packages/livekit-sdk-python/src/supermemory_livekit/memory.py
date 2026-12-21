@@ -376,13 +376,11 @@ class SupermemoryLiveKit:
             return None
         include_profile = self.params.mode in ("profile", "full")
         include_search = self.params.mode in ("query", "full") and bool(query)
-        if self.params.mode == "profile":
-            include_search = False
         if not include_profile and not include_search:
             return None
         try:
             memories = await asyncio.wait_for(
-                self._retrieve(query if include_search else None),
+                self._retrieve(query if include_search else None, include_profile=include_profile),
                 timeout=self.params.recall_timeout,
             )
         except asyncio.TimeoutError:
@@ -407,23 +405,23 @@ class SupermemoryLiveKit:
         )
         return text or None
 
-    async def _retrieve(self, query: Optional[str]) -> dict[str, Any]:
+    async def _retrieve(self, query: Optional[str], *, include_profile: bool) -> dict[str, Any]:
         namespace, timeout = self.namespace, self.params.recall_timeout
-        calls = [self._client.profile(namespace, timeout=timeout)]
+        calls = {}
+        if include_profile:
+            calls["profile"] = self._client.profile(namespace, timeout=timeout)
         if query:
-            calls.append(
-                self._client.search(
-                    namespace,
-                    query=query,
-                    search_mode="memories",
-                    limit=self.params.search_limit,
-                    threshold=self.params.search_threshold,
-                    timeout=timeout,
-                )
+            calls["search"] = self._client.search(
+                namespace,
+                query=query,
+                search_mode="memories",
+                limit=self.params.search_limit,
+                threshold=self.params.search_threshold,
+                timeout=timeout,
             )
-        response, *searched = await asyncio.gather(*calls)
-        profile = _field(response, "profile")
-        raw_results = list(_field(searched[0], "results", default=[]) or []) if searched else []
+        responses = dict(zip(calls, await asyncio.gather(*calls.values())))
+        profile = _field(responses.get("profile"), "profile")
+        raw_results = list(_field(responses.get("search"), "results", default=[]) or [])
         return {
             "profile": {
                 key: [

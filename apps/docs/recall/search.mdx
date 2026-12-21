@@ -214,6 +214,12 @@ Attached context arrives under `result.included` (`included.document`, `included
 
 ---
 
+## Errors
+
+If search is briefly unavailable, `POST /ns/{namespace}/search` returns `503` with `code: "search_unavailable"` and a `Retry-After: 5` header. Retry after that many seconds. Out of credits returns `402`; see [billing](/overview/billing).
+
+---
+
 ## Chatbot example
 
 Optimal configuration for conversational AI:

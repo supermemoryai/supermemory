@@ -323,6 +323,8 @@ describe("ClaudeMemoryTool path IDs", () => {
 	beforeEach(() => {
 		documentsGetMock.mockReset()
 		updateMock.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
+		sdk.add.mockReset().mockResolvedValue({ id: "doc", status: "queued" })
+		sdk.delete.mockReset().mockResolvedValue({ count: 1 })
 		mockDocuments([])
 		tool = new ClaudeMemoryTool("test-api-key")
 	})
@@ -414,7 +416,7 @@ describe("ClaudeMemoryTool path IDs", () => {
 		expect(updateMock).not.toHaveBeenCalled()
 	})
 
-	it("renames onto a legacy destination in place", async () => {
+	it("renames onto a different live file → error (per Anthropic docs)", async () => {
 		mockDocuments([
 			{
 				id: "cm_memories_s_src_d_txt",
@@ -427,7 +429,6 @@ describe("ClaudeMemoryTool path IDs", () => {
 				content: "stale",
 			},
 		])
-		sdk.delete.mockResolvedValue({ count: 1 })
 
 		const result = await tool.handleCommand({
 			command: "rename",
@@ -435,11 +436,132 @@ describe("ClaudeMemoryTool path IDs", () => {
 			new_path: "/memories/dst.txt",
 		})
 
-		expect(result.success).toBe(true)
-		expect(updateMock).toHaveBeenCalledWith(
+		expect(result.success).toBe(false)
+		expect(result.error).toContain("already exists")
+	})
+
+	it("refuses to rename onto a destination whose content is still processing", async () => {
+		mockDocuments([
+			{
+				id: "cm_memories_s_src_d_txt",
+				filePath: "/memories/src.txt",
+				content: "moved",
+			},
+			{
+				id: "cm_memories_s_dst_d_txt",
+				filePath: "/memories/dst.txt",
+				content: null as unknown as string,
+			},
+		])
+
+		const result = await tool.handleCommand({
+			command: "rename",
+			old_path: "/memories/src.txt",
+			new_path: "/memories/dst.txt",
+		})
+
+		expect(result.success).toBe(false)
+		expect(result.error).toContain("already exists")
+		expect(updateMock).not.toHaveBeenCalled()
+		expect(sdk.delete).not.toHaveBeenCalled()
+	})
+
+	const SOURCE = {
+		id: "cm_memories_s_src_d_txt",
+		filePath: "/memories/src.txt",
+		content: "moved",
+	}
+	const DESTINATION_IDS = ["cm_memories_s_dst_d_txt", "memories_dst_txt"]
+
+	function mockDestinationAppearing(firstLookup: () => never) {
+		const seen = new Set<string>()
+		documentsGetMock.mockImplementation(async (_ns: string, id: string) => {
+			if (id === SOURCE.id) {
+				return {
+					id,
+					metadata: { source: "claude-memory", file_path: SOURCE.filePath },
+					content: SOURCE.content,
+				}
+			}
+			if (!DESTINATION_IDS.includes(id)) {
+				throw new sdk.NotFoundError(`Document not found: ${id}`)
+			}
+			if (!seen.has(id)) {
+				seen.add(id)
+				firstLookup()
+			}
+			return {
+				id,
+				metadata: { source: "claude-memory", file_path: "/memories/dst.txt" },
+				content: "existing destination",
+			}
+		})
+	}
+
+	it("refuses to rename when the destination lookup is inconclusive", async () => {
+		mockDestinationAppearing(() => {
+			throw Object.assign(new Error("Service Unavailable"), { status: 503 })
+		})
+
+		const result = await tool.handleCommand({
+			command: "rename",
+			old_path: "/memories/src.txt",
+			new_path: "/memories/dst.txt",
+		})
+
+		expect(result.success).toBe(false)
+		expect(updateMock).not.toHaveBeenCalled()
+		expect(sdk.add).not.toHaveBeenCalled()
+		expect(sdk.delete).not.toHaveBeenCalled()
+	})
+
+	it("never overwrites a destination created after the free-path check", async () => {
+		mockDestinationAppearing(() => {
+			throw new sdk.NotFoundError("Document not found")
+		})
+
+		await tool.handleCommand({
+			command: "rename",
+			old_path: "/memories/src.txt",
+			new_path: "/memories/dst.txt",
+		})
+
+		expect(updateMock).not.toHaveBeenCalled()
+		expect(sdk.add).toHaveBeenCalledWith(
 			expect.anything(),
-			"memories_dst_txt",
-			expect.objectContaining({ content: "moved" }),
+			expect.objectContaining({
+				id: "cm_memories_s_dst_d_txt",
+				content: "moved",
+			}),
+		)
+	})
+
+	it("renames to non-existing destination → succeeds", async () => {
+		mockDocuments([
+			{
+				id: "cm_memories_s_src_d_txt",
+				filePath: "/memories/src.txt",
+				content: "moved",
+			},
+		])
+		sdk.delete.mockResolvedValue({ count: 1 })
+
+		const result = await tool.handleCommand({
+			command: "rename",
+			old_path: "/memories/src.txt",
+			new_path: "/memories/newdst.txt",
+		})
+
+		expect(result.success).toBe(true)
+		expect(sdk.add).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				id: "cm_memories_s_newdst_d_txt",
+				content: "moved",
+				metadata: expect.objectContaining({
+					file_path: "/memories/newdst.txt",
+				}),
+			}),
 		)
 		expect(sdk.delete).toHaveBeenCalledWith(expect.anything(), {
 			ids: ["cm_memories_s_src_d_txt"],

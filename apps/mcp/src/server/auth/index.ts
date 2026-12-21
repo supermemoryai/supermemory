@@ -37,6 +37,10 @@ export async function fetchSession(
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 	})
 
+	if (response.status === 429) {
+		await discardBody(response)
+		throw new SessionRateLimited(response.headers.get("Retry-After"))
+	}
 	if (!response.ok) {
 		throw Object.assign(
 			new Error(`Session request failed with status ${response.status}`),
@@ -60,6 +64,12 @@ const API_KEY_CACHE_TTL_MS = 60_000
 const API_KEY_CACHE_MAX_ENTRIES = 1000
 
 const apiKeyCache = new Map<string, { user: AuthUser; expiresAt: number }>()
+
+export class SessionRateLimited extends Error {
+	constructor(readonly retryAfter: string | null) {
+		super("Session rate limit exceeded")
+	}
+}
 
 export function isApiKey(token: string): boolean {
 	return API_KEY_PATTERN.test(token)
@@ -132,6 +142,7 @@ export async function validateApiKey(
 		})
 		return user
 	} catch (error) {
+		if (error instanceof SessionRateLimited) throw error
 		const transient = transientAuthErrorFor(error)
 		if (transient) {
 			console.error(
@@ -154,12 +165,21 @@ const GRANT_CHECK_RETRY_MS = 15_000
 const GRANT_CHECK_ABANDONED_MS = GRANT_CHECK_TIMEOUT_MS + 1_000
 const GRANT_CHECK_POLL_MS = 20
 const GRANT_CACHE_MAX_ENTRIES = 1000
-const GRANT_REVOKED_CODE = "grant_revoked"
+const REFUSAL_CODES = new Set(["grant_revoked", "not_org_member"])
 
 type GrantAnswer =
 	| { active: false }
 	| { active: true; verifiedAt: number; recheckAt: number }
-type GrantCheck = { askedAt: number; refused?: boolean; unanswered?: boolean }
+type GrantCheck = {
+	askedAt: number
+	refused?: boolean
+	unanswered?: boolean
+	limited?: SessionRateLimited
+}
+type GrantReply = {
+	answer: boolean | null | SessionRateLimited
+	bodyRead?: Promise<void>
+}
 
 const grantCache = new Map<string, GrantAnswer>()
 const grantChecks = new Map<string, GrantCheck>()
@@ -172,12 +192,18 @@ async function tokenDigest(token: string): Promise<string> {
 	return btoa(String.fromCharCode(...new Uint8Array(digest)))
 }
 
-// The API also sends a bare 401 when its own auth lookup fails, so only the revoked-grant code refuses; null means unknown.
+// Cancelling an unread answer resets the connection and the API logs an error, so the rest is read and thrown away.
+async function discardBody(response: Response) {
+	await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
+}
+
+// The API also sends a bare 401 when its own auth lookup fails, so only a coded refusal (grant revoked, user left the org) refuses; a null answer means unknown.
 async function askGrantState(
 	token: string,
 	apiUrl: string,
-): Promise<boolean | null> {
+): Promise<GrantReply> {
 	try {
+		let bodyRead: Promise<void> | undefined
 		const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/session`, {
 			method: "GET",
 			headers: { Authorization: `Bearer ${token}` },
@@ -187,20 +213,28 @@ async function askGrantState(
 		if (response.status === 401) {
 			const body: unknown = await response.json().catch(() => null)
 			const code = (body as { code?: unknown } | null)?.code
-			if (code === GRANT_REVOKED_CODE) return false
+			if (typeof code === "string" && REFUSAL_CODES.has(code))
+				return { answer: false }
 		} else {
-			await response.body?.cancel().catch(() => undefined)
-			if (response.ok) return true
+			bodyRead = discardBody(response)
+			if (response.status === 429) {
+				return {
+					answer: new SessionRateLimited(response.headers.get("Retry-After")),
+					bodyRead,
+				}
+			}
+			if (response.ok) return { answer: true, bodyRead }
 		}
 		console.warn(
 			`Grant check unanswered: session endpoint returned ${response.status}`,
 		)
+		return { answer: null, bodyRead }
 	} catch (error) {
 		console.warn(
 			`Grant check unanswered: ${error instanceof Error ? error.message : String(error)}`,
 		)
+		return { answer: null }
 	}
-	return null
 }
 
 function rememberGrant(key: string, answer: GrantAnswer) {
@@ -217,12 +251,15 @@ function settleGrantCheck(
 	key: string,
 	cached: GrantAnswer | undefined,
 	check: GrantCheck,
-	answer: boolean | null,
+	answer: GrantReply["answer"],
 ): boolean {
 	const known = grantCache.get(key) ?? cached
 	let entry = known
 	if (answer === false || check.refused) {
 		entry = { active: false }
+	} else if (answer instanceof SessionRateLimited) {
+		check.limited = answer
+		throw answer
 	} else if (answer) {
 		const recheckAt = check.askedAt + GRANT_CACHE_TTL_MS
 		entry = { active: true, verifiedAt: check.askedAt, recheckAt }
@@ -265,6 +302,7 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 		const now = Date.now()
 		const cached = grantCache.get(key)
 		if (cached && !cached.active) return false
+		if (joined?.limited) throw joined.limited
 		if (
 			cached &&
 			now < cached.recheckAt &&
@@ -283,18 +321,22 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 		}
 
 		const check = claimGrantCheck(key)
-		const answer = await askGrantState(token, apiUrl)
-		const current = grantChecks.get(key)
-		if (current === check) {
-			grantChecks.delete(key)
-			return settleGrantCheck(key, cached, check, answer)
+		const { answer, bodyRead } = await askGrantState(token, apiUrl)
+		try {
+			const current = grantChecks.get(key)
+			if (current === check) {
+				grantChecks.delete(key)
+				return settleGrantCheck(key, cached, check, answer)
+			}
+			if (answer === false) {
+				if (current) current.refused = true
+				rememberGrant(key, { active: false })
+				return false
+			}
+			joined = undefined
+		} finally {
+			await bodyRead
 		}
-		if (answer === false) {
-			if (current) current.refused = true
-			rememberGrant(key, { active: false })
-			return false
-		}
-		joined = undefined
 	}
 }
 

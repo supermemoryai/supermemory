@@ -131,7 +131,7 @@ const response = await client.chat.completions.create({
 
 ## Memory
 
-The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (the namespace must already exist, so write a file first in a new one):
+The Bash Tool inherits SMFS memory semantics. By default, files named `user.md` or `memory.md` are extracted as memories. Configure additional memory paths after construction (in a new namespace, they apply once the first file is written):
 
 ```typescript
 const { configureMemoryPaths } = await createBash({ apiKey, namespace });
@@ -188,7 +188,7 @@ Standard Unix surface, plus one custom command. Each does what you'd expect.
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `apiKey` | required | Supermemory API key |
-| `namespace` | required | Namespace to expose as the filesystem. `containerTag` still works but is deprecated. |
+| `namespace` | required | Namespace to expose as the filesystem. Replaces `containerTag` from 0.0.x; rename it with the same value. |
 | `baseURL` | `https://api.supermemory.ai` | Override the API endpoint, for example a self-hosted server |
 | `eagerLoad` | `true` | Warm the path index when the instance starts |
 | `eagerContent` | `true` | Also warm the content cache during eager load |

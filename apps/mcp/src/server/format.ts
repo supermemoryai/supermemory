@@ -5,13 +5,55 @@ import type {
 } from "./client"
 
 const MAX_LIST_FIELD_CHARS = 500
-const MAX_DOCUMENT_CONTENT_CHARS = 200_000
 
-function compactText(value: string, maxChars = MAX_LIST_FIELD_CHARS): string {
+export function compactText(
+	value: string,
+	maxChars = MAX_LIST_FIELD_CHARS,
+): string {
 	const text = value.replace(/\s+/g, " ").trim()
 	return text.length > maxChars
-		? `${text.slice(0, maxChars)} ... [truncated]`
+		? `${text.slice(0, maxChars).replace(/[\uD800-\uDBFF]$/, "")} ... [truncated]`
 		: text
+}
+
+const TRUNCATED = " ... [truncated]"
+
+// UTF-8 bytes a code point takes once JSON.stringify escapes it; a lone surrogate is costed as the U+FFFD it is sent as.
+function jsonBytes(code: number): number {
+	if (
+		code === 0x22 ||
+		code === 0x5c ||
+		(code >= 0x08 && code <= 0x0d && code !== 0x0b)
+	) {
+		return 2
+	}
+	if (code < 0x20) return 6
+	if (code < 0x80) return 1
+	if (code < 0x800) return 2
+	return code < 0x10000 ? 3 : 4
+}
+
+export function jsonPrefixEnd(
+	text: string,
+	start: number,
+	maxBytes: number,
+): number {
+	let end = start
+	let bytes = 0
+	while (end < text.length) {
+		const code = text.codePointAt(end) ?? 0
+		bytes += jsonBytes(code)
+		if (bytes > maxBytes) break
+		end += code > 0xffff ? 2 : 1
+	}
+	return end
+}
+
+export function clipText(value: string, maxBytes: number): string {
+	const text = value.toWellFormed()
+	return jsonPrefixEnd(text, 0, maxBytes) === text.length
+		? text
+		: `${text.slice(0, jsonPrefixEnd(text, 0, maxBytes - TRUNCATED.length))}${TRUNCATED}`
 }
 
 function day(value: string | null | undefined): string {
@@ -137,20 +179,17 @@ export function formatMemoryEntriesList(
 	return parts.join("\n")
 }
 
-export function getDocumentContent(document: DocumentDetails): {
+export interface DocumentSlice {
 	content: string | null
-	truncated: boolean
-} {
-	const content = document.content?.trim() ? document.content : null
-	if (!content) return { content: null, truncated: false }
-	const truncated = content.length > MAX_DOCUMENT_CONTENT_CHARS
-	return {
-		content: truncated ? content.slice(0, MAX_DOCUMENT_CONTENT_CHARS) : content,
-		truncated,
-	}
+	offset: number
+	contentLength: number
+	nextOffset: number | null
 }
 
-export function formatDocument(document: DocumentDetails): string {
+export function formatDocument(
+	document: DocumentDetails,
+	slice: DocumentSlice,
+): string {
 	const title = document.title?.trim() || "(untitled)"
 	const parts = [
 		`# ${title}`,
@@ -170,13 +209,19 @@ export function formatDocument(document: DocumentDetails): string {
 		parts.push("", "## Summary", compactText(document.summary, 4_000))
 	}
 
-	const { content, truncated } = getDocumentContent(document)
+	const { content, offset, contentLength, nextOffset } = slice
 	if (content) {
-		parts.push(
-			"",
-			"## Content",
-			truncated ? `${content}\n\n[Document content truncated]` : content,
-		)
+		parts.push("", "## Content", content)
+		if (offset > 0 || nextOffset !== null) {
+			parts.push(
+				"",
+				`[Characters ${offset}-${offset + content.length} of ${contentLength}. ${
+					nextOffset === null
+						? "End of document."
+						: `More available - call get_document with offset: ${nextOffset}.`
+				}]`,
+			)
+		}
 	} else {
 		parts.push("", "No document content is available.")
 	}
