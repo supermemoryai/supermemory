@@ -487,10 +487,23 @@ export class SupermemoryClient {
 		}
 	}
 
-	// One page is enough for pickers; single-namespace reads use getNamespace
+	// Page through every space so pickers, resources, and prompts see the full list.
 	async listNamespaces(): Promise<NamespaceInfo[]> {
-		const { namespaces } = await this.listNamespacePage()
-		return namespaces
+		const namespaces: NamespaceInfo[] = []
+		let page = 1
+		for (;;) {
+			const result = await this.listNamespacePage(page)
+			namespaces.push(...result.namespaces)
+			if (
+				result.namespaces.length === 0 ||
+				page >= result.pagination.totalPages ||
+				(result.pagination.totalItems > 0 &&
+					namespaces.length >= result.pagination.totalItems)
+			) {
+				return namespaces
+			}
+			page += 1
+		}
 	}
 
 	async listNamespacePage(
