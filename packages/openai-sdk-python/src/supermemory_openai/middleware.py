@@ -1073,7 +1073,10 @@ class SupermemoryOpenAIWrapper:
             return None
         conversation: list[Any] = []
         for message in messages:
-            if isinstance(message, ChatCompletionMessage):
+            if (
+                isinstance(message, ChatCompletionMessage)
+                and message.role == "assistant"
+            ):
                 message = {"role": message.role, "content": message.content}
             if not isinstance(message, dict) or message.get("role") in UNCAPTURED_ROLES:
                 continue
