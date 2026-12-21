@@ -286,7 +286,7 @@ class _TurnMemory:
             return answer is None or recorded is None or recorded == answer
         text = key.split("\0", 1)[0]
         return any(
-            k.split("\0", 1)[0] == text and self.answers.get(k) in (None, answer)
+            k.split("\0", 1)[0] == text and self.answers.get(k) == answer
             for k in self.turns
         )
 
@@ -682,6 +682,9 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         if self._options.add_memory != "always":
             return
         paused = [self._paused.pop(key, None) for key in resumed]
+        for found in paused:
+            for key in [k for k, v in self._paused.items() if v is found]:
+                del self._paused[key]
         if not has_user:
             earlier = next((found for found in paused if found is not None), None)
             if earlier is None:

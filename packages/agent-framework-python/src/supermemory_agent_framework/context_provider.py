@@ -259,9 +259,15 @@ class SupermemoryContextProvider(BaseContextProvider):
                 return
             metadata[saved_key] = True
         earlier = self._paused.pop(session_id, []) if session_id else []
-        if any(
+        inputs = getattr(context, "input_messages", None) or []
+        resumes = any(
+            str(getattr(content, "type", "")).endswith("_response")
+            for message in inputs
+            for content in getattr(message, "contents", None) or []
+        )
+        if not resumes and any(
             getattr(message, "role", None) == "user" and turn_key(message.text)
-            for message in getattr(context, "input_messages", None) or []
+            for message in inputs
         ):
             earlier = []
         conversation_text = self._extract_conversation_from_context(
