@@ -1,5 +1,6 @@
 import Supermemory from "supermemory"
 import type {
+	FilterExpression,
 	GetDocumentsResponse,
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
@@ -28,6 +29,7 @@ const SEARCH_THRESHOLD = 0.6
 const MEMORY_LIMIT = 10
 const PASSAGE_LIMIT = 5
 const PASSAGE_CHARS = 2000
+export const RANKED_TOP_K = 100
 const HYBRID_MIN_TYPE_SHARE = 0.3
 // Analytics matches on this text to tag quota errors, keep them in sync.
 export const OUT_OF_CREDITS_MESSAGE =
@@ -66,6 +68,11 @@ export interface DocumentsListResponse {
 	pagination: ListResponsePagination
 }
 
+export interface NamespacesListResponse {
+	namespaces: NamespaceInfo[]
+	pagination: ListResponsePagination
+}
+
 export type { MemoryEntry, MemoryEntryHistory }
 export type MemoryEntriesResponse = MemoriesList
 
@@ -85,6 +92,22 @@ interface SearchResult {
 	timing: number
 }
 
+export type SearchMode = "hybrid" | "memories" | "chunks"
+
+export interface RankedHit {
+	id: string
+	kind: "memory" | "chunk"
+	text: string
+	similarity: number
+	documentId: string | null
+	title: string | null
+}
+
+export interface MetadataEquality {
+	field: string
+	value: string | number | boolean
+}
+
 export interface Profile {
 	static: string[]
 	dynamic: string[]
@@ -96,6 +119,15 @@ export interface ProfileResponse {
 
 function limitByChars(text: string, maxChars = MAX_CHARS): string {
 	return text.length > maxChars ? `${text.slice(0, maxChars)}...` : text
+}
+
+function toFilterExpression({
+	field,
+	value,
+}: MetadataEquality): FilterExpression {
+	return typeof value === "string"
+		? { field, operator: "eq", value }
+		: { field, operator: "eq", value }
 }
 
 function mapDocumentSummary(
@@ -379,6 +411,47 @@ export class SupermemoryClient {
 		}
 	}
 
+	// Always asks for the same top-K so a continuation re-ranks the same window.
+	async searchRanked(
+		query: string,
+		searchMode: SearchMode,
+		filter?: MetadataEquality,
+	): Promise<{ hits: RankedHit[]; timing: number }> {
+		this.refuseWhileOutOfCredits("Search request")
+		try {
+			const result = await this.client.search(
+				this.namespace,
+				{
+					query,
+					limit: RANKED_TOP_K,
+					searchMode,
+					threshold: SEARCH_THRESHOLD,
+					include: { documents: true },
+					...(filter && { filter: toFilterExpression(filter) }),
+				},
+				{ maxRetries: 0 },
+			)
+			const hits = result.results.flatMap((hit): RankedHit[] => {
+				const text = hit.memory ?? hit.chunk
+				if (!text) return []
+				const document = hit.included?.document
+				return [
+					{
+						id: hit.id,
+						kind: hit.memory ? "memory" : "chunk",
+						text,
+						similarity: hit.similarity,
+						documentId: document?.id ?? null,
+						title: document?.title ? limitByChars(document.title, 200) : null,
+					},
+				]
+			})
+			return { hits, timing: result.searchTime }
+		} catch (error) {
+			this.handleOperationError("Search request", error)
+		}
+	}
+
 	async getProfile(): Promise<ProfileResponse> {
 		if (!this.hasExplicitNamespace) {
 			return { profile: { static: [], dynamic: [] } }
@@ -415,18 +488,29 @@ export class SupermemoryClient {
 	}
 
 	// One page is enough for pickers; single-namespace reads use getNamespace
-	async listNamespaces(limit = NAMESPACE_PAGE_LIMIT): Promise<NamespaceInfo[]> {
+	async listNamespaces(): Promise<NamespaceInfo[]> {
+		const { namespaces } = await this.listNamespacePage()
+		return namespaces
+	}
+
+	async listNamespacePage(
+		page = 1,
+		limit = NAMESPACE_PAGE_LIMIT,
+	): Promise<NamespacesListResponse> {
 		try {
-			const result = await this.client.namespaces.list({ page: 1, limit })
-			return result.namespaces.map((entry) => ({
-				id: entry.id,
-				namespace: entry.namespace,
-				description: entry.description,
-				documentCount: entry.documentCount,
-				memoryCount: entry.memoryCount,
-				createdAt: entry.system.createdAt,
-				updatedAt: entry.system.updatedAt,
-			}))
+			const result = await this.client.namespaces.list({ page, limit })
+			return {
+				namespaces: result.namespaces.map((entry) => ({
+					id: entry.id,
+					namespace: entry.namespace,
+					description: entry.description,
+					documentCount: entry.documentCount,
+					memoryCount: entry.memoryCount,
+					createdAt: entry.system.createdAt,
+					updatedAt: entry.system.updatedAt,
+				})),
+				pagination: result.pagination,
+			}
 		} catch (error) {
 			this.handleError(error)
 		}

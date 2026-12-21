@@ -5,8 +5,8 @@
   "portless": { "name": "graph.dev.supermemory", "script": "dev:app" },
   "scripts": {
     "dev": "portless",
-    "dev:app": "next dev --port ${PORT:-3004}",
-    "build": "next build",
+    "dev:app": "next dev --webpack --port ${PORT:-3004}",
+    "build": "next build --webpack",
     "check-types": "tsc --noEmit",
     "start": "next start"
   },

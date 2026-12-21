@@ -136,7 +136,7 @@
     },
     "packages/memory-graph": {
       "name": "@supermemory/memory-graph",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "d3-force": "^3.0.0",
       },
