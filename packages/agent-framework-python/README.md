@@ -106,6 +106,8 @@ async def main():
     )
     print(response.text)
 
+    await provider.wait_for_background_tasks()
+
 asyncio.run(main())
 ```
 

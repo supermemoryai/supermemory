@@ -12,7 +12,7 @@ Microsoft's [Agent Framework](https://github.com/microsoft/agent-framework) is a
 - Automatically add user memories to each user turn (context provider)
 - Give agents tools to search and store memories on their own
 - Intercept chat requests to add memory context via middleware
-- Combine all three for maximum flexibility
+- Combine the tools with the context provider or the middleware
 
 ## Setup
 
@@ -251,8 +251,6 @@ from agent_framework import AgentSession
 from agent_framework.openai import OpenAIChatClient
 from supermemory_agent_framework import (
     AgentSupermemory,
-    SupermemoryChatMiddleware,
-    SupermemoryMiddlewareOptions,
     SupermemoryContextProvider,
     SupermemoryTools,
 )
@@ -270,14 +268,6 @@ async def main():
         store_conversations=True,
     )
 
-    middleware = SupermemoryChatMiddleware(
-        conn,
-        options=SupermemoryMiddlewareOptions(
-            mode="full",
-            add_memory="never",
-        ),
-    )
-
     tools = SupermemoryTools(conn)
 
     agent = OpenAIChatClient(model="gpt-5").as_agent(
@@ -288,7 +278,6 @@ Use the user context provided to personalize your responses.
 Reference past interactions when relevant.
 Save important new information about the customer.""",
         context_providers=[provider],
-        middleware=[middleware],
     )
 
     session = AgentSession()
@@ -309,10 +298,12 @@ Save important new information about the customer.""",
     )
     print(response.text)
 
+    await provider.wait_for_background_tasks()
+
 asyncio.run(main())
 ```
 
-This example stores conversations through the provider only. Enabling middleware storage as well can submit overlapping content; use both only when intentional.
+Use the context provider or the chat middleware for recall, not both: each recalls on its own, so together they search twice per turn.
 
 ---
 

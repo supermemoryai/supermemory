@@ -519,9 +519,11 @@ async def recall_turn(
     if not tasks:
         return "", fresh_profile
 
-    done, pending = await asyncio.wait(tasks.values(), timeout=RECALL_TIMEOUT)
-    for task in pending:
-        task.cancel()
+    try:
+        done, _ = await asyncio.wait(tasks.values(), timeout=RECALL_TIMEOUT)
+    finally:
+        for task in tasks.values():
+            task.cancel()
     results: dict[str, Any] = {}
     for name, task in tasks.items():
         if task not in done:

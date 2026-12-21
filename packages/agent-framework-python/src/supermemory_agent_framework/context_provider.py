@@ -18,13 +18,14 @@ except ImportError:
     from agent_framework import ContextProvider as BaseContextProvider
 
 from .connection import AgentSupermemory
-from .middleware import _has_tool_call, _on_final_reply, _save_memory
+from .middleware import _has_reply_text, _is_final, _on_final_reply, _save_memory
 from .utils import (
     create_logger,
     recall_turn,
     replace_text_block,
     strip_memory_injection,
     turn_key,
+    wrap_memory_injection,
 )
 
 _PROFILE_STATE_KEY = "profile_block"
@@ -48,8 +49,7 @@ class _FinalReplySaver(ChatMiddleware):
 
     def _report(self, reply: Any) -> None:
         """Pass on a finished reply unless it only asks for tool calls."""
-        if not _has_tool_call(reply):
-            self._on_final(reply)
+        self._on_final(reply)
 
 
 class SupermemoryContextProvider(BaseContextProvider):
@@ -159,6 +159,14 @@ class SupermemoryContextProvider(BaseContextProvider):
             None,
         )
         profile_block = state.get(_PROFILE_STATE_KEY)
+        if self._mode == "query":
+            entity_context = self._connection.entity_context
+            profile_block = (
+                wrap_memory_injection(entity_context, self._context_prompt)
+                if entity_context
+                else ""
+            )
+            state[_PROFILE_STATE_KEY] = profile_block
         if index is not None and hasattr(input_messages[index], "contents"):
             user_message = input_messages[index]
             query_text = turn_key(user_message.text)
@@ -228,6 +236,8 @@ class SupermemoryContextProvider(BaseContextProvider):
     # Streaming callers can stop at the final chunk, which skips after_run, so the run-scoped saver may already have saved this run.
     def _save_run(self, context: Any, response: Any) -> None:
         """Save the run's input and final reply once."""
+        if not _is_final(response) or not _has_reply_text(response):
+            return
         metadata = getattr(context, "metadata", None)
         saved_key = f"{self.source_id}:saved"
         if isinstance(metadata, dict):

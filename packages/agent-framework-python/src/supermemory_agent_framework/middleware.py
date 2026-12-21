@@ -248,6 +248,7 @@ class _TurnMemory:
         self.answers: dict[str, str] = {}
         self.profile: Optional[str] = None
         self.server_turns = 0
+        self.pending: Optional[list[Any]] = None
 
     # A trimmed history can drop the reply that fingerprinted a kept message's key; the reply that answered it, or a unique text match, still finds its block.
     def find(self, key: str, answer: Optional[str] = None) -> Optional[str]:
@@ -287,12 +288,39 @@ class _TurnMemory:
             self.answers.pop(evicted, None)
 
 
-def _has_tool_call(response: Any) -> bool:
-    """Whether a model reply asks for a tool call, so the turn is not finished yet."""
+def _awaits_caller(content: Any) -> bool:
+    """Whether a reply content still needs a tool result, approval or other input."""
+    kind = getattr(content, "type", None)
+    if kind == "function_call":
+        return not (
+            getattr(content, "hosted", False)
+            or getattr(content, "informational_only", False)
+        )
+    return kind in (
+        "function_approval_request",
+        "user_input_request",
+        "oauth_consent_request",
+    )
+
+
+def _is_final(response: Any) -> bool:
+    """Whether a reply ends the turn rather than pausing for tools, approval or polling."""
+    if getattr(response, "continuation_token", None) is not None:
+        return False
+    replies = list(getattr(response, "messages", None) or [])
+    if not replies:
+        return True
+    return not any(
+        _awaits_caller(content)
+        for content in getattr(replies[-1], "contents", None) or []
+    )
+
+
+def _has_reply_text(response: Any) -> bool:
+    """Whether a reply carries any assistant text worth saving."""
     return any(
-        getattr(content, "type", None) == "function_call"
+        _message_role(reply) == "assistant" and turn_key(_message_text(reply))
         for reply in getattr(response, "messages", None) or []
-        for content in getattr(reply, "contents", None) or []
     )
 
 
@@ -447,22 +475,34 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         """
         for index, message in enumerate(context.messages):
             content = message.get("content") if isinstance(message, dict) else None
-            if content is not None and not isinstance(content, (str, list, dict)):
+            if isinstance(content, dict):
+                context.messages[index] = {**message, "content": [content]}
+            elif content is not None and not isinstance(content, (str, list)):
                 context.messages[index] = {**message, "content": list(content)}
         original = list(context.messages)
-        has_user = await self._apply_memories(context)
+        memory, has_user = await self._apply_memories(context)
         await call_next()
-        if has_user and self._options.add_memory == "always":
-            self._save_when_finished(context, original)
+        result = getattr(context, "result", None)
+        if memory is not None and result is not None:
+            _on_final_reply(
+                result,
+                lambda reply: self._finish(memory, original, has_user, reply),
+                self._logger,
+            )
 
     # Keys come from turn_keys so later calls, trimmed history and repeated questions all map to the right frozen block.
-    async def _apply_memories(self, context: Any) -> bool:
+    async def _apply_memories(self, context: Any) -> tuple[Optional[_TurnMemory], bool]:
         """Recall for a new user turn and re-apply the conversation's blocks."""
         messages = context.messages
         keys = turn_keys(messages, lambda m: (_message_role(m), _message_text(m)))
         if not keys:
             self._logger.debug("No user message found, skipping memory search")
-            return False
+            conversation = _conversation_id(context)
+            known = self._conversations.get(conversation) if conversation else None
+            if known is not None:
+                self._conversations.move_to_end(conversation)
+                self._apply_profile(context, known.profile or "")
+            return known, False
 
         last = max(keys)
         answers = turn_answers(messages, lambda m: (_message_role(m), _message_text(m)))
@@ -501,9 +541,8 @@ class SupermemoryChatMiddleware(ChatMiddleware):
                 self._replace(context, index, _with_block(messages[index], block))
             if index in answers and key in memory.turns:
                 memory.answers.setdefault(key, answers[index])
-        if memory.profile:
-            self._apply_profile(context, memory.profile)
-        return True
+        self._apply_profile(context, memory.profile or "")
+        return memory, True
 
     # Without a session id the first user turn names the conversation, so a front-trimmed history is matched by the earlier turns it still holds.
     def _root_conversation(self, keys: dict[int, str], answers: dict[int, str]) -> str:
@@ -512,12 +551,21 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         if conversation in self._conversations:
             return conversation
         earlier = [index for index in keys if index != max(keys)]
-        for memory in reversed(list(self._conversations.values())):
-            if any(memory.holds(keys[i], answers.get(i)) for i in earlier):
-                self._conversations[conversation] = memory
-                self._evict_conversations()
+        for known, memory in reversed(list(self._conversations.items())):
+            if (
+                earlier
+                and known.startswith("root:")
+                and all(memory.holds(keys[i], answers.get(i)) for i in earlier)
+            ):
+                self._alias(conversation, memory)
                 break
         return conversation
+
+    def _alias(self, conversation: str, memory: _TurnMemory) -> None:
+        """Point another conversation id at an existing conversation's memory."""
+        if conversation not in self._conversations:
+            self._conversations[conversation] = memory
+            self._evict_conversations()
 
     def _memory_for(self, conversation: str) -> _TurnMemory:
         """Return the conversation's memory, evicting the least recently used one."""
@@ -548,39 +596,58 @@ class SupermemoryChatMiddleware(ChatMiddleware):
 
     # The agent's instructions are the system prompt, so the profile joins them there rather than adding a second system message.
     def _apply_profile(self, context: Any, block: str) -> None:
-        """Put the frozen profile block into the request's system prompt."""
+        """Put the frozen profile block into the system prompt and drop stale ones."""
         options = getattr(context, "options", None)
         instructions = (
             options.get("instructions") if isinstance(options, dict) else None
         )
+        placed = False
         if isinstance(instructions, str) and instructions.strip():
             context.options = {
                 **options,
                 "instructions": _with_text_block(instructions, block),
             }
-            return
+            placed = True
         messages = context.messages
         for index, message in enumerate(messages):
-            if _message_role(message) in ("system", "developer"):
-                self._replace(context, index, _with_block(message, block))
-                return
+            if _message_role(message) not in ("system", "developer"):
+                continue
+            text = _message_text(message)
+            if not placed or strip_memory_injection(text) != text:
+                self._replace(
+                    context, index, _with_block(message, "" if placed else block)
+                )
+            placed = True
+        if placed or not block:
+            return
         if any(isinstance(message, dict) for message in messages):
             messages.insert(0, {"role": "system", "content": block})
         else:
             messages.insert(0, Message("system", [block]))
 
-    def _save_when_finished(self, context: Any, messages: list[Any]) -> None:
-        """Schedule a background save once the turn's final reply has arrived."""
-        result = getattr(context, "result", None)
-        if result is not None:
-            _on_final_reply(
-                result, lambda final: self._save_turn(messages, final), self._logger
-            )
+    # Service-stored history sends only the tool result after a tool step, so the paused turn's messages are kept until its final reply.
+    def _finish(
+        self, memory: _TurnMemory, messages: list[Any], has_user: bool, response: Any
+    ) -> None:
+        """Track the service conversation id and save the turn once it has ended."""
+        conversation_id = getattr(response, "conversation_id", None)
+        if conversation_id:
+            self._alias(f"conversation:{conversation_id}", memory)
+        if self._options.add_memory != "always":
+            return
+        if not has_user:
+            if memory.pending is None:
+                return
+            messages = [*memory.pending, *messages]
+        if not _is_final(response):
+            memory.pending = messages
+            return
+        memory.pending = None
+        if _has_reply_text(response):
+            self._save_turn(messages, response)
 
     def _save_turn(self, messages: list[Any], response: Any) -> None:
-        """Save the conversation with its final reply, skipping tool-call steps."""
-        if _has_tool_call(response):
-            return
+        """Save the conversation with its final reply in the background."""
         replies = list(getattr(response, "messages", None) or [])
         conversation = [
             message
