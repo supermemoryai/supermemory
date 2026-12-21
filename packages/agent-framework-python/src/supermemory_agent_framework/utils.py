@@ -294,7 +294,7 @@ def turn_key(text: str) -> str:
     return " ".join(strip_memory_injection(text).split())
 
 
-# Keys a user turn by its text and the assistant reply before it, so a repeated question is a new turn and trimming never shifts a kept message's key.
+# Keys a user turn by its text, the reply before it and how often that pair already occurred, so a repeated exchange is still a new turn.
 def turn_keys(
     messages: Sequence[Any], read: Callable[[Any], tuple[Any, str]]
 ) -> dict[int, str]:
@@ -308,6 +308,7 @@ def turn_keys(
         A mapping from the index of each user message to its turn key.
     """
     keys: dict[int, str] = {}
+    seen: dict[str, int] = {}
     reply = ""
     for index, message in enumerate(messages):
         role, text = read(message)
@@ -316,8 +317,11 @@ def turn_keys(
             if reply_text:
                 reply = _fingerprint(reply_text)
         elif role == "user":
-            key = turn_key(text)
-            keys[index] = f"{key}\0{reply}" if reply else key
+            text_key = turn_key(text)
+            key = f"{text_key}\0{reply}" if reply else text_key
+            repeat = seen.get(key, 0)
+            seen[key] = repeat + 1
+            keys[index] = f"{key}\x01{repeat}" if repeat else key
     return keys
 
 

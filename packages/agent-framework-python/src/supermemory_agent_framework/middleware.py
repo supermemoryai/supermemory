@@ -207,21 +207,33 @@ def _with_text_block(text: str, block: str) -> str:
     return f"{preserved}\n{block}" if preserved else block
 
 
+def _without_block(part: Any) -> Any:
+    """Strip Supermemory blocks from a content part, or ``None`` if only a block was left."""
+    text = part if isinstance(part, str) else None
+    if isinstance(part, dict) and isinstance(part.get("text"), str):
+        text = part["text"]
+    if text is None:
+        return part
+    stripped = strip_memory_injection(text)
+    if stripped == text:
+        return part
+    if not stripped.strip():
+        return None
+    return stripped if isinstance(part, str) else {**part, "text": stripped}
+
+
 def _with_block(message: Any, block: str) -> Any:
     """Return a copy of a message carrying exactly one Supermemory block."""
     if isinstance(message, dict):
         key = "content" if "content" in message else "text"
         content = message.get(key)
         if isinstance(content, list):
-            parts = [
-                (
-                    {**part, "text": strip_memory_injection(part["text"])}
-                    if isinstance(part, dict) and isinstance(part.get("text"), str)
-                    else part
-                )
-                for part in content
-            ]
-            return {**message, key: [*parts, {"type": "text", "text": block}]}
+            parts = [_without_block(part) for part in content]
+            kept = [part for part in parts if part is not None]
+            return {
+                **message,
+                key: [*kept, {"type": "text", "text": block}] if block else kept,
+            }
         return {**message, key: _with_text_block(content or "", block)}
     if not hasattr(message, "contents"):
         return message
@@ -255,6 +267,16 @@ class _TurnMemory:
             return None
         matches = [k for k in self.turns if k.split("\0", 1)[0] == key]
         return self.turns[matches[0]] if len(matches) == 1 else None
+
+    def holds(self, key: str, answer: Optional[str]) -> bool:
+        """Whether this conversation froze the turn, by its full key or its recorded reply."""
+        if "\0" in key and key in self.turns:
+            return True
+        text = key.split("\0", 1)[0]
+        return answer is not None and any(
+            k.split("\0", 1)[0] == text and self.answers.get(k) == answer
+            for k in self.turns
+        )
 
     def remember(self, key: str, block: str) -> None:
         """Freeze a turn's block, evicting the least recently used turn."""
@@ -442,8 +464,11 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             self._logger.debug("No user message found, skipping memory search")
             return False
 
-        first, last = min(keys), max(keys)
-        conversation = _conversation_id(context) or f"root:{keys[first]}"
+        last = max(keys)
+        answers = turn_answers(messages, lambda m: (_message_role(m), _message_text(m)))
+        conversation = _conversation_id(context) or self._root_conversation(
+            keys, answers
+        )
         memory = self._memory_for(conversation)
         if _server_history(context):
             if last == len(messages) - 1:
@@ -470,7 +495,6 @@ class SupermemoryChatMiddleware(ChatMiddleware):
                 memory.profile = fresh_profile
             memory.remember(keys[last], search_block)
 
-        answers = turn_answers(messages, lambda m: (_message_role(m), _message_text(m)))
         for index, key in keys.items():
             block = memory.find(key, answers.get(index))
             if block:
@@ -480,6 +504,19 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         if memory.profile:
             self._apply_profile(context, memory.profile)
         return True
+
+    # Without a session id the first user turn names the conversation, so a front-trimmed history is matched by the earlier turns it still holds.
+    def _root_conversation(self, keys: dict[int, str], answers: dict[int, str]) -> str:
+        """Return the id of a no-session conversation, aliasing it after trimming."""
+        conversation = f"root:{keys[min(keys)]}"
+        if conversation in self._conversations:
+            return conversation
+        earlier = [index for index in keys if index != max(keys)]
+        for memory in reversed(list(self._conversations.values())):
+            if any(memory.holds(keys[i], answers.get(i)) for i in earlier):
+                self._conversations[conversation] = memory
+                break
+        return conversation
 
     def _memory_for(self, conversation: str) -> _TurnMemory:
         """Return the conversation's memory, evicting the least recently used one."""
