@@ -285,8 +285,8 @@ class _TurnMemory:
             recorded = self.answers.get(key)
             return answer is None or recorded is None or recorded == answer
         text = key.split("\0", 1)[0]
-        return answer is not None and any(
-            k.split("\0", 1)[0] == text and self.answers.get(k) == answer
+        return any(
+            k.split("\0", 1)[0] == text and self.answers.get(k) in (None, answer)
             for k in self.turns
         )
 
@@ -309,7 +309,18 @@ def _awaits_caller(content: Any) -> bool:
     )
 
 
-# Agent-level responses also carry the run's resolved tool calls, so only requests after the last tool result or approval response keep the turn open.
+def _call_ids(content: Any) -> set[str]:
+    """Return the tool call ids a request or its answer refers to."""
+    call = getattr(content, "function_call", None)
+    ids = {
+        getattr(content, "call_id", None),
+        getattr(content, "id", None),
+        getattr(call, "call_id", None),
+    }
+    return {str(value) for value in ids if value}
+
+
+# Agent-level responses also carry the run's resolved tool calls, so a request keeps the turn open only while nothing in the reply answers its call id.
 def _is_final(response: Any) -> bool:
     """Whether a reply ends the turn rather than pausing for tools, approval or polling."""
     if getattr(response, "continuation_token", None) is not None:
@@ -319,15 +330,17 @@ def _is_final(response: Any) -> bool:
         for reply in getattr(response, "messages", None) or []
         for content in getattr(reply, "contents", None) or []
     ]
-    answered = max(
-        (
-            index
-            for index, content in enumerate(contents)
+    answered = set().union(
+        *(
+            _call_ids(content)
+            for content in contents
             if str(getattr(content, "type", "")).endswith(("_result", "_response"))
-        ),
-        default=-1,
+        )
     )
-    return not any(_awaits_caller(content) for content in contents[answered + 1 :])
+    return not any(
+        _awaits_caller(content) and not (_call_ids(content) & answered)
+        for content in contents
+    )
 
 
 def _has_reply_text(response: Any) -> bool:
@@ -499,7 +512,18 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         await call_next()
         result = getattr(context, "result", None)
         options = getattr(context, "options", None)
-        resumed = options.get("conversation_id") if isinstance(options, dict) else None
+        service_id = (
+            options.get("conversation_id") if isinstance(options, dict) else None
+        )
+        session_id = getattr(getattr(context, "session", None), "session_id", None)
+        resumed = [
+            key
+            for key in (
+                f"conversation:{service_id}" if service_id else None,
+                f"session:{session_id}" if session_id else None,
+            )
+            if key
+        ]
         if memory is not None and result is not None:
             _on_final_reply(
                 result,
@@ -567,12 +591,12 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         conversation = f"root:{keys[min(keys)]}"
         if conversation in self._conversations:
             return conversation
-        answered = [index for index in keys if index in answers]
+        earlier = [index for index in keys if index != max(keys)]
         for known, memory in reversed(list(self._conversations.items())):
             if (
-                answered
+                earlier
                 and known.startswith("root:")
-                and all(memory.holds(keys[i], answers.get(i)) for i in answered)
+                and all(memory.holds(keys[i], answers.get(i)) for i in earlier)
             ):
                 self._alias(conversation, memory)
                 break
@@ -648,7 +672,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         memory: _TurnMemory,
         messages: list[Any],
         has_user: bool,
-        resumed: Optional[str],
+        resumed: list[str],
         response: Any,
     ) -> None:
         """Track the service conversation id and save the turn once it has ended."""
@@ -657,16 +681,20 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             self._alias(f"conversation:{conversation_id}", memory)
         if self._options.add_memory != "always":
             return
+        paused = [self._paused.pop(key, None) for key in resumed]
         if not has_user:
-            earlier = self._paused.pop(resumed, None) if resumed else None
+            earlier = next((found for found in paused if found is not None), None)
             if earlier is None:
                 return
             messages = [*earlier, *messages]
         if not _is_final(response):
+            keys = [key for key in resumed if key.startswith("session:")]
             if conversation_id:
-                self._paused[conversation_id] = messages
-                while len(self._paused) > _MAX_CONVERSATIONS:
-                    self._paused.popitem(last=False)
+                keys.append(f"conversation:{conversation_id}")
+            for key in keys:
+                self._paused[key] = messages
+            while len(self._paused) > _MAX_CONVERSATIONS:
+                self._paused.popitem(last=False)
             return
         if _has_reply_text(response):
             self._save_turn(messages, response)
