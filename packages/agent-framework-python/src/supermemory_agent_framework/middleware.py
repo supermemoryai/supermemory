@@ -29,6 +29,7 @@ from .utils import (
     turn_answers,
     turn_key,
     turn_keys,
+    turn_reply,
 )
 
 _MAX_TURNS_PER_CONVERSATION = 500
@@ -508,7 +509,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             elif content is not None and not isinstance(content, (str, list)):
                 context.messages[index] = {**message, "content": list(content)}
         original = list(context.messages)
-        memory, has_user = await self._apply_memories(context)
+        memory, turn = await self._apply_memories(context)
         await call_next()
         result = getattr(context, "result", None)
         options = getattr(context, "options", None)
@@ -527,12 +528,14 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         if memory is not None and result is not None:
             _on_final_reply(
                 result,
-                lambda reply: self._finish(memory, original, has_user, resumed, reply),
+                lambda reply: self._finish(memory, original, turn, resumed, reply),
                 self._logger,
             )
 
     # Keys come from turn_keys so later calls, trimmed history and repeated questions all map to the right frozen block.
-    async def _apply_memories(self, context: Any) -> tuple[Optional[_TurnMemory], bool]:
+    async def _apply_memories(
+        self, context: Any
+    ) -> tuple[Optional[_TurnMemory], Optional[str]]:
         """Recall for a new user turn and re-apply the conversation's blocks."""
         messages = context.messages
         keys = turn_keys(messages, _turn_read)
@@ -543,7 +546,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             if conversation and known is not None:
                 self._conversations.move_to_end(conversation)
                 self._apply_profile(context, known.profile or "")
-            return known, False
+            return known, None
 
         last = max(keys)
         answers = turn_answers(messages, _turn_read)
@@ -583,7 +586,7 @@ class SupermemoryChatMiddleware(ChatMiddleware):
             if index in answers and key in memory.turns:
                 memory.answers.setdefault(key, answers[index])
         self._apply_profile(context, memory.profile or "")
-        return memory, True
+        return memory, keys[last]
 
     # Without a session id the first user turn names the conversation, so a front-trimmed history is matched by the earlier turns it still holds.
     def _root_conversation(self, keys: dict[int, str], answers: dict[int, str]) -> str:
@@ -671,14 +674,18 @@ class SupermemoryChatMiddleware(ChatMiddleware):
         self,
         memory: _TurnMemory,
         messages: list[Any],
-        has_user: bool,
+        turn: Optional[str],
         resumed: list[str],
         response: Any,
     ) -> None:
-        """Track the service conversation id and save the turn once it has ended."""
+        """Record the turn's reply, track the service conversation id and save the ended turn."""
+        has_user = turn is not None
         conversation_id = getattr(response, "conversation_id", None)
         if conversation_id:
             self._alias(f"conversation:{conversation_id}", memory)
+        reply = turn_reply(getattr(response, "messages", None) or [], _turn_read)
+        if turn is not None and turn in memory.turns and reply and _is_final(response):
+            memory.answers.setdefault(turn, reply)
         if self._options.add_memory != "always":
             return
         paused = [self._paused.pop(key, None) for key in resumed]

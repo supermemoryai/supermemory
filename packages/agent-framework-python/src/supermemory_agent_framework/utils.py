@@ -352,6 +352,26 @@ def turn_answers(
     return answers
 
 
+def turn_reply(
+    replies: Sequence[Any], read: Callable[[Any], tuple[Any, str]]
+) -> Optional[str]:
+    """Fingerprint the first assistant text of a model reply, as turn_answers would see it.
+
+    Args:
+        replies: The reply's messages, in order.
+        read: Returns ``(role, text)`` for a message.
+
+    Returns:
+        The fingerprint, or ``None`` when the reply has no assistant text.
+    """
+    for message in replies:
+        role, text = read(message)
+        reply_text = turn_key(text) if role == "assistant" else ""
+        if reply_text:
+            return _fingerprint(reply_text)
+    return None
+
+
 def _fingerprint(text: str) -> str:
     """Return a short, stable fingerprint of a normalized message text."""
     return hashlib.sha256(text.encode()).hexdigest()[:16]
