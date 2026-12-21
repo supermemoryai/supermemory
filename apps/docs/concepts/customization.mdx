@@ -233,7 +233,7 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
   </Accordion>
 </AccordionGroup>
 
-The redirect URIs keep their `/v3/connections/` path and keep working after the v3 and v4 API shutdown on December 31, 2026. OAuth callbacks aren't part of the shutdown, so you don't need to change them in your provider apps.
+The redirect URIs keep their `/v3/connections/` path and keep working after the v3 and v4 API shutdown on February 28, 2027. OAuth callbacks aren't part of the shutdown, so you don't need to change them in your provider apps.
 
 <Note>
 Client secrets are write-only. `GET` and `PATCH /organization/connector-credentials` return `clientId`, `hasClientSecret` and `enabled` for every provider, never the secret. Providers and fields you leave out stay unchanged. Sending `"enabled": false` clears that provider's stored client ID and secret and switches back to Supermemory's app.

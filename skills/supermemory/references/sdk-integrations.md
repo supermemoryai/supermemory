@@ -300,7 +300,7 @@ Supported commands: `view`, `create`, `str_replace`, `insert`, `delete`, `rename
 
 ## Python frameworks
 
-The Python wrapper packages (`supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, the livekit and cartesia wrappers) still use the legacy v3/v4 API and `container_tag` as of October 2026. That API shuts down on December 31, 2026. Do not mix their calls with v5 code. Until they ship a v5 release, wire the core `supermemory` 5.x Python SDK into LangChain, LangGraph, CrewAI, the OpenAI Agents SDK, Pipecat, or anything else with the standard pattern:
+The Python wrapper packages (`supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, the livekit and cartesia wrappers) still use the legacy v3/v4 API and `container_tag` as of October 2026. That API shuts down on February 28, 2027. Do not mix their calls with v5 code. Until they ship a v5 release, wire the core `supermemory` 5.x Python SDK into LangChain, LangGraph, CrewAI, the OpenAI Agents SDK, Pipecat, or anything else with the standard pattern:
 
 ```python
 from supermemory import Supermemory

@@ -7,7 +7,7 @@ description: Build with the Supermemory v5 API and SDKs (TypeScript `supermemory
 
 Supermemory stores documents, extracts memories from them, and serves three things back: ranked search results, a maintained profile per subject, and the source chunks. Every call is scoped to one **namespace**: a user id, a project id, or any boundary you want isolated.
 
-This skill documents **v5**. The legacy v3 and v4 API is deprecated and shuts down on December 31, 2026. If you see `containerTag`, `customId`, `/v3/`, or `/v4/` in a codebase, it is on the legacy API; `npx supermemory@latest migrate` launches a coding agent that upgrades it.
+This skill documents **v5**. The legacy v3 and v4 API is deprecated and shuts down on February 28, 2027. If you see `containerTag`, `customId`, `/v3/`, or `/v4/` in a codebase, it is on the legacy API; `npx supermemory@latest migrate` launches a coding agent that upgrades it.
 
 ## Versions this skill matches
 
