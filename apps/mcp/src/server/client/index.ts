@@ -5,6 +5,7 @@ import type {
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
 	ListResponsePagination,
+	ProfileResponseProfile,
 } from "supermemory"
 import {
 	type DocumentMemoryEntry,
@@ -111,7 +112,7 @@ export interface MetadataEquality {
 export interface Profile {
 	static: string[]
 	dynamic: string[]
-	buckets?: Record<string, string[]>
+	buckets: ProfileResponseProfile["buckets"]
 }
 
 export interface ProfileResponse {
@@ -453,29 +454,31 @@ export class SupermemoryClient {
 		}
 	}
 
-	async getProfile(buckets?: string[] | "all"): Promise<ProfileResponse> {
+	async getProfile(buckets?: string[]): Promise<ProfileResponse> {
 		if (!this.hasExplicitNamespace) {
-			return { profile: { static: [], dynamic: [] } }
+			return { profile: { static: [], dynamic: [], buckets: {} } }
 		}
 
 		this.refuseWhileOutOfCredits("Profile request")
 		try {
 			const { profile } = await this.client.profile(
 				this.namespace,
-				Array.isArray(buckets) ? { buckets } : {},
+				buckets ? { buckets } : {},
 			)
-			const result: Profile = {
-				static: profile.static.map((fact) => fact.memory),
-				dynamic: profile.dynamic.map((fact) => fact.memory),
+			const topics = profile.buckets ?? {}
+			return {
+				profile: {
+					static: profile.static.map((fact) => fact.memory),
+					dynamic: profile.dynamic.map((fact) => fact.memory),
+					buckets: buckets
+						? Object.fromEntries(
+								Object.entries(topics).filter(([name]) =>
+									buckets.includes(name),
+								),
+							)
+						: topics,
+				},
 			}
-			if (buckets !== undefined) {
-				result.buckets = Object.fromEntries(
-					Object.entries(profile.buckets ?? {})
-						.filter(([name]) => buckets === "all" || buckets.includes(name))
-						.map(([name, facts]) => [name, facts.map((fact) => fact.memory)]),
-				)
-			}
-			return { profile: result }
 		} catch (error) {
 			this.handleOperationError("Profile request", error)
 		}

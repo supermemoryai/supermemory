@@ -49,7 +49,7 @@ The client discovers the OAuth authorization server through
 | Tool | Purpose |
 | --- | --- |
 | `search_memory` | Search memories and document passages together in a space |
-| `get_profile` | Get stable and recent profile context plus optional topic buckets |
+| `get_profile` | Get stable and recent profile context plus topic buckets |
 | `list_documents` | List document metadata and summaries in a space |
 | `get_document` | Read one document's available content by ID |
 | `list_memories` | List extracted memory entries and their source document IDs |
@@ -60,13 +60,16 @@ The client discovers the OAuth authorization server through
 
 ### Profile buckets
 
-`get_profile` returns stable and recent facts by default. To add topics, pass
-`buckets: ["preferences", "goals"]` (1–50 distinct names). If you don't know
-the names, use `buckets: "all"` to read the names and facts returned by the
-space's profile, not a list of bucket definitions. Both modes include bucket
-sections in text and `profile.buckets` in structured content. The structured
-result is limited to 24,000 JSON bytes. If sections end in `[truncated]`,
-request fewer buckets for more detail.
+`get_profile` returns all profile buckets by default. Each `profile.buckets`
+key names a topic with a list of `{id, memory}` entries. IDs starting with
+`aggregated_` identify summaries, not individual memories. `profile.static`
+and `profile.dynamic` remain lists of strings.
+
+Pass `buckets: ["preferences", "goals"]` (1–50 distinct names) to narrow
+only the bucket section. If the structured result exceeds 24,000 JSON bytes,
+the tool returns an error rather than a partial profile. Try fewer buckets
+or use `search_memory` for a specific fact. Clients caching the old output
+schema must refresh their tool list.
 
 ### Document status
 
