@@ -49,7 +49,7 @@ The client discovers the OAuth authorization server through
 | Tool | Purpose |
 | --- | --- |
 | `search_memory` | Search memories and document passages together in a space |
-| `get_profile` | Get stable and recent profile context for a space |
+| `get_profile` | Get stable and recent profile context plus optional topic buckets |
 | `list_documents` | List document metadata and summaries in a space |
 | `get_document` | Read one document's available content by ID |
 | `list_memories` | List extracted memory entries and their source document IDs |
@@ -57,6 +57,16 @@ The client discovers the OAuth authorization server through
 | `who_am_i` | Return identity, access, and active-space context |
 | `add_memory` | Save a document for asynchronous memory extraction; never deletes |
 | `forget_memory` | Forget memories by ID, or by exact content match |
+
+### Profile buckets
+
+`get_profile` returns stable and recent facts by default. To add topics, pass
+`buckets: ["preferences", "goals"]` (1–50 distinct names). If you don't know
+the names, use `buckets: "all"` to read the names and facts returned by the
+space's profile, not a list of bucket definitions. Both modes include bucket
+sections in text and `profile.buckets` in structured content. The structured
+result is limited to 24,000 JSON bytes. If sections end in `[truncated]`,
+request fewer buckets for more detail.
 
 ### Document status
 

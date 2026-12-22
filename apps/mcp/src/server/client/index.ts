@@ -111,6 +111,7 @@ export interface MetadataEquality {
 export interface Profile {
 	static: string[]
 	dynamic: string[]
+	buckets?: Record<string, string[]>
 }
 
 export interface ProfileResponse {
@@ -452,20 +453,29 @@ export class SupermemoryClient {
 		}
 	}
 
-	async getProfile(): Promise<ProfileResponse> {
+	async getProfile(buckets?: string[] | "all"): Promise<ProfileResponse> {
 		if (!this.hasExplicitNamespace) {
 			return { profile: { static: [], dynamic: [] } }
 		}
 
 		this.refuseWhileOutOfCredits("Profile request")
 		try {
-			const result = await this.client.profile(this.namespace)
-			return {
-				profile: {
-					static: result.profile.static.map((fact) => fact.memory),
-					dynamic: result.profile.dynamic.map((fact) => fact.memory),
-				},
+			const { profile } = await this.client.profile(
+				this.namespace,
+				Array.isArray(buckets) ? { buckets } : {},
+			)
+			const result: Profile = {
+				static: profile.static.map((fact) => fact.memory),
+				dynamic: profile.dynamic.map((fact) => fact.memory),
 			}
+			if (buckets !== undefined) {
+				result.buckets = Object.fromEntries(
+					Object.entries(profile.buckets ?? {})
+						.filter(([name]) => buckets === "all" || buckets.includes(name))
+						.map(([name, facts]) => [name, facts.map((fact) => fact.memory)]),
+				)
+			}
+			return { profile: result }
 		} catch (error) {
 			this.handleOperationError("Profile request", error)
 		}
