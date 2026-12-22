@@ -50,18 +50,6 @@ npx supermemory plugin --only claude,codex   # install only the listed plugins
 npx supermemory plugin update                # update installed plugins that are behind, without prompts; --dry-run previews
 ```
 
-Signed in to more than one workspace? From CLI 5.1.5, `org` keeps a separate sign-in per workspace, and `rule` picks the workspace by tool, repo or folder:
-
-```bash
-npx supermemory org add acme                                    # sign in to a workspace and save it as "acme"
-npx supermemory org list                                        # list the workspaces you're signed in to
-npx supermemory org use acme                                    # make it the active one for new sessions
-npx supermemory rule add --repo "github.com/acme/*" --org acme  # send Acme's repos to that workspace
-npx supermemory config check                                    # show which workspace each tool uses in this folder, and which rule picked it
-```
-
-Workspaces and rules are saved in `~/.supermemory/config.jsonc`. Without that file, `login` and every command work as before. The CLI follows the rules; the released coding-agent plugins don't read them yet.
-
 ## Skill
 
 Install the official skill so the agent uses the real endpoints, auth, and `namespace` rules instead of hallucinating APIs:
