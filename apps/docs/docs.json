@@ -1,9 +1,5 @@
 {
 	"$schema": "https://mintlify.com/docs.json",
-	"banner": {
-		"content": "**v3 and v4 are deprecated and will be shut down on December 31, 2026.** Move to v5 before then. [Read the migration guide](https://supermemory.ai/docs/migration/api-v5).",
-		"dismissible": true
-	},
 	"api": {
 		"examples": {
 			"defaults": "required",
@@ -320,207 +316,98 @@
 					{
 						"anchor": "API reference",
 						"icon": "/icons/hugeicons/plug-socket.svg",
-						"versions": [
+						"openapi": {
+							"source": "https://api.supermemory.ai/v5/openapi",
+							"directory": "v5/api-reference"
+						},
+						"pages": [
+							"v5/api-reference/overview",
+							"authentication",
 							{
-								"version": "Legacy (v3, v4)",
-								"openapi": "https://api.supermemory.ai/v4/openapi",
+								"group": "Ingest",
+								"icon": "/icons/hugeicons/download-01.svg",
 								"pages": [
-									"api-reference/overview",
-									"authentication",
-									{
-										"group": "Ingest",
-										"icon": "/icons/hugeicons/download-01.svg",
-										"pages": [
-											"api-reference/ingest",
-											"POST /v3/documents",
-											"POST /v3/documents/file",
-											"POST /v3/documents/batch",
-											"POST /v4/conversations",
-											"GET /v3/documents/{id}"
-										]
-									},
-									{
-										"group": "Recall",
-										"icon": "/icons/hugeicons/search-01.svg",
-										"pages": [
-											"api-reference/search",
-											"POST /v4/search",
-											"POST /v3/search",
-											"api-reference/profiles",
-											"POST /v4/profile",
-											"POST /v4/profile/buckets"
-										]
-									},
-									{
-										"group": "Documents",
-										"icon": "/icons/hugeicons/file-02.svg",
-										"pages": [
-											"api-reference/documents",
-											"POST /v3/documents/list",
-											"GET /v3/documents/processing",
-											"PATCH /v3/documents/{id}",
-											"DELETE /v3/documents/{id}",
-											"DELETE /v3/documents/bulk",
-											"GET /v3/documents/{id}/chunks",
-											"GET /v3/documents/{id}/file-url"
-										]
-									},
-									{
-										"group": "Memories",
-										"icon": "/icons/hugeicons/database-01.svg",
-										"pages": [
-											"api-reference/memories",
-											"POST /v4/memories",
-											"POST /v4/memories/list",
-											"PATCH /v4/memories",
-											"DELETE /v4/memories",
-											"POST /v4/memories/forget-matching"
-										]
-									},
-									{
-										"group": "Container tags",
-										"icon": "/icons/hugeicons/tag-01.svg",
-										"pages": [
-											"api-reference/container-tags",
-											"GET /v3/container-tags/list",
-											"GET /v3/container-tags/{containerTag}",
-											"PATCH /v3/container-tags/{containerTag}",
-											"DELETE /v3/container-tags/{containerTag}",
-											"POST /v3/container-tags/merge",
-											"GET /v3/container-tags/merge/{mergeId}"
-										]
-									},
-									{
-										"group": "Connections",
-										"icon": "/icons/hugeicons/plug-01.svg",
-										"pages": [
-											"api-reference/connections",
-											"POST /v3/connections/{provider}",
-											"POST /v3/connections/list",
-											"GET /v3/connections/{connectionId}",
-											"POST /v3/connections/{connectionId}/configure",
-											"GET /v3/connections/{connectionId}/resources",
-											"POST /v3/connections/{provider}/import",
-											"POST /v3/connections/{provider}/documents",
-											"POST /v3/connections/{provider}/connection",
-											"DELETE /v3/connections/{connectionId}",
-											"DELETE /v3/connections/{provider}"
-										]
-									},
-									{
-										"group": "Settings",
-										"icon": "/icons/hugeicons/settings-01.svg",
-										"pages": [
-											"api-reference/settings",
-											"GET /v3/settings",
-											"PATCH /v3/settings",
-											"POST /v3/settings/suggest-buckets",
-											"POST /v3/settings/reset"
-										]
-									},
-									{
-										"group": "Feedback",
-										"pages": ["POST /feedback"]
-									}
+									"v5/api-reference/ingest",
+									"POST /ns/{namespace}/document",
+									"POST /ns/{namespace}/document/batch",
+									"POST /ns/{namespace}/document/file",
+									"PATCH /ns/{namespace}/document/{id}",
+									"POST /ns/{namespace}/document/file/{id}",
+									"PATCH /ns/{namespace}/document/file/{id}"
 								]
 							},
 							{
-								"version": "Latest (v5)",
-								"default": true,
-								"openapi": {
-									"source": "https://api.supermemory.ai/v5/openapi",
-									"directory": "v5/api-reference"
-								},
+								"group": "Content Management",
+								"icon": "/icons/hugeicons/file-02.svg",
 								"pages": [
-									"v5/api-reference/overview",
-									"authentication",
-									{
-										"group": "Ingest",
-										"icon": "/icons/hugeicons/download-01.svg",
-										"pages": [
-											"v5/api-reference/ingest",
-											"POST /ns/{namespace}/document",
-											"POST /ns/{namespace}/document/batch",
-											"POST /ns/{namespace}/document/file",
-											"PATCH /ns/{namespace}/document/{id}",
-											"POST /ns/{namespace}/document/file/{id}",
-											"PATCH /ns/{namespace}/document/file/{id}"
-										]
-									},
-									{
-										"group": "Content Management",
-										"icon": "/icons/hugeicons/file-02.svg",
-										"pages": [
-											"v5/api-reference/content-management",
-											"GET /ns/{namespace}/document/{id}",
-											"GET /ns/{namespace}/memories/{id}",
-											"POST /ns/{namespace}/list/{type}",
-											"POST /ns/{namespace}/graph",
-											"DELETE /ns/{namespace}/document",
-											"DELETE /ns/{namespace}/memories",
-											"DELETE /ns/{namespace}/memories/semantic"
-										]
-									},
-									{
-										"group": "Search",
-										"icon": "/icons/hugeicons/search-01.svg",
-										"pages": [
-											"v5/api-reference/search",
-											"POST /ns/{namespace}/search"
-										]
-									},
-									{
-										"group": "Profiles",
-										"icon": "/icons/hugeicons/id.svg",
-										"pages": [
-											"v5/api-reference/profiles",
-											"POST /ns/{namespace}/profile",
-											"GET /ns/{namespace}/profile/buckets",
-											"PUT /ns/{namespace}/profile/buckets",
-											"DELETE /ns/{namespace}/profile/buckets"
-										]
-									},
-									{
-										"group": "Namespaces",
-										"icon": "/icons/hugeicons/layers-01.svg",
-										"pages": [
-											"v5/api-reference/namespaces",
-											"GET /namespaces",
-											"GET /ns/{namespace}",
-											"PATCH /ns/{namespace}",
-											"DELETE /ns/{namespace}"
-										]
-									},
-									{
-										"group": "Connectors",
-										"icon": "/icons/hugeicons/plug-01.svg",
-										"pages": [
-											"v5/api-reference/connectors",
-											"POST /ns/{namespace}/connectors",
-											"GET /ns/{namespace}/connectors",
-											"GET /ns/{namespace}/connectors/{id}",
-											"PATCH /ns/{namespace}/connectors/{id}",
-											"POST /ns/{namespace}/connectors/{id}/sync",
-											"DELETE /ns/{namespace}/connectors/{id}",
-											"GET /connectors"
-										]
-									},
-									{
-										"group": "Organization",
-										"icon": "/icons/hugeicons/building-03.svg",
-										"pages": [
-											"v5/api-reference/organization",
-											"GET /organization",
-											"PATCH /organization",
-											"GET /organization/connector-credentials",
-											"PATCH /organization/connector-credentials"
-										]
-									},
-									{
-										"group": "Feedback",
-										"pages": ["POST /feedback"]
-									}
+									"v5/api-reference/content-management",
+									"GET /ns/{namespace}/document/{id}",
+									"GET /ns/{namespace}/memories/{id}",
+									"POST /ns/{namespace}/list/{type}",
+									"POST /ns/{namespace}/graph",
+									"DELETE /ns/{namespace}/document",
+									"DELETE /ns/{namespace}/memories",
+									"DELETE /ns/{namespace}/memories/semantic"
 								]
+							},
+							{
+								"group": "Search",
+								"icon": "/icons/hugeicons/search-01.svg",
+								"pages": [
+									"v5/api-reference/search",
+									"POST /ns/{namespace}/search"
+								]
+							},
+							{
+								"group": "Profiles",
+								"icon": "/icons/hugeicons/id.svg",
+								"pages": [
+									"v5/api-reference/profiles",
+									"POST /ns/{namespace}/profile",
+									"GET /ns/{namespace}/profile/buckets",
+									"PUT /ns/{namespace}/profile/buckets",
+									"DELETE /ns/{namespace}/profile/buckets"
+								]
+							},
+							{
+								"group": "Namespaces",
+								"icon": "/icons/hugeicons/layers-01.svg",
+								"pages": [
+									"v5/api-reference/namespaces",
+									"GET /namespaces",
+									"GET /ns/{namespace}",
+									"PATCH /ns/{namespace}",
+									"DELETE /ns/{namespace}"
+								]
+							},
+							{
+								"group": "Connectors",
+								"icon": "/icons/hugeicons/plug-01.svg",
+								"pages": [
+									"v5/api-reference/connectors",
+									"POST /ns/{namespace}/connectors",
+									"GET /ns/{namespace}/connectors",
+									"GET /ns/{namespace}/connectors/{id}",
+									"PATCH /ns/{namespace}/connectors/{id}",
+									"POST /ns/{namespace}/connectors/{id}/sync",
+									"DELETE /ns/{namespace}/connectors/{id}",
+									"GET /connectors"
+								]
+							},
+							{
+								"group": "Organization",
+								"icon": "/icons/hugeicons/building-03.svg",
+								"pages": [
+									"v5/api-reference/organization",
+									"GET /organization",
+									"PATCH /organization",
+									"GET /organization/connector-credentials",
+									"PATCH /organization/connector-credentials"
+								]
+							},
+							{
+								"group": "Feedback",
+								"pages": ["POST /feedback"]
 							}
 						]
 					}
@@ -1114,79 +1001,79 @@
 		},
 		{
 			"source": "/api-reference/conversations/ingest-or-update-conversation",
-			"destination": "/api-reference/ingest/ingest-or-update-conversation"
+			"destination": "/v5/api-reference/ingest"
 		},
 		{
 			"source": "/api-reference/manage-documents/add-document",
-			"destination": "/api-reference/ingest/add-document"
+			"destination": "/v5/api-reference/ingest"
 		},
 		{
 			"source": "/api-reference/manage-documents/batch-add-documents",
-			"destination": "/api-reference/ingest/batch-add-documents"
+			"destination": "/v5/api-reference/ingest"
 		},
 		{
 			"source": "/api-reference/manage-documents/bulk-delete-documents",
-			"destination": "/api-reference/ingest/bulk-delete-documents"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/manage-documents/delete-document-by-id-or-customid",
-			"destination": "/api-reference/ingest/delete-document-by-id-or-customid"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/manage-documents/update-document",
-			"destination": "/api-reference/ingest/update-document"
+			"destination": "/v5/api-reference/ingest"
 		},
 		{
 			"source": "/api-reference/manage-documents/upload-a-file",
-			"destination": "/api-reference/ingest/upload-a-file"
+			"destination": "/v5/api-reference/ingest"
 		},
 		{
 			"source": "/api-reference/manage-documents/get-document",
-			"destination": "/api-reference/documents/get-document"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/manage-documents/get-document-chunks",
-			"destination": "/api-reference/documents/get-document-chunks"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/manage-documents/list-documents",
-			"destination": "/api-reference/documents/list-documents"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/memories-v4/list-memory-entries-with-history",
-			"destination": "/api-reference/content-management/list-memory-entries-with-history"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/memories/create-memories-directly",
-			"destination": "/api-reference/content-management/create-memories-directly"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/memories/forget-a-memory",
-			"destination": "/api-reference/content-management/forget-a-memory"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/memories/update-a-memory-creates-new-version",
-			"destination": "/api-reference/content-management/update-a-memory-creates-new-version"
+			"destination": "/v5/api-reference/content-management"
 		},
 		{
 			"source": "/api-reference/organization-settings/get-settings",
-			"destination": "/api-reference/settings/get-settings"
+			"destination": "/v5/api-reference/organization"
 		},
 		{
 			"source": "/api-reference/profile/get-user-profile",
-			"destination": "/api-reference/profiles/get-user-profile"
+			"destination": "/v5/api-reference/profiles"
 		},
 		{
 			"source": "/api-reference/search/search-documents",
-			"destination": "/api-reference/documents/search-documents"
+			"destination": "/v5/api-reference/search"
 		},
 		{
 			"source": "/api-reference/search/search-memory-entries",
-			"destination": "/api-reference/recall-search/search-memory-entries"
+			"destination": "/v5/api-reference/search"
 		},
 		{
 			"source": "/api-reference/spaces/delete-container-tag",
-			"destination": "/api-reference/container-tags/delete-container-tag"
+			"destination": "/v5/api-reference/namespaces"
 		},
 		{
 			"source": "/api-reference/graph/get-graph-bounds",
@@ -1214,11 +1101,11 @@
 		},
 		{
 			"source": "/api-reference/organization-settings/toggle-overage",
-			"destination": "/api-reference/settings"
+			"destination": "/v5/api-reference/organization"
 		},
 		{
 			"source": "/api-reference/settings/toggle-overage",
-			"destination": "/api-reference/settings"
+			"destination": "/v5/api-reference/organization"
 		},
 		{
 			"source": "/deployment/self-hosting",
@@ -1299,8 +1186,152 @@
 		},
 		{
 			"source": "/api-reference/introduction",
-			"destination": "/api-reference/overview",
+			"destination": "/v5/api-reference/overview",
 			"permanent": true
+		},
+		{
+			"source": "/api-reference/documents/search-documents",
+			"destination": "/v5/api-reference/search"
+		},
+		{
+			"source": "/api-reference/ingest",
+			"destination": "/v5/api-reference/ingest"
+		},
+		{
+			"source": "/api-reference/ingest/:slug*",
+			"destination": "/v5/api-reference/ingest"
+		},
+		{
+			"source": "/api-reference/conversations",
+			"destination": "/v5/api-reference/ingest"
+		},
+		{
+			"source": "/api-reference/conversations/:slug*",
+			"destination": "/v5/api-reference/ingest"
+		},
+		{
+			"source": "/api-reference/recall-search",
+			"destination": "/v5/api-reference/search"
+		},
+		{
+			"source": "/api-reference/recall-search/:slug*",
+			"destination": "/v5/api-reference/search"
+		},
+		{
+			"source": "/api-reference/search",
+			"destination": "/v5/api-reference/search"
+		},
+		{
+			"source": "/api-reference/search/:slug*",
+			"destination": "/v5/api-reference/search"
+		},
+		{
+			"source": "/api-reference/profiles",
+			"destination": "/v5/api-reference/profiles"
+		},
+		{
+			"source": "/api-reference/profiles/:slug*",
+			"destination": "/v5/api-reference/profiles"
+		},
+		{
+			"source": "/api-reference/profile",
+			"destination": "/v5/api-reference/profiles"
+		},
+		{
+			"source": "/api-reference/profile/:slug*",
+			"destination": "/v5/api-reference/profiles"
+		},
+		{
+			"source": "/api-reference/documents",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/documents/:slug*",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/manage-documents",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/manage-documents/:slug*",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/content-management",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/content-management/:slug*",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/memories",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/memories/:slug*",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/memories-v4",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/memories-v4/:slug*",
+			"destination": "/v5/api-reference/content-management"
+		},
+		{
+			"source": "/api-reference/container-tags",
+			"destination": "/v5/api-reference/namespaces"
+		},
+		{
+			"source": "/api-reference/container-tags/:slug*",
+			"destination": "/v5/api-reference/namespaces"
+		},
+		{
+			"source": "/api-reference/spaces",
+			"destination": "/v5/api-reference/namespaces"
+		},
+		{
+			"source": "/api-reference/spaces/:slug*",
+			"destination": "/v5/api-reference/namespaces"
+		},
+		{
+			"source": "/api-reference/connections",
+			"destination": "/v5/api-reference/connectors"
+		},
+		{
+			"source": "/api-reference/connections/:slug*",
+			"destination": "/v5/api-reference/connectors"
+		},
+		{
+			"source": "/api-reference/settings",
+			"destination": "/v5/api-reference/organization"
+		},
+		{
+			"source": "/api-reference/settings/:slug*",
+			"destination": "/v5/api-reference/organization"
+		},
+		{
+			"source": "/api-reference/organization-settings",
+			"destination": "/v5/api-reference/organization"
+		},
+		{
+			"source": "/api-reference/organization-settings/:slug*",
+			"destination": "/v5/api-reference/organization"
+		},
+		{
+			"source": "/api-reference/overview",
+			"destination": "/v5/api-reference/overview"
+		},
+		{
+			"source": "/api-reference",
+			"destination": "/v5/api-reference/overview"
+		},
+		{
+			"source": "/api-reference/:slug*",
+			"destination": "/v5/api-reference/overview"
 		}
 	],
 	"styling": {

@@ -559,7 +559,7 @@ Install `supermemory[aiohttp]` to use aiohttp as the transport. To read several 
 
 ## Legacy names you will see in old code
 
-Pre-5.0 SDKs targeted the v3/v4 API, which shuts down on December 31, 2026. `npx supermemory@latest migrate` upgrades a project with a coding agent. Translation table:
+Pre-5.0 SDKs targeted the v3/v4 API, which is no longer supported. `npx supermemory@latest migrate` upgrades a project with a coding agent. Translation table:
 
 | Legacy (TS 4.x / Python 3.x) | v5 |
 | --- | --- |

@@ -62,7 +62,7 @@ For multi-language code examples:
 <CodeGroup>
 
 ```bash cURL
-curl https://api.supermemory.ai/v3/endpoint \
+curl https://api.supermemory.ai/ns/{namespace}/endpoint \
   --header 'Authorization: Bearer SUPERMEMORY_API_KEY'
 ```
 

@@ -9,7 +9,7 @@ Configure how Supermemory processes and retrieves content for your specific use 
 
 ## Organizational Context
 
-Tell Supermemory what your organization does and what content matters during ingestion. This steers what gets extracted into memories across every namespace. In v3/v4 this field was called `filterPrompt`.
+Tell Supermemory what your organization does and what content matters during ingestion. This steers what gets extracted into memories across every namespace.
 
 ```typescript
 // Example: Brand guidelines assistant
@@ -69,13 +69,13 @@ await supermemory.organization.update({
   </Accordion>
 </AccordionGroup>
 
-The value replaces the existing context in full. Send `null` to clear it. The legacy `shouldLLMFilter`, `categories`, `includeItems`, and `excludeItems` settings are not part of the v5 organization resource.
+The value replaces the existing context in full. Send `null` to clear it.
 
 ---
 
 ## Supporting Context
 
-Guide memory extraction for a specific namespace. Organizational context is org-wide; supporting context is per namespace. In v3/v4 this field was called `entityContext`.
+Guide memory extraction for a specific namespace. Organizational context is org-wide; supporting context is per namespace.
 
 ```typescript
 await supermemory.add("session_abc123", {
@@ -233,7 +233,7 @@ Set your own OAuth app per provider with `PATCH /organization/connector-credenti
   </Accordion>
 </AccordionGroup>
 
-The redirect URIs keep their `/v3/connections/` path and keep working after the v3 and v4 API shutdown on December 31, 2026. OAuth callbacks aren't part of the shutdown, so you don't need to change them in your provider apps.
+The `/v3/connections/` path in these redirect URIs is current. Register them exactly as shown.
 
 <Note>
 Client secrets are write-only. `GET` and `PATCH /organization/connector-credentials` return `clientId`, `hasClientSecret` and `enabled` for every provider, never the secret. Providers and fields you leave out stay unchanged. Sending `"enabled": false` clears that provider's stored client ID and secret and switches back to Supermemory's app.

@@ -164,7 +164,7 @@ See [Managing Connector Selection](/connectors/managing-resources) for the gener
 </Tabs>
 
 <Note>
-The legacy `GET /v3/connections/{id}/resources` repository listing has no v5 route. The hosted picker shows the user their repositories and saves the selection for you.
+The hosted picker shows the user their repositories and saves the selection for you.
 </Note>
 
 ## Supported document types
@@ -430,7 +430,7 @@ For white-label deployments or custom branding you can connect with your own Git
 4. Copy the Client ID and generate a Client Secret
 5. Save them with `PATCH /organization/connector-credentials`, using an API key from an org admin or owner (example below)
 
-The callback URL keeps working after the v3 and v4 API shutdown on December 31, 2026. After configuration, all new GitHub connectors will use your custom OAuth app instead of Supermemory's default app.
+After configuration, all new GitHub connectors will use your custom OAuth app instead of Supermemory's default app.
 </Note>
 
 <CodeGroup>

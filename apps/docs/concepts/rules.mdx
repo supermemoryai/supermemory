@@ -140,7 +140,7 @@ Don't pass content through an additional LLM before sending it to supermemory. S
 
 #### Configure what you want it to learn
 
-Ground it with `supportingContext` (called `entityContext` in v3/v4) to prevent drift over time. Picture a third person watching a conversation between two people: what do they remember, and about whom? Giving supermemory context about the entity itself helps ground its learnings and prevents drift and decay over time.
+Ground it with `supportingContext` to prevent drift over time. Picture a third person watching a conversation between two people: what do they remember, and about whom? Giving supermemory context about the entity itself helps ground its learnings and prevents drift and decay over time.
 
 <CodeGroup>
 
@@ -218,7 +218,7 @@ curl -X POST "https://api.supermemory.ai/ns/org-supermemory/document" \
 
 </CodeGroup>
 
-> Tip: `group` (called `filterByMetadata` in v3/v4) ensures a fact like "the team prefers TypeScript" is only built on top of the engineering team's knowledge.
+> Tip: `group` ensures a fact like "the team prefers TypeScript" is only built on top of the engineering team's knowledge.
 
 Later, the research team ingests this into the same namespace (`POST /ns/org-supermemory/document`) but with different `metadata`:
 

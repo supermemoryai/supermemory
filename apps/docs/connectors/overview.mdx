@@ -7,7 +7,7 @@ icon: "/icons/hugeicons/layers-01.svg"
 
 Connect external platforms to automatically sync documents into supermemory. Supported connectors include Google Drive, Gmail, Notion, OneDrive, GitHub, Granola and Web Crawler with real-time synchronization and intelligent content processing.
 
-New v5 connectors belong to one namespace. The namespace goes in the URL (`/ns/{namespace}/connectors`) and is the first argument of namespace-scoped SDK calls. Organization-wide listing uses `connectors.listAll()` in TypeScript or `connectors.list_all()` in Python without a namespace argument. Legacy connectors can span multiple namespaces or have no namespace.
+New v5 connectors belong to one namespace. The namespace goes in the URL (`/ns/{namespace}/connectors`) and is the first argument of namespace-scoped SDK calls. Organization-wide listing uses `connectors.listAll()` in TypeScript or `connectors.list_all()` in Python without a namespace argument.
 
 ## Supported connectors
 
@@ -471,7 +471,7 @@ By default, Supermemory uses its own OAuth applications to connect to third-part
 
 Providers and fields you leave out stay unchanged. To switch a provider back to Supermemory's app, send `"enabled": false`, which also clears its stored client ID and secret.
 
-The redirect URL keeps its `/v3/connections/` path and keeps working after the v3 and v4 API shutdown on December 31, 2026. OAuth callbacks aren't part of the shutdown, so you don't need to change it in your provider apps.
+The `/v3/connections/` path in the redirect URL is current. Register it exactly as shown.
 
 <Warning>
 Enabling custom keys for a provider applies to all new connectors for that provider. Existing connectors will need to be re-authorized.
