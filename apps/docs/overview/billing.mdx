@@ -195,6 +195,7 @@ Usage meters are shared; **feature gates** differ by tier.
 | GitHub, S3, Web Crawler connectors | — | — | — | Yes | Yes |
 | User Insights | — | — | — | Yes | Yes |
 | Two-factor authentication | Yes | Yes | Yes | Yes | Yes |
+| [Requests per minute](#rate-limits), per organization | 60 | 300 | 600 | 1,000 | 1,000 |
 | Org seat limit (members) | 1 | 3 | 3 | Unlimited | Unlimited |
 | Restricted members (per-tag access) | — | — | — | Yes | Yes |
 | Buy top-up credits | — | Yes | Yes | Yes | Contract |
@@ -221,9 +222,32 @@ Overrides can be applied per org in metadata (`featureOverrides`) for enterprise
 }
 ```
 
-- **429** — the API key's own request rate limit (500 requests per minute by default), not a plan quota. The response carries a `Retry-After` header and `{ "code": "RATE_LIMITED", "retryAfterSeconds": … }`.
+- **429** — too many requests this minute. See [Rate limits](#rate-limits).
 
 Coding-agent plugin session saves are the exception. When credits run out, the save is still accepted and the raw session trace is kept, but the turn isn't processed into memory or charged. The document's status shows failed. Those turns don't become memories after you top up.
+
+### Rate limits
+
+The hosted API limits requests per minute for the whole organization. All of its API keys and OAuth connections, including MCP, share one budget, so creating more keys doesn't raise it. Console use doesn't count.
+
+| Plan | Requests per minute |
+|---|---|
+| **Free** | 60 |
+| **Pro** | 300 |
+| **Max** | 600 |
+| **Scale**, **Enterprise** | 1,000 |
+
+Over the limit, requests return `429` until the next minute starts:
+
+```json
+{
+  "error": "Rate limit exceeded: your Free plan allows 60 requests per minute across your organization. Try again in 49 seconds, or upgrade to Pro for 300 requests per minute: https://console.supermemory.ai/billing/plans",
+  "code": "RATE_LIMITED",
+  "retryAfterSeconds": 49
+}
+```
+
+Wait for `retryAfterSeconds`, or the same value in the `Retry-After` header, then retry. Check the status and `code` rather than the message text. A [scoped key](/authentication#scoped-api-keys) can have a lower limit of its own. On Scale or Enterprise, contact [support@supermemory.com](mailto:support@supermemory.com) if you need a higher limit.
 
 ---
 
