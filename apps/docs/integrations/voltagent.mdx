@@ -45,8 +45,8 @@ const configWithMemory = withSupermemory({
     instructions: "You are a helpful assistant.",
     model: openai("gpt-4o"),
   },
-  namespace: "user-123",
   id: "conversation-123",
+  // No namespace: memory is scoped per user (the operation's userId)
 })
 
 const agent = new Agent(configWithMemory)
@@ -65,7 +65,6 @@ const result = await agent.generateText("What's my name?")
       instructions: "You are a helpful assistant.",
       model: openai("gpt-4o"),
     },
-    namespace: "user-123",
     id: "conversation-123",
     addMemory: "never",
   })
@@ -80,14 +79,14 @@ When integrated with VoltAgent, Supermemory hooks into two lifecycle events:
 
 Before each LLM call, Supermemory automatically:
 - Extracts the user's latest message
-- Searches for relevant memories scoped to the `namespace`
+- Searches for relevant memories scoped to the `namespace` if you set one, otherwise to the operation's `userId`
 - Appends retrieved memories to that user message, once per turn, leaving the system prompt untouched so prompt caching keeps working
 - Gives up after 3 seconds with no retries, so a slow API never holds the model call
 - Fetches the profile once per conversation and never refreshes it; newer facts come through each turn's search
 
 ### 2. Conversation saving (onEnd)
 
-After each agent response, the conversation is saved to Supermemory for future retrieval. This requires a `id` to be set.
+After each agent response, the conversation is saved to Supermemory for future retrieval. This requires a `id` to be set. Without a `namespace`, a request with no `userId` is skipped for both retrieval and saving.
 
 ## Memory modes
 
@@ -104,7 +103,6 @@ const configWithMemory = withSupermemory({
     instructions: "You are a helpful assistant.",
     model: openai("gpt-4o"),
   },
-  namespace: "user-123",
   id: "conversation-123",
   mode: "full",
 })
@@ -121,8 +119,9 @@ const configWithMemory = withSupermemory({
     model: openai("gpt-4o"),
   },
 
-  // Required
-  namespace: "user-123",        // User/project ID for scoping memories
+  // Optional: omit to scope memory per user (the operation's userId).
+  // Set it to use one literal namespace for everyone (shared mode).
+  // namespace: "team",
 
   // Memory behavior
   mode: "full",                    // "profile" | "query" | "full"
@@ -148,7 +147,7 @@ const configWithMemory = withSupermemory({
 | Parameter         | Type     | Default      | Description                                              |
 | ----------------- | -------- | ------------ | -------------------------------------------------------- |
 | `agentConfig`     | object   | **required** | VoltAgent agent configuration object                     |
-| `namespace`    | string   | **required** | User/project ID for scoping memories                     |
+| `namespace`    | string   | —            | Optional literal namespace (shared mode). If omitted, memory is scoped per user from the operation's `userId`; a request with no `userId` skips memory |
 | `mode`            | string   | `"profile"`  | Memory retrieval mode                                    |
 | `addMemory`       | string   | `"always"`   | Whether to save conversations after each response        |
 | `id`        | string   | **required** | Custom ID to group messages into a conversation          |

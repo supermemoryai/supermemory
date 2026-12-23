@@ -35,8 +35,18 @@ export type { RequestContext } from "@mastra/core/request-context"
  * Configuration options for the Supermemory Mastra processor.
  */
 export interface SupermemoryMastraOptions {
-	/** Namespace (e.g. user ID) for scoping memories. Required. */
-	namespace: string
+	/**
+	 * Namespace for scoping memories.
+	 *
+	 * When set, every request recalls from and saves to exactly this namespace, whoever the
+	 * user is. Use it for a per-user agent, or for a namespace users deliberately share (a team
+	 * or an org).
+	 *
+	 * When omitted, memory is scoped to the requesting user: the `mastra__resourceId`
+	 * RequestContext key, or `memory.resource` on the agent call. A request that names no user
+	 * gets no memory.
+	 */
+	namespace?: string
 	/** ID that groups messages into a single document for contextual memory generation. Required. */
 	id: string
 	/** Supermemory API key (falls back to SUPERMEMORY_API_KEY env var) */

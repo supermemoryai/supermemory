@@ -54,6 +54,14 @@ export {
 	replaceMemoryContext,
 } from "./memory-context"
 
+// Per-request user scope
+export {
+	requestId,
+	resolveRequestNamespace,
+	scopedConversationKey,
+	userNamespace,
+} from "./user-scope"
+
 // Per-turn memory placement
 export {
 	RECALL_TIMEOUT_MS,

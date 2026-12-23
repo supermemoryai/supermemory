@@ -19,6 +19,9 @@ import {
 	validateApiKey,
 	buildTurnRecall,
 	replaceMemoryContext,
+	requestId,
+	resolveRequestNamespace,
+	scopedConversationKey,
 	stripMemoryContext,
 	turnKey,
 	turnKeys,
@@ -33,7 +36,10 @@ import {
 	addConversation,
 	type ConversationMessage,
 } from "../conversations-client"
-import { MASTRA_THREAD_ID_KEY } from "@mastra/core/request-context"
+import {
+	MASTRA_RESOURCE_ID_KEY,
+	MASTRA_THREAD_ID_KEY,
+} from "@mastra/core/request-context"
 import type {
 	SupermemoryMastraOptions,
 	Processor,
@@ -41,6 +47,7 @@ import type {
 	ProcessInputResult,
 	ProcessOutputResultArgs,
 	MastraDBMessage,
+	MessageList,
 	RequestContext,
 } from "./types"
 
@@ -48,7 +55,8 @@ import type {
  * Internal context shared between input and output processors.
  */
 interface ProcessorContext {
-	namespace: string
+	/** Fixed namespace; when undefined, memory is scoped to the requesting user. */
+	namespace?: string
 	id: string
 	apiKey: string
 	baseUrl: string
@@ -81,8 +89,17 @@ function createProcessorContext(
 }
 
 /**
- * Gets the effective id from RequestContext (if provided) or falls back to context.
- * Per-request thread ID takes precedence to support dynamic per-conversation IDs in server setups.
+ * Where one request's memories live.
+ */
+interface RequestScope {
+	namespace: string
+	id: string
+}
+
+/**
+ * Gets the conversation id from RequestContext (if provided) or falls back to the configured
+ * id. A per-request thread ID takes precedence, to support per-conversation IDs in server
+ * setups.
  */
 function getEffectiveId(
 	ctx: ProcessorContext,
@@ -99,6 +116,53 @@ function getEffectiveId(
 	}
 	// Fall back to construction-time id
 	return ctx.id
+}
+
+/**
+ * Reads the requesting user and thread the way Mastra does: the reserved RequestContext keys
+ * first, then the resourceId and threadId the agent call was given (`memory.resource` and
+ * `memory.thread`), which Mastra keeps on the MessageList.
+ */
+function getRequestIds(
+	requestContext?: RequestContext,
+	messageList?: MessageList,
+): { resourceId?: string; threadId?: string } {
+	let resourceId = requestId(requestContext?.get(MASTRA_RESOURCE_ID_KEY))
+	let threadId = requestId(requestContext?.get(MASTRA_THREAD_ID_KEY))
+	if ((resourceId === undefined || threadId === undefined) && messageList) {
+		const memoryInfo =
+			typeof messageList.serialize === "function"
+				? messageList.serialize().memoryInfo
+				: undefined
+		resourceId ??= requestId(memoryInfo?.resourceId)
+		threadId ??= requestId(memoryInfo?.threadId)
+	}
+	return { resourceId, threadId }
+}
+
+/**
+ * Resolves the namespace and conversation id for one request, or undefined when the request
+ * should get no memory.
+ *
+ * With a configured `namespace`, nothing varies by user: the namespace is used as given and the
+ * conversation id is the RequestContext thread or the configured `id`. Without one, memory is
+ * scoped to the requesting user and their thread; a request that names no user is skipped.
+ */
+async function getRequestScope(
+	ctx: ProcessorContext,
+	requestContext?: RequestContext,
+	messageList?: MessageList,
+): Promise<RequestScope | undefined> {
+	if (ctx.namespace !== undefined) {
+		return {
+			namespace: ctx.namespace,
+			id: getEffectiveId(ctx, requestContext),
+		}
+	}
+	const { resourceId, threadId } = getRequestIds(requestContext, messageList)
+	const namespace = await resolveRequestNamespace({ userId: resourceId })
+	if (namespace === undefined) return undefined
+	return { namespace, id: threadId ?? ctx.id }
 }
 
 const messageText = (message: MastraDBMessage): string => {
@@ -192,12 +256,19 @@ export class SupermemoryInputProcessor implements Processor {
 			role: message.role,
 			text: messageText(message),
 		}))
-		const memory = this.turns.for(getEffectiveId(this.ctx, requestContext))
+		const scope = await getRequestScope(this.ctx, requestContext, messageList)
+		if (!scope) {
+			this.ctx.logger.debug("No user for this request; skipping memory")
+			return messageList
+		}
+		const memory = this.turns.for(
+			scopedConversationKey(scope.namespace, scope.id),
+		)
 		const query = turnKey(messageText(latest))
 		await memory.recall(
 			keys.get(latest) as string,
 			buildTurnRecall({
-				namespace: this.ctx.namespace,
+				namespace: scope.namespace,
 				query,
 				mode: this.ctx.mode,
 				baseUrl: this.ctx.baseUrl,
@@ -292,9 +363,13 @@ export class SupermemoryOutputProcessor implements Processor {
 			return messages
 		}
 
-		const effectiveId = getEffectiveId(this.ctx, requestContext)
-
 		try {
+			const scope = await getRequestScope(this.ctx, requestContext, messageList)
+			if (!scope) {
+				this.ctx.logger.debug("No user for this request; skipping save")
+				return messages
+			}
+
 			const input = messageList.getPersisted.input.db()
 			const lastReply = input.map((msg) => msg.role).lastIndexOf("assistant")
 			const conversationMessages = this.convertToConversationMessages([
@@ -308,17 +383,17 @@ export class SupermemoryOutputProcessor implements Processor {
 			}
 
 			const response = await addConversation({
-				id: effectiveId,
+				id: scope.id,
 				messages: conversationMessages,
-				namespace: this.ctx.namespace,
+				namespace: scope.namespace,
 				apiKey: this.ctx.apiKey,
 				baseUrl: this.ctx.baseUrl,
 				source: "tools-mastra",
 			})
 
 			this.ctx.logger.info("Conversation saved successfully", {
-				namespace: this.ctx.namespace,
-				id: effectiveId,
+				namespace: scope.namespace,
+				id: scope.id,
 				messageCount: conversationMessages.length,
 				responseId: response.id,
 			})
@@ -372,7 +447,7 @@ export class SupermemoryOutputProcessor implements Processor {
 /**
  * Creates a Supermemory input processor for memory injection.
  *
- * @param options - Configuration options including required namespace and id
+ * @param options - Configuration options: the required id, and an optional namespace (omit it to scope memory to each request's user)
  * @returns Configured SupermemoryInputProcessor instance
  *
  * @example
@@ -405,7 +480,7 @@ export function createSupermemoryProcessor(
 /**
  * Creates a Supermemory output processor for saving conversations.
  *
- * @param options - Configuration options including required namespace and id
+ * @param options - Configuration options: the required id, and an optional namespace (omit it to scope memory to each request's user)
  * @returns Configured SupermemoryOutputProcessor instance
  *
  * @example

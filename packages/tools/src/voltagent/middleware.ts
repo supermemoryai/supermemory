@@ -24,6 +24,8 @@ import {
 	withTurnMemory,
 	wrapMemoryContext,
 	TurnMemoryByConversation,
+	resolveRequestNamespace,
+	scopedConversationKey,
 	type Logger,
 	type MemoryMode,
 	type ProfileStructure,
@@ -47,7 +49,8 @@ import type {
 export interface SupermemoryMiddlewareContext {
 	client: Supermemory
 	logger: Logger
-	namespace: string
+	/** Fixed namespace; when undefined, memory is scoped to the requesting user. */
+	namespace?: string
 	id: string
 	mode: MemoryMode
 	addMemory: "always" | "never"
@@ -70,7 +73,7 @@ export interface SupermemoryMiddlewareContext {
  * Creates a Supermemory middleware context.
  */
 export const createSupermemoryContext = (
-	namespace: string,
+	namespace: string | undefined,
 	options: SupermemoryVoltAgent,
 ): SupermemoryMiddlewareContext => {
 	const apiKey = options.apiKey ?? process.env.SUPERMEMORY_API_KEY
@@ -189,6 +192,7 @@ const withMessageMemory = (
 
 const searchWithAdvancedOptions = async (
 	ctx: SupermemoryMiddlewareContext,
+	namespace: string,
 	queryText: string,
 	mode: MemoryMode,
 	profile: Promise<ProfileStructure["profile"]> | undefined,
@@ -210,7 +214,7 @@ const searchWithAdvancedOptions = async (
 	if (ctx.include !== undefined) searchParams.include = ctx.include
 
 	const [response, profileData] = await Promise.all([
-		ctx.client.search(ctx.namespace, searchParams, {
+		ctx.client.search(namespace, searchParams, {
 			maxRetries: 0,
 			abortSignal: signal,
 		}),
@@ -265,6 +269,7 @@ const searchWithAdvancedOptions = async (
 
 const recallTurn = (
 	ctx: SupermemoryMiddlewareContext,
+	namespace: string,
 	queryText: string,
 ): TurnRecallFetcher => {
 	const useAdvancedSearch =
@@ -276,7 +281,7 @@ const recallTurn = (
 		ctx.include !== undefined ||
 		ctx.searchMode !== undefined
 	return buildTurnRecall({
-		namespace: ctx.namespace,
+		namespace,
 		query: queryText,
 		mode: ctx.mode,
 		baseUrl: ctx.normalizedBaseUrl,
@@ -286,7 +291,14 @@ const recallTurn = (
 		promptTemplate: ctx.promptTemplate,
 		...(useAdvancedSearch && {
 			search: (profile, signal) =>
-				searchWithAdvancedOptions(ctx, queryText, ctx.mode, profile, signal),
+				searchWithAdvancedOptions(
+					ctx,
+					namespace,
+					queryText,
+					ctx.mode,
+					profile,
+					signal,
+				),
 		}),
 	})
 }
@@ -300,12 +312,16 @@ const recallTurn = (
  * @param messages - VoltAgent messages to enhance
  * @param ctx - Supermemory middleware context
  * @param conversationId - Conversation whose memories to reuse (default: ctx.id)
+ * @param namespace - Namespace to recall from (default: ctx.namespace)
  */
 export const enhanceMessagesWithMemories = async (
 	messages: VoltAgentMessage[],
 	ctx: SupermemoryMiddlewareContext,
 	conversationId: string = ctx.id,
+	namespace: string | undefined = ctx.namespace,
 ): Promise<VoltAgentMessage[]> => {
+	if (namespace === undefined) return messages
+
 	const latest = messages.filter((message) => message.role === "user").at(-1)
 	if (!latest) return messages
 
@@ -329,9 +345,12 @@ export const enhanceMessagesWithMemories = async (
 		role: message.role,
 		text: getMessageText(message),
 	}))
-	const memory = ctx.turns.for(conversationId)
+	const memory = ctx.turns.for(scopedConversationKey(namespace, conversationId))
 	const query = turnKey(getMessageText(latest))
-	await memory.recall(keys.get(latest) as string, recallTurn(ctx, query))
+	await memory.recall(
+		keys.get(latest) as string,
+		recallTurn(ctx, namespace, query),
+	)
 
 	const blocks = await Promise.all(
 		messages.map((message) => {
@@ -447,13 +466,29 @@ const convertToConversationMessages = (
 }
 
 /**
+ * Resolves the namespace for one VoltAgent operation: the requesting user's (the operation's
+ * `userId`), or the configured namespace when there is one. Undefined means the operation
+ * names no user and has no configured namespace, so it gets no memory.
+ */
+export const resolveOperationNamespace = (
+	ctx: SupermemoryMiddlewareContext,
+	userId: unknown,
+): Promise<string | undefined> =>
+	resolveRequestNamespace({ namespace: ctx.namespace, userId })
+
+/**
  * Saves conversation to Supermemory.
+ *
+ * @param namespace - Namespace to save into (default: ctx.namespace); nothing is saved without one
+ * @param conversationId - Document id that groups the conversation (default: ctx.id)
  */
 export const saveConversation = async (
 	messages: VoltAgentMessage[],
 	ctx: SupermemoryMiddlewareContext,
+	namespace: string | undefined = ctx.namespace,
+	conversationId: string = ctx.id,
 ): Promise<void> => {
-	if (ctx.addMemory !== "always") {
+	if (ctx.addMemory !== "always" || namespace === undefined) {
 		return
 	}
 
@@ -466,9 +501,9 @@ export const saveConversation = async (
 		}
 
 		const response = await addConversation({
-			id: ctx.id,
+			id: conversationId,
 			messages: conversationMessages,
-			namespace: ctx.namespace,
+			namespace,
 			metadata: ctx.metadata,
 			supportingContext: ctx.supportingContext,
 			apiKey: ctx.apiKey,
@@ -477,8 +512,8 @@ export const saveConversation = async (
 		})
 
 		ctx.logger.info("Conversation saved successfully", {
-			namespace: ctx.namespace,
-			id: ctx.id,
+			namespace,
+			id: conversationId,
 			messageCount: conversationMessages.length,
 			responseId: response.id,
 			metadata: ctx.metadata,
