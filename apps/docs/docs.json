@@ -561,6 +561,7 @@
 									"integrations/codex",
 									"integrations/opencode",
 									"integrations/cursor",
+									"integrations/ibm-bob",
 									"integrations/grok-bot"
 								]
 							}

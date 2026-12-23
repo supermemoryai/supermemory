@@ -225,6 +225,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Codex](https://supermemory.ai/docs/integrations/codex.md): codex-supermemory gives the OpenAI Codex CLI memory: hooks recall context and capture completed turns, and MCP tools search, save, list and forget.
 - [OpenCode](https://supermemory.ai/docs/integrations/opencode.md): The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one bunx command, then sign in from your browser.
 - [Cursor](https://supermemory.ai/docs/integrations/cursor.md): The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it with /add-plugin or the Marketplace.
+- [IBM Bob](https://supermemory.ai/docs/integrations/ibm-bob.md): The Supermemory plugin gives IBM Bob project memory across tasks. Install it with one npx command, then sign in from your browser.
 - [Grok Bot](https://supermemory.ai/docs/integrations/grok-bot.md): Supermemory for Grok Bot: persistent memory for your Grok Bots
 
 ## SMFS (filesystem memory)

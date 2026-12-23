@@ -1,0 +1,131 @@
+---
+title: "IBM Bob"
+sidebarTitle: "IBM Bob"
+description: "The Supermemory plugin gives IBM Bob project memory across tasks. Install it with one npx command, then sign in from your browser."
+icon: "/icons/hugeicons/command-line.svg"
+---
+
+[bob-supermemory](https://github.com/supermemoryai/bob-supermemory) is a plugin for [Bob Shell](https://bob.ibm.com/docs/shell) that gives your agent memory across tasks. Tell Bob about a decision, start a new task with `/clear`, and ask about it later.
+
+## Install the plugin
+
+> **Requires Bob Shell 2.1+ and Node.js 24+** on your PATH.
+
+```bash
+npx supermemory@latest plugin --only bob
+```
+
+The installer copies the plugin to `~/.bob/plugins/supermemory`. Restart `bob chat` in a project folder you trust to load it.
+
+If the command says `bob` is an unknown plugin, `npx` is running an old CLI. IBM Bob needs CLI 5.1.7 or later.
+
+## Authenticate
+
+The installer opens a browser login. If you skip it, the plugin opens the login when your next Bob session starts. The sign-in is saved to `~/.supermemory-bob/credentials.json`.
+
+To use an API key instead, create one on the [API Keys](https://console.supermemory.ai/keys) page and set it in the environment that starts Bob:
+
+```bash
+export SUPERMEMORY_BOB_API_KEY="sm_..."
+```
+
+`SUPERMEMORY_BOB_API_KEY` takes precedence, then `SUPERMEMORY_API_KEY`, then the saved browser login. In Bob, type `$supermemory:status` to check the connection.
+
+## How it works
+
+Once installed, the plugin runs automatically:
+
+- **Session context**: when a session starts, the profile for this project is loaded into context.
+- **Recall**: before Bob sees each prompt, the plugin searches Supermemory and adds the matches it hasn't already added this session. It skips prompts under 12 characters and ones that start with `/`, `!` or `#`.
+- **Auto-capture**: after each Bob response, the new conversation text is saved in the background. A new fact can take a moment to appear.
+- **Shared repo memory**: clones of the same Git repository share one namespace, based on the `origin` remote, with the [Claude Code](/integrations/claude-code), [Codex](/integrations/codex), [OpenCode](/integrations/opencode) and [Cursor](/integrations/cursor) plugins.
+- **MCP tools**: Bob can search, save and manage memories through the Supermemory MCP server. Read-only tools run without a separate prompt.
+- **Skipped sessions**: headless runs (`bob run`) and subagents don't use memory unless you turn them on.
+
+Information that came from Supermemory is marked with ◪.
+
+### Private text
+
+Common credentials are filtered out before search and saving. Wrap a whole message in `<private>...</private>` to skip recall and saving for that turn. In a mixed message, only the wrapped text is redacted. Bob itself still sees the full message.
+
+## Skills
+
+Type `$` in Bob and search for `supermemory`.
+
+| Skill | Description |
+| --- | --- |
+| `$supermemory:status` | Check sign-in, the active namespace, and API and MCP access |
+| `$supermemory:login` | Sign in or reconnect from the browser |
+| `$supermemory:logout` | Clear the saved login. Unset any API key variables separately |
+| `$supermemory:index` | Read the project and save its structure and conventions |
+| `$supermemory:context-gatherer` | Summarize past decisions and open work before a large task |
+| `$supermemory:allow-scope` | Approve a different namespace requested by the project's config |
+
+## Configuration
+
+### Environment variables
+
+```bash
+SUPERMEMORY_BOB_API_KEY=sm_...       # Optional: browser login is used when unset
+SUPERMEMORY_API_URL=...              # Optional: override the REST API base URL
+SUPERMEMORY_MCP_URL=...              # Required for MCP tools when the API URL isn't an api.* host
+SUPERMEMORY_REPO_TAG=...             # Optional: override the project namespace
+SUPERMEMORY_CAPTURE_HEADLESS=true    # Optional: use memory in bob run
+SUPERMEMORY_DEBUG=true               # Optional: enable debug logging
+```
+
+### Global settings
+
+Create `~/.supermemory-bob/settings.json`:
+
+```json
+{
+  "maxProfileItems": 5,
+  "captureHeadless": false
+}
+```
+
+| Option | Description |
+| --- | --- |
+| `maxProfileItems` | Max items from each part of the profile, static and dynamic (default: 5) |
+| `recallDirective` | Your own instruction for when to search. Replaces automatic recall |
+| `captureSubagents` | Use memory in subagents (default: false) |
+| `captureHeadless` | Use memory in `bob run` (default: false) |
+| `captureOrchestrated` | Use memory in Conductor and Vibe Kanban sessions (default: true) |
+| `dedupeOpeningPrompt` | Don't save the same long opening prompt again (default: true) |
+| `dedupeRecallQueries` | Reuse recent results for the same query (default: true) |
+
+### Project config
+
+To use a different namespace for a project, create `.bob/.supermemory/config.json`:
+
+```json
+{
+  "namespace": "my-team-project"
+}
+```
+
+If this file sets no namespace, Bob uses the one in the repo's Claude Code config, `.claude/.supermemory-claude/config.json`.
+
+A namespace set in either file stays off until you approve it with `$supermemory:allow-scope`, so a cloned repo can't read another project's memories. `apiKey` and `baseUrl` are ignored in `.bob/.supermemory/config.json`.
+
+## Update or uninstall
+
+```bash
+npx supermemory@latest plugin update --only bob
+npx supermemory@latest plugin uninstall --only bob
+```
+
+Uninstalling keeps your saved login and your memories in Supermemory.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="GitHub repository" icon="/images/github-icon.svg" href="https://github.com/supermemoryai/bob-supermemory">
+    Source code, issues, and troubleshooting.
+  </Card>
+
+  <Card title="Claude Code plugin" icon="/images/claude-code-icon.svg" href="/integrations/claude-code">
+    Memory for your Claude Code sessions.
+  </Card>
+</CardGroup>
