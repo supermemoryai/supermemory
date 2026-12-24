@@ -416,6 +416,77 @@ class TestMemoryOperationsUnit:
             )
 
 
+class TestToolCallArguments:
+    """execute_tool_call parses the model's JSON arguments before running a tool."""
+
+    @staticmethod
+    def _tool_call(name: str, arguments: str) -> ChatCompletionMessageToolCall:
+        return ChatCompletionMessageToolCall(
+            id="call_1",
+            type="function",
+            function={"name": name, "arguments": arguments},
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("arguments", ["", "   ", "{}"])
+    async def test_runs_get_profile_without_arguments(self, arguments: str):
+        """get_profile has no required parameters, so blank arguments mean no arguments."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.profile = AsyncMock(return_value=SimpleNamespace(profile=None))
+
+        result = json.loads(
+            await tools.execute_tool_call(self._tool_call("get_profile", arguments))
+        )
+
+        assert result["success"] is True
+        tools.client.profile.assert_awaited_once_with("unit-ns")
+
+    @pytest.mark.asyncio
+    async def test_runs_document_list_without_arguments(self):
+        """document_list falls back to its default limit when arguments are blank."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.list = AsyncMock(
+            return_value=SimpleNamespace(documents=[], pagination={"currentPage": 1})
+        )
+
+        result = json.loads(
+            await tools.execute_tool_call(self._tool_call("document_list", ""))
+        )
+
+        assert result["success"] is True
+        tools.client.list.assert_awaited_once_with("unit-ns", "documents", limit=10)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("name", "arguments"),
+        [
+            ("search_memories", ""),
+            ("add_memory", ""),
+            ("document_delete", ""),
+            ("get_profile", "null"),
+            ("get_profile", "[]"),
+            ("get_profile", "{not json"),
+        ],
+    )
+    async def test_rejects_missing_or_malformed_arguments(
+        self, name: str, arguments: str
+    ):
+        """Blank arguments still fail for tools with required parameters."""
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+
+        result = json.loads(
+            await tools.execute_tool_call(self._tool_call(name, arguments))
+        )
+
+        assert result == {"success": False, "error": "Invalid tool arguments"}
+
+
 class TestNamespaceAliases:
     """Deprecated project_id and container_tags map onto one namespace."""
 
