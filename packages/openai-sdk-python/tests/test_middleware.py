@@ -1798,3 +1798,24 @@ class TestCacheSafeTurns:
             "x-sm-source": "openai-python",
             "x-sm-plugin-version": version("supermemory-openai-sdk"),
         }
+
+
+def test_capture_does_not_save_recalled_text_when_replaying_content_parts():
+    from importlib.metadata import version
+    from secrets import token_hex
+
+    from supermemory_openai.middleware import _with_memory_block
+
+    question = "Which version of the OpenAI SDK is installed?"
+    user = {"role": "user", "content": [{"type": "text", "text": question}]}
+    replay = _with_memory_block(user, version("openai"))
+    options = OpenAIMiddlewareOptions(
+        namespace="openai", custom_id="versions", api_key=token_hex()
+    )
+    with OpenAI(api_key=token_hex()) as client:
+        wrapped = with_supermemory(client, options)
+        assert wrapped._capture_request([replay], None) == (
+            f"User: {question}",
+            "conversation:versions",
+        )
+    assert len(replay["content"]) == 2
