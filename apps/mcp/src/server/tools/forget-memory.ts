@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { SupersededMemory } from "../client"
 import { optionalNamespaceSchema } from "../namespace"
 import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
@@ -37,11 +38,28 @@ function forgetResult(
 	}
 }
 
+// Cached released schemas reject new keys, so the latest ID travels in the error text.
+function supersededError({ latestMemoryId }: SupersededMemory) {
+	return latestMemoryId
+		? `a newer version of this memory exists; latest memory ID: ${latestMemoryId}`
+		: "a newer version replaced this memory, and no version of it is live now"
+}
+
 async function forgetIds(deps: ToolDeps, namespace: string, ids: string[]) {
 	const result = await deps.getClient(namespace).forgetByIds(ids)
+	const supersededErrors = new Map(
+		result.superseded.map((memory) => [memory.id, supersededError(memory)]),
+	)
+	const errors = result.errors.map(({ id, error }) => ({
+		id,
+		error: supersededErrors.get(id) ?? error,
+	}))
 	const lines = result.forgotten.map((m) => `- ${m.id}: "${m.memory}"`)
-	for (const e of result.errors)
-		lines.push(`- ${e.id}: not forgotten (${e.error})`)
+	for (const e of errors) lines.push(`- ${e.id}: not forgotten (${e.error})`)
+	if (result.superseded.some((memory) => memory.latestMemoryId))
+		lines.push(
+			"To forget the current version, call forget_memory with the latest memory ID.",
+		)
 	const count = result.forgotten.length
 	const head =
 		count > 0
@@ -54,7 +72,7 @@ async function forgetIds(deps: ToolDeps, namespace: string, ids: string[]) {
 		{
 			id: result.forgotten[0]?.id,
 			forgotten: result.forgotten,
-			errors: result.errors,
+			errors,
 		},
 	)
 }

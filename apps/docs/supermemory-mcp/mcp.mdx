@@ -89,6 +89,8 @@ Complete results return the same structured fields as before these arguments exi
 
 `forget_memory` also accepts `content` instead of IDs. It searches memories only and forgets an exact text match among the closest five candidates; otherwise it deletes nothing and returns any candidates with their IDs. Forgetting a memory does not delete its source document, so the original passage can still be returned.
 
+Only the latest version of a memory can be forgotten. If a memory was updated after you got its ID, `forget_memory` leaves it unchanged and returns the latest memory ID in `message` and in that ID's entry in `errors`. Call it again with the latest ID to forget the current version.
+
 Space-aware tools use the active space unless you pass `namespace`. `add_memory` only adds information, so it is annotated as non-destructive; `forget_memory` is the only tool that removes memories and carries the destructive annotation. The deprecated `containerTag` input remains supported for existing clients.
 
 If the content is already final, the assistant should use `add_memory`. If you want to review, edit, or choose a space before saving, it should open the `guided-save` widget instead.
