@@ -37,6 +37,10 @@ export async function fetchSession(
 		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 	})
 
+	if (response.status === 429) {
+		await discardBody(response)
+		throw new SessionRateLimited(response.headers.get("Retry-After"))
+	}
 	if (!response.ok) {
 		throw Object.assign(
 			new Error(`Session request failed with status ${response.status}`),
@@ -60,6 +64,12 @@ const API_KEY_CACHE_TTL_MS = 60_000
 const API_KEY_CACHE_MAX_ENTRIES = 1000
 
 const apiKeyCache = new Map<string, { user: AuthUser; expiresAt: number }>()
+
+export class SessionRateLimited extends Error {
+	constructor(readonly retryAfter: string | null) {
+		super("Session rate limit exceeded")
+	}
+}
 
 export function isApiKey(token: string): boolean {
 	return API_KEY_PATTERN.test(token)
@@ -132,6 +142,7 @@ export async function validateApiKey(
 		})
 		return user
 	} catch (error) {
+		if (error instanceof SessionRateLimited) throw error
 		const transient = transientAuthErrorFor(error)
 		if (transient) {
 			console.error(
@@ -159,8 +170,16 @@ const REFUSAL_CODES = new Set(["grant_revoked", "not_org_member"])
 type GrantAnswer =
 	| { active: false }
 	| { active: true; verifiedAt: number; recheckAt: number }
-type GrantCheck = { askedAt: number; refused?: boolean; unanswered?: boolean }
-type GrantReply = { answer: boolean | null; bodyRead?: Promise<void> }
+type GrantCheck = {
+	askedAt: number
+	refused?: boolean
+	unanswered?: boolean
+	limited?: SessionRateLimited
+}
+type GrantReply = {
+	answer: boolean | null | SessionRateLimited
+	bodyRead?: Promise<void>
+}
 
 const grantCache = new Map<string, GrantAnswer>()
 const grantChecks = new Map<string, GrantCheck>()
@@ -198,6 +217,12 @@ async function askGrantState(
 				return { answer: false }
 		} else {
 			bodyRead = discardBody(response)
+			if (response.status === 429) {
+				return {
+					answer: new SessionRateLimited(response.headers.get("Retry-After")),
+					bodyRead,
+				}
+			}
 			if (response.ok) return { answer: true, bodyRead }
 		}
 		console.warn(
@@ -226,12 +251,15 @@ function settleGrantCheck(
 	key: string,
 	cached: GrantAnswer | undefined,
 	check: GrantCheck,
-	answer: boolean | null,
+	answer: GrantReply["answer"],
 ): boolean {
 	const known = grantCache.get(key) ?? cached
 	let entry = known
 	if (answer === false || check.refused) {
 		entry = { active: false }
+	} else if (answer instanceof SessionRateLimited) {
+		check.limited = answer
+		throw answer
 	} else if (answer) {
 		const recheckAt = check.askedAt + GRANT_CACHE_TTL_MS
 		entry = { active: true, verifiedAt: check.askedAt, recheckAt }
@@ -274,6 +302,7 @@ async function isGrantActive(token: string, apiUrl: string): Promise<boolean> {
 		const now = Date.now()
 		const cached = grantCache.get(key)
 		if (cached && !cached.active) return false
+		if (joined?.limited) throw joined.limited
 		if (
 			cached &&
 			now < cached.recheckAt &&

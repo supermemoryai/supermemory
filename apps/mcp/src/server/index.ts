@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono"
 import { cors } from "hono/cors"
 import {
 	isApiKey,
+	SessionRateLimited,
 	TransientAuthError,
 	validateApiKey,
 	validateOAuthToken,
@@ -132,6 +133,7 @@ function authInfoFor(
 type AuthResolution =
 	| { ok: true; user: AuthUser }
 	| { ok: false; reason: "invalid" }
+	| { ok: false; reason: "limited"; retryAfter: string | null }
 	| { ok: false; reason: "transient" }
 
 // Keeps a transient upstream failure distinct from an invalid token.
@@ -146,6 +148,9 @@ async function resolveAuthUser(
 			: await validateOAuthToken(token, apiUrl, mcpResource)
 		return user ? { ok: true, user } : { ok: false, reason: "invalid" }
 	} catch (error) {
+		if (error instanceof SessionRateLimited) {
+			return { ok: false, reason: "limited", retryAfter: error.retryAfter }
+		}
 		if (error instanceof TransientAuthError) {
 			return { ok: false, reason: "transient" }
 		}
@@ -207,6 +212,21 @@ async function handleMcpRequest(
 	if (!token) return unauthorizedResponse(resourceMetadataUrl)
 
 	const resolved = await resolveAuthUser(token, apiUrl, mcpResource)
+	if (!resolved.ok && resolved.reason === "limited") {
+		return Response.json(
+			{
+				jsonrpc: "2.0",
+				error: { code: -32001, message: "Rate limit exceeded" },
+				id: null,
+			},
+			{
+				status: 429,
+				headers: resolved.retryAfter
+					? { "Retry-After": resolved.retryAfter }
+					: {},
+			},
+		)
+	}
 	if (!resolved.ok && resolved.reason === "transient") {
 		return Response.json(
 			{

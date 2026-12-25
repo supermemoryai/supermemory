@@ -65,6 +65,8 @@ const response = await client.chat.completions.create({
 })
 ```
 
+The Chat Completions and Responses `parse()`, `stream()` and `runTools()` helpers also recall and save memories (from `@supermemory/tools` 3.3.2). A helper's turn is saved only after it succeeds.
+
 ### Configuration options
 
 ```typescript
