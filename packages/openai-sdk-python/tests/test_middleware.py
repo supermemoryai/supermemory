@@ -1789,6 +1789,80 @@ class TestCacheSafeTurns:
         assert saved_at_stop == ["User: Weather?\n\nAssistant: It is sunny."]
         assert uploads == saved_at_stop
 
+    def test_sync_saves_land_in_turn_order(self, mock_openai_client):
+        # Both saves overwrite the same conversation document, so the older
+        # transcript must not land after the newer one.
+        release_first = threading.Event()
+        started: list[str] = []
+        completed: list[str] = []
+
+        async def add_memory(client, namespace, content, custom_id, logger):
+            started.append(content)
+            if "first" in content and "second" not in content:
+                await asyncio.to_thread(release_first.wait, 5)
+            completed.append(content)
+
+        with patch(
+            "supermemory_openai.middleware.add_memory_tool", new=add_memory
+        ):
+            wrapped = self._wrap(mock_openai_client, add_memory="always")
+            wrapped._capture_sync([{"role": "user", "content": "first"}], "one")
+            wrapped._capture_sync(
+                [
+                    {"role": "user", "content": "first"},
+                    {"role": "assistant", "content": "one"},
+                    {"role": "user", "content": "second"},
+                ],
+                "two",
+            )
+            # Give an unordered second save every chance to overtake.
+            deadline = time.monotonic() + 0.5
+            while time.monotonic() < deadline and len(started) < 2:
+                time.sleep(0.01)
+            assert len(started) == 1
+            assert completed == []
+            release_first.set()
+            wrapped.wait_for_background_captures()
+
+        assert len(completed) == 2
+        assert "second" not in completed[0]
+        assert "second" in completed[1]
+
+    @pytest.mark.asyncio
+    async def test_async_saves_land_in_turn_order(self, mock_async_openai_client):
+        release_first = asyncio.Event()
+        started: list[str] = []
+        completed: list[str] = []
+
+        async def add_memory(client, namespace, content, custom_id, logger):
+            started.append(content)
+            if "first" in content and "second" not in content:
+                await release_first.wait()
+            completed.append(content)
+
+        with patch(
+            "supermemory_openai.middleware.add_memory_tool", new=add_memory
+        ):
+            wrapped = self._wrap(mock_async_openai_client, add_memory="always")
+            wrapped._capture_async([{"role": "user", "content": "first"}], "one")
+            wrapped._capture_async(
+                [
+                    {"role": "user", "content": "first"},
+                    {"role": "assistant", "content": "one"},
+                    {"role": "user", "content": "second"},
+                ],
+                "two",
+            )
+            await asyncio.sleep(0.1)
+            assert len(started) == 1
+            assert completed == []
+            release_first.set()
+            await wrapped.wait_for_background_tasks()
+
+        assert len(completed) == 2
+        assert "second" not in completed[0]
+        assert "second" in completed[1]
+
     def test_supermemory_requests_identify_the_plugin(self):
         from importlib.metadata import version
 

@@ -642,6 +642,11 @@ class SupermemoryOpenAIWrapper:
 
         self._background_tasks: set[asyncio.Task] = set()
         self._capture_threads: set[threading.Thread] = set()
+        # Saves of one conversation overwrite the same document, so they must
+        # land in turn order: each save waits for the previous one.
+        self._capture_lock = threading.Lock()
+        self._last_capture_thread: Optional[threading.Thread] = None
+        self._last_capture_task: Optional["asyncio.Task[None]"] = None
         self._conversation = _ConversationMemory()
 
         if not hasattr(supermemory, "Supermemory"):
@@ -1102,15 +1107,27 @@ class SupermemoryOpenAIWrapper:
         capture = self._capture_request(messages, reply)
         if capture is None:
             return
-        task = asyncio.create_task(
-            add_memory_tool(
+        previous = self._last_capture_task
+        if (
+            previous is not None
+            and previous.get_loop() is not asyncio.get_running_loop()
+        ):
+            previous = None
+
+        async def save_in_order() -> None:
+            if previous is not None:
+                # A failed or cancelled earlier save must not block this one.
+                await asyncio.wait({previous})
+            await add_memory_tool(
                 self._supermemory_client,
                 self._namespace,
                 capture[0],
                 capture[1],
                 self._logger,
             )
-        )
+
+        task = asyncio.create_task(save_in_order())
+        self._last_capture_task = task
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
         task.add_done_callback(self._log_capture_task)
@@ -1141,22 +1158,33 @@ class SupermemoryOpenAIWrapper:
             self._logger,
         )
 
-        def run() -> None:
-            try:
-                asyncio.run(coroutine)
-            except Exception as error:
-                self._logger.warn(
-                    "Background memory storage failed",
-                    {"error": str(error), "type": type(error).__name__},
-                )
-            finally:
-                self._capture_threads.discard(thread)
-                _PENDING_CAPTURES.discard(thread)
+        # Chain onto the previous save under the lock, and start the thread
+        # before releasing it, so a later save always joins a started thread
+        # and the saves land in the order their turns finished.
+        with self._capture_lock:
+            previous = self._last_capture_thread
 
-        thread = threading.Thread(target=run, name="supermemory-capture", daemon=True)
-        self._capture_threads.add(thread)
-        _PENDING_CAPTURES.add(thread)
-        thread.start()
+            def run() -> None:
+                try:
+                    if previous is not None:
+                        previous.join()
+                    asyncio.run(coroutine)
+                except Exception as error:
+                    self._logger.warn(
+                        "Background memory storage failed",
+                        {"error": str(error), "type": type(error).__name__},
+                    )
+                finally:
+                    self._capture_threads.discard(thread)
+                    _PENDING_CAPTURES.discard(thread)
+
+            thread = threading.Thread(
+                target=run, name="supermemory-capture", daemon=True
+            )
+            self._last_capture_thread = thread
+            self._capture_threads.add(thread)
+            _PENDING_CAPTURES.add(thread)
+            thread.start()
 
     def wait_for_background_captures(self, timeout: float = EXIT_WAIT_SECONDS) -> None:
         """Wait for pending saves made by a sync client.
