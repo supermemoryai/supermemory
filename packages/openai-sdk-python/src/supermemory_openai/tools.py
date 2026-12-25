@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 import warnings
+from datetime import datetime
 from typing import Any, Dict, List, Optional, TypedDict
 
 import supermemory
@@ -410,6 +411,10 @@ def _model_to_dict(value: Any) -> Dict[str, object]:
     raise TypeError(f"Unsupported SDK response type: {type(value).__name__}")
 
 
+def _json_default(value: object) -> str:
+    return value.isoformat() if isinstance(value, datetime) else str(value)
+
+
 def _all_tool_definitions() -> List[ChatCompletionFunctionToolParam]:
     return [
         {"type": "function", "function": MEMORY_TOOL_SCHEMAS[name]}
@@ -481,7 +486,10 @@ class SupermemoryTools:
             if set(args) - set(properties) or required_names - set(args):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
-            result = await handler(**args)
+            try:
+                return json.dumps(await handler(**args), default=_json_default)
+            except Exception as error:
+                result = {"success": False, "error": f"Tool call failed: {error}"}
 
         return json.dumps(result)
 
