@@ -464,8 +464,9 @@ class SupermemoryTools:
             }
         else:
             try:
-                args = json.loads(tool_call.function.arguments)
-            except (json.JSONDecodeError, TypeError):
+                # Models can send blank arguments for a tool called without any.
+                args = json.loads((tool_call.function.arguments or "").strip() or "{}")
+            except (json.JSONDecodeError, TypeError, AttributeError):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
             if not isinstance(args, dict):
