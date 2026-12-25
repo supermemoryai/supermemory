@@ -68,7 +68,7 @@ export function register(deps: ToolDeps) {
 				}
 
 				return {
-					content: [textContent(formatDocumentsList(data))],
+					content: [textContent(formatDocumentsList(structuredContent))],
 					structuredContent,
 				}
 			} catch (error) {
