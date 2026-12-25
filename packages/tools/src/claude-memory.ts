@@ -381,13 +381,14 @@ export class ClaudeMemoryTool {
 
 			const originalContent = readResult.document.content
 
+			const maxMatches = 100
 			const matchingLines = new Set<number>()
 			let matches = 0
 			let line = 1
 			let scanned = 0
 			for (
 				let index = originalContent.indexOf(oldStr);
-				index !== -1;
+				index !== -1 && matches < maxMatches;
 				index = originalContent.indexOf(oldStr, index + 1)
 			) {
 				line += originalContent.slice(scanned, index).split("\n").length - 1
@@ -398,7 +399,7 @@ export class ClaudeMemoryTool {
 			if (matches > 1) {
 				return {
 					success: false,
-					error: `No replacement was performed. Multiple occurrences of old_str "${oldStr}" in lines: ${[...matchingLines].join(", ")}. Please ensure it is unique`,
+					error: `No replacement was performed. Multiple occurrences of old_str "${oldStr}" in lines: ${[...matchingLines].join(", ")}${matches === maxMatches ? " and possibly more" : ""}. Please ensure it is unique`,
 				}
 			}
 
