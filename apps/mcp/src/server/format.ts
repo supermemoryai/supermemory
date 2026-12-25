@@ -151,9 +151,6 @@ export function formatMemoryEntriesList(
 			)
 		}
 		lines.push(`  ${details.join(" | ")}`)
-		if (entry.documentIds && entry.documentIds.length > 0) {
-			lines.push(`  Source documents: ${entry.documentIds.join(", ")}`)
-		}
 		return lines.join("\n")
 	})
 
