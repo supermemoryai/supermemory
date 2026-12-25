@@ -13,6 +13,7 @@ from typing import Optional
 import supermemory
 
 from .exceptions import SupermemoryConfigurationError
+from .identifiers import to_identifier
 
 _container_tag_warned = False
 
@@ -70,6 +71,14 @@ class AgentSupermemory:
                     "namespace and container_tag are both set and differ; pass only namespace."
                 )
 
+        resolved_namespace = namespace or container_tag or "msft_agent_chat"
+        try:
+            mapped_namespace = to_identifier(resolved_namespace)
+        except ValueError as e:
+            raise SupermemoryConfigurationError(
+                "namespace must be a non-empty string"
+            ) from e
+
         resolved_api_key = api_key or os.getenv("SUPERMEMORY_API_KEY")
         if not resolved_api_key:
             raise SupermemoryConfigurationError(
@@ -80,7 +89,7 @@ class AgentSupermemory:
         self.client: supermemory.AsyncSupermemory = supermemory.AsyncSupermemory(
             api_key=resolved_api_key
         )
-        self.namespace: str = namespace or container_tag or "msft_agent_chat"
+        self.namespace: str = mapped_namespace
         self.conversation_id: str = conversation_id or str(uuid.uuid4())
         self.custom_id: str = f"conversation_{self.conversation_id}"
         self.entity_context: Optional[str] = entity_context
@@ -94,4 +103,9 @@ class AgentSupermemory:
     @container_tag.setter
     def container_tag(self, value: str) -> None:
         _warn_container_tag()
-        self.namespace = value
+        try:
+            self.namespace = to_identifier(value)
+        except ValueError as e:
+            raise SupermemoryConfigurationError(
+                "namespace must be a non-empty string"
+            ) from e
