@@ -560,16 +560,17 @@ class SupermemoryTools:
     ) -> ProfileResult:
         """Get user profile with optional query-scoped search results."""
         try:
+            search_query = query.strip() if query else ""
             response, search = await asyncio.gather(
                 self.client.profile(self.namespace),
                 (
                     self.client.search(
                         self.namespace,
-                        query=query,
+                        query=search_query,
                         search_mode="memories",
                         threshold=DEFAULT_CHUNK_THRESHOLD,
                     )
-                    if query
+                    if search_query
                     else asyncio.sleep(0)
                 ),
             )
@@ -733,6 +734,8 @@ class SupermemoryTools:
                 DeprecationWarning,
                 stacklevel=2,
             )
+        memory_id = memory_id.strip() if memory_id else None
+        memory_content = memory_content.strip() if memory_content else None
         if not memory_id and not memory_content:
             return MemoryForgetResult(
                 success=False,
@@ -743,9 +746,10 @@ class SupermemoryTools:
             if memory_id:
                 ids = [memory_id]
             else:
-                target = _normalize_fact(memory_content or "")
+                assert memory_content is not None
+                target = _normalize_fact(memory_content)
                 preview = await self.client.memories.forget_matching(
-                    self.namespace, query=memory_content or "", dry_run=True
+                    self.namespace, query=memory_content, dry_run=True
                 )
                 ids = [
                     match.id
