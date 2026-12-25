@@ -199,6 +199,7 @@ The reject action is named **`decline`**. There is no `reject` value.
 | `403` | Your key can't access this namespace, or lacks write access to it |
 | `404` | The namespace or memory was not found in your organization |
 | `409` | The memory isn't reviewable for this action — it's not an inferred memory, or there's no prior review to undo |
+| `409` with `latestMemoryId` | The memory was updated by a newer version. Retry with `latestMemoryId` if that version is still inferred. If it is not, as after a manual edit, it has nothing to review; [forget it](/recall/memory-operations#forget-memories) by that ID to remove it |
 
 ---
 
