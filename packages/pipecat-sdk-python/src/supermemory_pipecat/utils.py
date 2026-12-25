@@ -26,9 +26,21 @@ def escape_memory_delimiters(text: str) -> str:
 def get_last_user_message(messages: List[Dict[str, Any]]) -> str | None:
     """Extract the last user message content from a list of messages."""
     for msg in reversed(messages):
+        if msg.get("role") != "user":
+            continue
         content = msg.get("content")
-        if msg.get("role") == "user" and isinstance(content, str):
+        if isinstance(content, str):
             return content
+        if isinstance(content, list):
+            text_parts: List[str] = []
+            for part in content:
+                if isinstance(part, str):
+                    text_parts.append(part)
+                elif isinstance(part, dict) and part.get("type") == "text":
+                    text = part.get("text")
+                    if isinstance(text, str) and text:
+                        text_parts.append(text)
+            return " ".join(text_parts) if text_parts else None
     return None
 
 
