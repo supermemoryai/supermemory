@@ -14,7 +14,6 @@ import {
 import type { PromptTemplate, MemoryPromptData } from "./memory-prompt"
 
 const DEFAULT_MEMORY_RETRIEVAL_TIMEOUT_MS = 5000
-// Longest a response stays open for its conversation save; the save itself keeps going.
 const MAX_SAVE_WAIT_MS = 5000
 
 interface WrapVercelLanguageModelOptions {
@@ -181,9 +180,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 
 	const skipMemoryOnError = options.skipMemoryOnError ?? true
 
-	// A serverless host can stop the function once the response ends, so the
-	// response waits for the save (at most MAX_SAVE_WAIT_MS) unless the host's
-	// waitUntil keeps the function alive for it.
+	// A serverless host can stop once the response ends, so wait for the save unless waitUntil covers it.
 	const finishSave = async (save: Promise<void>) => {
 		if (options.waitUntil) {
 			try {
