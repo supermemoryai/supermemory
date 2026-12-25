@@ -37,7 +37,8 @@ export function register(deps: ToolDeps) {
 					namespace,
 				})
 				return {
-					content: [textContent(`Memory saved: ${result.id}`)],
+					// client.add returns the ID of the accepted document; its memories are extracted later and get their own IDs.
+					content: [textContent(`Memory saved. Document ID: ${result.id}`)],
 					structuredContent: sc,
 					_meta: appResultMeta(viewId),
 				}

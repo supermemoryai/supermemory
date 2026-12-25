@@ -60,17 +60,17 @@ export function Save({
 			onError(result.error ?? "Failed to save memory")
 			return
 		}
-		const memoryId =
+		const documentId =
 			result.data.view === "save-success" ? result.data.id : undefined
 		onAdvance(result.data)
 		await handoffToModel({
-			context: `Supermemory widget action completed. A memory was saved to space "${selectedNamespace}"${memoryId ? ` with memory ID "${memoryId}"` : ""}. Saved content:\n\n${trimmed}\n\nIt is already saved; do not save it again.`,
-			message: `I used the Supermemory widget to save a memory to space "${selectedNamespace}"${memoryId ? ` (memory ID: ${memoryId})` : ""}. The memory is already saved; do not save it again.`,
+			context: `Supermemory widget action completed. A memory was saved to space "${selectedNamespace}"${documentId ? ` with document ID "${documentId}"` : ""}. Saved content:\n\n${trimmed}\n\nIt is already saved; do not save it again.`,
+			message: `I used the Supermemory widget to save a memory to space "${selectedNamespace}"${documentId ? ` (document ID: ${documentId})` : ""}. The memory is already saved; do not save it again.`,
 			structuredContent: {
 				supermemory: {
 					action: "memory-saved",
 					activeSpace: selectedNamespace,
-					memoryId,
+					documentId,
 					content: trimmed,
 				},
 			},

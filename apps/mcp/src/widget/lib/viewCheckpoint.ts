@@ -43,7 +43,7 @@ function modelContentForView(view: ViewMessage): string {
 		case "confirmation":
 			return `Supermemory active space is now "${view.namespace}".`
 		case "save-success":
-			return `A memory was saved to Supermemory space "${view.namespace}" with memory ID "${view.id}".`
+			return `A memory was saved to Supermemory space "${view.namespace}" with document ID "${view.id}".`
 		case "upload-success":
 			return `"${view.fileName}" was uploaded to Supermemory space "${view.namespace}" with document ID "${view.id}".`
 		default:
