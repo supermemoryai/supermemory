@@ -7,13 +7,41 @@ import {
 } from "./compat"
 import { formatFactSection } from "../space-presentation"
 import { READ_ONLY_TOOL_ANNOTATIONS } from "./annotations"
-import { getProfileOutputSchema, type GetProfileOutput } from "./output-schemas"
-import { textContent, type ToolDeps } from "./types"
+import { getProfileOutputSchema } from "./output-schemas"
+import { capResult, textContent, type ToolDeps } from "./types"
 
-export function register(deps: ToolDeps) {
+const bucketName = z
+	.string()
+	.max(64)
+	.regex(/^[a-z0-9][a-z0-9_-]*$/)
+	.refine(
+		(name) => name !== "static" && name !== "dynamic",
+		"Reserved bucket name",
+	)
+
+const buckets = z
+	.array(bucketName)
+	.min(1)
+	.max(50)
+	.refine(
+		(names) => new Set(names).size === names.length,
+		"Bucket names must be unique",
+	)
+	.optional()
+	.describe(
+		'Omit to discover all profile buckets and their facts. Pass 1–50 distinct names, e.g. ["preferences", "goals"], to narrow only the bucket section. Names cannot be static or dynamic.',
+	)
+
+export function register(
+	deps: Pick<
+		ToolDeps,
+		"server" | "getClient" | "resolveNamespace" | "errorResult"
+	>,
+) {
 	const inputSchema = z.object({
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
+		buckets,
 	})
 
 	deps.server.registerTool(
@@ -21,7 +49,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Get Profile",
 			description:
-				"Get the stable and recent profile for one space — long-lived facts plus recent context. search_memory does not include this. After searching, call this if matching memories are not enough and you need who-the-user-is, preferences, or recent context. When the user names a space, resolve it with list_spaces and pass namespace; otherwise use the active space. Use who_am_i for account identity and access, not profile facts.",
+				"Get stable and recent context plus all topic buckets for one space. Each bucket lists facts with IDs. IDs starting with aggregated_ are summaries, not individual memories for forget_memory. search_memory does not include the profile. Resolve a named space with list_spaces and pass namespace; otherwise use the active space. Use who_am_i for account identity and access.",
 			inputSchema,
 			outputSchema: getProfileOutputSchema,
 			annotations: READ_ONLY_TOOL_ANNOTATIONS,
@@ -29,11 +57,10 @@ export function register(deps: ToolDeps) {
 		async (args) => {
 			try {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
-				const profileResult = await deps.getClient(namespace).getProfile()
-				const profile = {
-					static: profileResult.profile.static,
-					dynamic: profileResult.profile.dynamic,
-				}
+				const { profile } = await deps
+					.getClient(namespace)
+					.getProfile(args.buckets)
+				const structuredContent = withLegacyNamespace({ namespace, profile })
 
 				const parts = [
 					...formatFactSection(
@@ -48,19 +75,26 @@ export function register(deps: ToolDeps) {
 					),
 				]
 
-				if (parts.length === 0) {
-					parts.push("No profile facts are available for this space yet.")
+				for (const [name, facts] of Object.entries(profile.buckets)) {
+					parts.push(`## Bucket: ${name}`)
+					if (!facts.length) parts.push("No facts returned.")
+					for (const { id, memory } of facts) {
+						parts.push(`- [${id}] ${memory}`)
+					}
 				}
 
-				const structuredContent: GetProfileOutput = withLegacyNamespace({
-					namespace,
-					profile,
-				})
-
-				return {
-					content: [textContent(parts.join("\n"))],
-					structuredContent,
+				if (!parts.length) {
+					parts.push(
+						args.buckets
+							? "No profile facts returned for this selection."
+							: "No profile facts are available for this space yet.",
+					)
 				}
+
+				return capResult(
+					{ content: [textContent(parts.join("\n"))], structuredContent },
+					"Profile too large to return in full. Request fewer buckets by name or use search_memory for a specific fact.",
+				)
 			} catch (error) {
 				return deps.errorResult(error)
 			}

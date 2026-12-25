@@ -5,6 +5,7 @@ import type {
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
 	ListResponsePagination,
+	ProfileResponseProfile,
 } from "supermemory"
 import {
 	type DocumentMemoryEntry,
@@ -111,6 +112,7 @@ export interface MetadataEquality {
 export interface Profile {
 	static: string[]
 	dynamic: string[]
+	buckets: ProfileResponseProfile["buckets"]
 }
 
 export interface ProfileResponse {
@@ -452,18 +454,29 @@ export class SupermemoryClient {
 		}
 	}
 
-	async getProfile(): Promise<ProfileResponse> {
+	async getProfile(buckets?: string[]): Promise<ProfileResponse> {
 		if (!this.hasExplicitNamespace) {
-			return { profile: { static: [], dynamic: [] } }
+			return { profile: { static: [], dynamic: [], buckets: {} } }
 		}
 
 		this.refuseWhileOutOfCredits("Profile request")
 		try {
-			const result = await this.client.profile(this.namespace)
+			const { profile } = await this.client.profile(
+				this.namespace,
+				buckets ? { buckets } : {},
+			)
+			const topics = profile.buckets ?? {}
 			return {
 				profile: {
-					static: result.profile.static.map((fact) => fact.memory),
-					dynamic: result.profile.dynamic.map((fact) => fact.memory),
+					static: profile.static.map((fact) => fact.memory),
+					dynamic: profile.dynamic.map((fact) => fact.memory),
+					buckets: buckets
+						? Object.fromEntries(
+								Object.entries(topics).filter(([name]) =>
+									buckets.includes(name),
+								),
+							)
+						: topics,
 				},
 			}
 		} catch (error) {

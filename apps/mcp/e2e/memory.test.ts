@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { getProfileOutputSchema } from "../src/server/tools/output-schemas"
 import {
 	OAUTH_CREDENTIALS_AVAILABLE,
 	callTool,
@@ -63,9 +64,14 @@ describe.skipIf(!OAUTH_CREDENTIALS_AVAILABLE)("MCP — memory behaviors", () => 
 		const res = await callTool(s.client, "get_profile", {})
 		expect(res.isError).toBeFalsy()
 		const txt = textOf(res)
-		expect(txt).toMatch(
-			/## (Stable Context|Recent Context)|No profile facts are available/i,
-		)
+		const { profile } = getProfileOutputSchema.parse(res.structuredContent)
+		if (profile.static.length) expect(txt).toContain("## Stable Context")
+		if (profile.dynamic.length) expect(txt).toContain("## Recent Context")
+		const names = Object.keys(profile.buckets)
+		for (const name of names) expect(txt).toContain(`## Bucket: ${name}`)
+		if (!profile.static.length && !profile.dynamic.length && !names.length) {
+			expect(txt).toContain("No profile facts are available")
+		}
 	}, 30_000)
 
 	// Hybrid search returns nearest matches even for unrelated queries — assert it responds gracefully, not empty.
