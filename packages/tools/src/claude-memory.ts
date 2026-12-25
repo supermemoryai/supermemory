@@ -381,6 +381,27 @@ export class ClaudeMemoryTool {
 
 			const originalContent = readResult.document.content
 
+			const matchingLines = new Set<number>()
+			let matches = 0
+			let line = 1
+			let scanned = 0
+			for (
+				let index = originalContent.indexOf(oldStr);
+				index !== -1;
+				index = originalContent.indexOf(oldStr, index + 1)
+			) {
+				line += originalContent.slice(scanned, index).split("\n").length - 1
+				scanned = index
+				matchingLines.add(line)
+				matches += 1
+			}
+			if (matches > 1) {
+				return {
+					success: false,
+					error: `No replacement was performed. Multiple occurrences of old_str "${oldStr}" in lines: ${[...matchingLines].join(", ")}. Please ensure it is unique`,
+				}
+			}
+
 			// Check if old_str exists in the content
 			if (!originalContent.includes(oldStr)) {
 				return {
@@ -389,27 +410,8 @@ export class ClaudeMemoryTool {
 				}
 			}
 
-			// old_str must be unique, like Anthropic's memory tool: replacing
-			// only the first of several matches would silently edit the wrong spot.
-			const matchingLines: number[] = []
-			for (
-				let index = originalContent.indexOf(oldStr);
-				index !== -1;
-				index = originalContent.indexOf(oldStr, index + 1)
-			) {
-				matchingLines.push(originalContent.slice(0, index).split("\n").length)
-			}
-			if (matchingLines.length > 1) {
-				return {
-					success: false,
-					error: `No replacement was performed. Multiple occurrences of old_str "${oldStr}" in lines: ${matchingLines.join(", ")}. Please ensure it is unique`,
-				}
-			}
-
-			// Replace the string. The function replacer keeps `$` sequences
-			// in the replacement literal — a bare string here would expand
-			// patterns like $&, $', and $` and silently corrupt the file.
-			const newContent = originalContent.replace(oldStr, () => newStr)
+			const replacement = newStr ?? ""
+			const newContent = originalContent.replace(oldStr, () => replacement)
 
 			await this.writeFile(readResult.document.documentId, newContent, {
 				...readResult.document.metadata,
