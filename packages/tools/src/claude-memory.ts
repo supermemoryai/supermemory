@@ -205,8 +205,9 @@ export class ClaudeMemoryTool {
 	/** Every file under dirPath (which ends in /), across all pages. */
 	private async listFilesUnder(
 		dirPath: string,
-	): Promise<{ documentId: string; filePath: string }[]> {
-		const files: { documentId: string; filePath: string }[] = []
+	): Promise<{ documentId: string; filePath: string; source: unknown }[]> {
+		const files: { documentId: string; filePath: string; source: unknown }[] =
+			[]
 		let page = 1
 
 		while (true) {
@@ -225,8 +226,13 @@ export class ClaudeMemoryTool {
 
 			for (const document of response.documents) {
 				const filePath = this.getDocumentFilePath(document)
-				if (filePath?.startsWith(dirPath)) {
-					files.push({ documentId: document.id, filePath })
+				const metadata = document.metadata as ClaudeFileMetadata | null
+				if (filePath?.startsWith(dirPath) && filePath !== dirPath) {
+					files.push({
+						documentId: document.id,
+						filePath,
+						source: metadata?.source,
+					})
 				}
 			}
 
@@ -491,22 +497,15 @@ export class ClaudeMemoryTool {
 			return { success: false, error: "Cannot delete the /memories directory" }
 		}
 		try {
-			if (filePath.endsWith("/")) {
-				return (
-					(await this.deleteDirectory(filePath)) ?? {
-						success: false,
-						error: `Directory not found: ${filePath}`,
-					}
-				)
-			}
-
 			// Find the document first
 			const readResult = await this.getFileDocument(filePath)
 			const documentId =
 				readResult.document?.documentId ?? readResult.documentId
 			if (!documentId) {
 				const directoryResult = readResult.notFound
-					? await this.deleteDirectory(`${filePath}/`)
+					? await this.deleteDirectory(
+							filePath.endsWith("/") ? filePath : `${filePath}/`,
+						)
 					: undefined
 				return (
 					directoryResult ?? {
@@ -534,11 +533,15 @@ export class ClaudeMemoryTool {
 	private async deleteDirectory(
 		dirPath: string,
 	): Promise<MemoryResponse | undefined> {
-		const files = await this.listFilesUnder(dirPath)
+		const files = (await this.listFilesUnder(dirPath)).filter(
+			(file) => file.source === CLAUDE_MEMORY_SOURCE,
+		)
 		if (files.length === 0) return undefined
 
 		let deleted = 0
 		const notDeleted: string[] = []
+		const notDeletedDetail = () =>
+			notDeleted.length > 0 ? ` Not deleted: ${notDeleted.join(", ")}` : ""
 		try {
 			for (let i = 0; i < files.length; i += DELETE_BATCH_SIZE) {
 				const batch = files.slice(i, i + DELETE_BATCH_SIZE)
@@ -554,7 +557,7 @@ export class ClaudeMemoryTool {
 		} catch (error) {
 			return {
 				success: false,
-				error: `Deleted ${deleted} of ${files.length} files in ${dirPath} before failing: ${error instanceof Error ? error.message : "Unknown error"}`,
+				error: `Deleted ${deleted} of ${files.length} files in ${dirPath} before failing: ${error instanceof Error ? error.message : "Unknown error"}${notDeletedDetail()}`,
 			}
 		}
 
@@ -566,7 +569,7 @@ export class ClaudeMemoryTool {
 		}
 		return {
 			success: false,
-			error: `Deleted ${deleted} of ${files.length} files in ${dirPath}.${notDeleted.length > 0 ? ` Not deleted: ${notDeleted.join(", ")}` : ""}`,
+			error: `Deleted ${deleted} of ${files.length} files in ${dirPath}.${notDeletedDetail()}`,
 		}
 	}
 
