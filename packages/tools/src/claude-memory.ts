@@ -10,7 +10,6 @@ export type ClaudeMemoryConfig = SupermemoryToolsConfig
 
 export const CLAUDE_MEMORY_SOURCE = "claude-memory"
 
-// The API documents no per-request cap; this matches the list page size.
 const DELETE_BATCH_SIZE = 100
 
 interface MemoryCommandFields {
@@ -200,7 +199,6 @@ export class ClaudeMemoryTool {
 		const { notFound, ...fileResult } = await this.readFile(path, viewRange)
 		if (!notFound) return fileResult
 
-		// Directories are often named without the trailing slash.
 		const { empty, ...listing } = await this.listDirectory(`${path}/`)
 		return empty ? fileResult : listing
 	}
@@ -510,7 +508,6 @@ export class ClaudeMemoryTool {
 			const documentId =
 				readResult.document?.documentId ?? readResult.documentId
 			if (!documentId) {
-				// Only a confirmed miss may fall through to deleting a directory.
 				const directoryResult = readResult.notFound
 					? await this.deleteDirectory(`${filePath}/`)
 					: undefined
@@ -536,11 +533,10 @@ export class ClaudeMemoryTool {
 		}
 	}
 
-	/** Deletes every file under dirPath (which ends in /); undefined when it holds none. */
+	/** Lists every page first, since deleting while paging would shift later pages; undefined when dirPath holds no files. */
 	private async deleteDirectory(
 		dirPath: string,
 	): Promise<MemoryResponse | undefined> {
-		// List everything first: deleting while paging would shift later pages.
 		const files = await this.listFilesUnder(dirPath)
 		if (files.length === 0) return undefined
 
