@@ -14,6 +14,7 @@ import {
 import type { PromptTemplate, MemoryPromptData } from "./memory-prompt"
 
 const DEFAULT_MEMORY_RETRIEVAL_TIMEOUT_MS = 5000
+const MAX_SAVE_WAIT_MS = 5000
 
 interface WrapVercelLanguageModelOptions {
 	/** The namespace for memory search (e.g., user ID, project ID) */
@@ -75,6 +76,17 @@ interface WrapVercelLanguageModelOptions {
 	 * Either way, a failed retrieval is retried on the next user message.
 	 */
 	skipMemoryOnError?: boolean
+	/**
+	 * Lets the host finish saving the conversation after the response ends,
+	 * for example `waitUntil` from `@vercel/functions`, or
+	 * `(promise) => ctx.waitUntil(promise)` in a Cloudflare Worker.
+	 *
+	 * Without it, the response stays open until the save is done (up to 5
+	 * seconds), because a serverless host can stop the function once the
+	 * response ends. That wait follows every model call, including each tool
+	 * step, and can count toward the AI SDK's `timeout` limits.
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void
 }
 
 /**
@@ -108,6 +120,7 @@ interface WrapVercelLanguageModelOptions {
  * @param options.includeToolCalls - Optional flag to save tool calls and results with the conversation (default: false)
  * @param options.promptTemplate - Optional function to format memory data into the injected memory block
  * @param options.skipMemoryOnError - When memory retrieval fails or times out: `true` (default) continues without injected memories; `false` throws
+ * @param options.waitUntil - Optional host function, such as Vercel's or Cloudflare's `waitUntil`, that finishes the conversation save after the response ends; without it, the response waits for the save (up to 5 seconds)
  *
  * @returns A wrapped language model that automatically includes relevant memories in prompts
  *
@@ -166,6 +179,36 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 
 	const skipMemoryOnError = options.skipMemoryOnError ?? true
 
+	// A serverless host can stop once the response ends, so wait for the save unless waitUntil covers it.
+	const finishSave = async (save: Promise<void>, signal?: AbortSignal) => {
+		if (options.waitUntil) {
+			try {
+				const registered: unknown = options.waitUntil(save)
+				Promise.resolve(registered).catch((error) =>
+					ctx.logger.warn("waitUntil rejected; the save may be cut off", {
+						error: error instanceof Error ? error.message : "Unknown error",
+					}),
+				)
+				return
+			} catch (error) {
+				ctx.logger.warn("waitUntil threw; waiting for the save instead", {
+					error: error instanceof Error ? error.message : "Unknown error",
+				})
+			}
+		}
+		if (signal?.aborted) return
+		await new Promise<void>((resolve) => {
+			const done = () => {
+				clearTimeout(timer)
+				signal?.removeEventListener("abort", done)
+				resolve()
+			}
+			const timer = setTimeout(done, MAX_SAVE_WAIT_MS)
+			signal?.addEventListener("abort", done)
+			void save.then(done)
+		})
+	}
+
 	// Proxy keeps prototype/getter fields (e.g. provider, modelId) that `{ ...model }` drops.
 	return new Proxy(model, {
 		get(target, prop, receiver) {
@@ -208,7 +251,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 							const assistantResponseText = extractAssistantResponseText(
 								result.content as unknown[],
 							)
-							saveMemoryAfterResponse(
+							const save = saveMemoryAfterResponse(
 								ctx.client,
 								ctx.namespace,
 								ctx.id,
@@ -219,6 +262,8 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 								ctx.normalizedBaseUrl,
 								ctx.includeToolCalls,
 							)
+							await finishSave(save, params.abortSignal)
+							params.abortSignal?.throwIfAborted()
 						}
 
 						return result
@@ -282,7 +327,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 									ctx.addMemory === "always" &&
 									hasPersistableUserContent(params)
 								) {
-									saveMemoryAfterResponse(
+									const save = saveMemoryAfterResponse(
 										ctx.client,
 										ctx.namespace,
 										ctx.id,
@@ -293,6 +338,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 										ctx.normalizedBaseUrl,
 										ctx.includeToolCalls,
 									)
+									await finishSave(save, params.abortSignal)
 								}
 							},
 						})
