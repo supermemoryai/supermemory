@@ -84,8 +84,7 @@ interface WrapVercelLanguageModelOptions {
 	 * Without it, the response stays open until the save is done (up to 5
 	 * seconds), because a serverless host can stop the function once the
 	 * response ends. That wait follows every model call, including each tool
-	 * step, and counts toward the AI SDK's `timeout.chunkMs` (and `timeout.stepMs`
-	 * in AI SDK 7).
+	 * step, and can count toward the AI SDK's `timeout` limits.
 	 */
 	waitUntil?: (promise: Promise<unknown>) => void
 }
@@ -181,10 +180,15 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 	const skipMemoryOnError = options.skipMemoryOnError ?? true
 
 	// A serverless host can stop once the response ends, so wait for the save unless waitUntil covers it.
-	const finishSave = async (save: Promise<void>) => {
+	const finishSave = async (save: Promise<void>, signal?: AbortSignal) => {
 		if (options.waitUntil) {
 			try {
-				options.waitUntil(save)
+				const registered: unknown = options.waitUntil(save)
+				Promise.resolve(registered).catch((error) =>
+					ctx.logger.warn("waitUntil rejected; the save may be cut off", {
+						error: error instanceof Error ? error.message : "Unknown error",
+					}),
+				)
 				return
 			} catch (error) {
 				ctx.logger.warn("waitUntil threw; waiting for the save instead", {
@@ -192,14 +196,17 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 				})
 			}
 		}
-		let timer: ReturnType<typeof setTimeout> | undefined
-		await Promise.race([
-			save,
-			new Promise<void>((resolve) => {
-				timer = setTimeout(resolve, MAX_SAVE_WAIT_MS)
-			}),
-		])
-		clearTimeout(timer)
+		if (signal?.aborted) return
+		await new Promise<void>((resolve) => {
+			const done = () => {
+				clearTimeout(timer)
+				signal?.removeEventListener("abort", done)
+				resolve()
+			}
+			const timer = setTimeout(done, MAX_SAVE_WAIT_MS)
+			signal?.addEventListener("abort", done)
+			void save.then(done)
+		})
 	}
 
 	// Proxy keeps prototype/getter fields (e.g. provider, modelId) that `{ ...model }` drops.
@@ -255,7 +262,8 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 								ctx.normalizedBaseUrl,
 								ctx.includeToolCalls,
 							)
-							await finishSave(save)
+							await finishSave(save, params.abortSignal)
+							params.abortSignal?.throwIfAborted()
 						}
 
 						return result
@@ -330,7 +338,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 										ctx.normalizedBaseUrl,
 										ctx.includeToolCalls,
 									)
-									await finishSave(save)
+									await finishSave(save, params.abortSignal)
 								}
 							},
 						})
