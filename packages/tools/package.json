@@ -1,7 +1,7 @@
 {
   "name": "@supermemory/tools",
   "type": "module",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "description": "Memory tools for AI SDK, OpenAI, Voltagent and Mastra with supermemory",
   "scripts": {
     "build": "tsdown",
@@ -35,7 +35,6 @@
   },
   "peerDependencies": {
     "@ai-sdk/provider": "^2.0.0 || ^3.0.0 || ^4.0.0",
-    "@voltagent/core": "^2.6.12",
     "ai": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "peerDependenciesMeta": {
