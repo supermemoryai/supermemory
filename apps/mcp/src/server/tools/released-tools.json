@@ -269,5 +269,124 @@
 			"$schema": "https://json-schema.org/draft/2020-12/schema",
 			"additionalProperties": false
 		}
+	},
+	{
+		"name": "forget_memory",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"ids": {
+					"description": "Memory IDs from search_memory or list_memories, never document IDs",
+					"minItems": 1,
+					"maxItems": 100,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"content": {
+					"description": "Text of the memory to forget. Used only when ids is not given.",
+					"type": "string",
+					"maxLength": 200000
+				},
+				"namespace": {
+					"description": "Space key to use for this call. If the user names a space, call list_spaces to resolve its key and pass it here. If no space is named, omit this field so the server uses the active space or account default.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				},
+				"containerTag": {
+					"description": "Deprecated alias of namespace. Prefer namespace.",
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				}
+			},
+			"$schema": "https://json-schema.org/draft/2020-12/schema"
+		},
+		"outputSchema": {
+			"type": "object",
+			"properties": {
+				"action": {
+					"type": "string",
+					"const": "forget"
+				},
+				"success": {
+					"type": "boolean"
+				},
+				"namespace": {
+					"type": "string"
+				},
+				"containerTag": {
+					"type": "string"
+				},
+				"message": {
+					"type": "string"
+				},
+				"id": {
+					"description": "Accepted document ID, not a memory ID",
+					"type": "string"
+				},
+				"status": {
+					"type": "string",
+					"description": "Document processing state. done means the content is processed; memories may still be pending, see dreamingStatus."
+				},
+				"forgotten": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"memory": {
+								"type": "string"
+							}
+						},
+						"required": ["id", "memory"],
+						"additionalProperties": false
+					}
+				},
+				"errors": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["id", "error"],
+						"additionalProperties": false
+					}
+				},
+				"candidates": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"text": {
+								"type": "string"
+							},
+							"similarity": {
+								"type": "number"
+							}
+						},
+						"required": ["id", "text", "similarity"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["action", "success", "namespace", "message"],
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"additionalProperties": false
+		}
 	}
 ]

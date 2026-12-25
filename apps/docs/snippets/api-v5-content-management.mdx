@@ -113,7 +113,7 @@ There is no separate processing list. Read `system.status` and `system.dreamingS
 | Forget exact IDs | `DELETE /ns/{namespace}/memories` with `{ "ids": [...] }` |
 | Find memories by meaning | `DELETE /ns/{namespace}/memories/semantic` with `{ "query": "...", "dryRun": true }` |
 
-Both return `{ count, matches, errors }`. For drift-free semantic deletion, preview with `dryRun: true`, review the IDs, then submit them to the exact-ID endpoint.
+Both return `{ count, matches, errors }`, plus `superseded` with the latest memory ID when a newer version replaced a memory. For drift-free semantic deletion, preview with `dryRun: true`, review the IDs, then submit them to the exact-ID endpoint.
 
 See [memory forgetting](/migration/api-v5-memory-forgetting) for the complete dry-run, approval, response, and audit workflow.
 
