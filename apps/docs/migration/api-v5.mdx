@@ -20,7 +20,7 @@ import Rollout from "/snippets/api-v5-rollout.mdx";
 import Sdks from "/snippets/api-v5-sdks.mdx";
 import Completion from "/snippets/api-v5-completion.mdx";
 
-v3 and v4 are deprecated and shut down on December 31, 2026. Organizations created on or after December 12, 2026 (00:00 UTC) can only use v5: their API-key and OAuth calls to retired v3 and v4 routes return `410` with `code: "legacy_api_unavailable"`, and the error names the v5 route to use. OAuth callbacks and other `/v3/connections` paths that aren't retired keep working. If you are new to Supermemory, start on [v5](/v5/api-reference/overview) instead of migrating.
+v3 and v4 are no longer supported. Organizations created on or after December 12, 2026 (00:00 UTC) can only use v5: their API-key and OAuth calls to retired v3 and v4 routes return `410` with `code: "legacy_api_unavailable"`, and the error names the v5 route to use. OAuth callbacks and other `/v3/connections` paths that aren't retired keep working. If you are new to Supermemory, start on [v5](/v5/api-reference/overview) instead of migrating.
 
 <AgentPrompt />
 

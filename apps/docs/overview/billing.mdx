@@ -41,7 +41,7 @@ USD CREDIT BALANCE  ──draw──►  METERS
 | `sm_tokens_rich` | Memory tokens (rich) | Billable **new** tokens on Memory-path ingest for multimodal / extraction-heavy types (PDF, media, etc.) | tokens |
 | `sm_superrag_text` | SuperRAG tokens (text) | Billable **new** tokens when the task type is SuperRAG (text) | tokens |
 | `sm_superrag_rich` | SuperRAG tokens (rich) | Billable **new** tokens when the task type is SuperRAG (rich) | tokens |
-| `sm_search_queries` | Search queries | Gated v5 namespace search, v3/v4 search, and v4 profile calls that include a non-blank `q` query | queries |
+| `sm_search_queries` | Search queries | Gated namespace search | queries |
 | `sm_operations` | Operations | Counted platform operations not attributed to token or query meters: **instant dreaming**, and search add-ons such as query rewriting, reranking and aggregation | operations |
 
 ### List rates (USD)
@@ -73,8 +73,8 @@ Text-like document types bill on the **text** meters; everything else bills as *
 **`sm_operations`** is the meter for discrete platform work that is not “how many tokens did we embed.” Examples include:
 
 - `dreaming: "instant"` extracts a document's memories immediately instead of waiting for the next dynamic batch. It costs **one extra operation per document** on top of normal token metering. See [processing modes](/ingestion/add-memories#processing-modes).
-- Search add-ons: query rewriting (`rewriteQuery`), reranking and aggregation (v5 `rerank: "order"` / `"aggregate"`, v3/v4 `rerank`, v4 `aggregate`) each add **one operation** when they run successfully. Failed or skipped add-ons do not necessarily charge an operation.
-- Query-based forgetting (`DELETE /ns/{namespace}/memories/semantic`, legacy `POST /v4/memories/forget-matching`) adds **one operation per search round**, up to five, including `dryRun` previews. Forgetting an explicit `ids` list bypasses that query-operation charge.
+- Search add-ons: query rewriting (`rewriteQuery`), reranking and aggregation (`rerank: "order"` / `"aggregate"`) each add **one operation** when they run successfully. Failed or skipped add-ons do not necessarily charge an operation.
+- Query-based forgetting (`DELETE /ns/{namespace}/memories/semantic`) adds **one operation per search round**, up to five, including `dryRun` previews. Forgetting an explicit `ids` list bypasses that query-operation charge.
 
 Search is primarily metered as **`sm_search_queries`** (one unit per gated search/profile request). Prefer thinking of operations as **extra platform work**, not as a synonym for “API call.”
 
@@ -84,12 +84,10 @@ Search is primarily metered as **`sm_search_queries`** (one unit per gated searc
 |---|---|
 | `POST /ns/{namespace}/search`, `supermemory.search()` | `sm_search_queries` (+1), plus `sm_operations` for any add-ons that run |
 | `POST /ns/{namespace}/profile`, `supermemory.profile()` | No search-query meter in the current API implementation |
-| Legacy `POST /v3/search`, `POST /v4/search` | `sm_search_queries` (+1), plus `sm_operations` for any add-ons that run |
-| Legacy `POST /v4/profile` with a non-empty `q` | `sm_search_queries` (+1) |
 
 Blocking metered cloud calls can return **402** (payment required) when the applicable balance or quota is exhausted. Billing exclusions, unlimited contracts, disabled billing, and gate configuration can differ. The current v5 profile route does not install a search-query billing gate; this is not a guarantee of future pricing.
 
-A search on a namespace that doesn't exist returns an empty result right away and isn't charged. The same applies to legacy v3/v4 search and to legacy `POST /v4/profile` with `q`.
+A search on a namespace that doesn't exist returns an empty result right away and isn't charged.
 
 ---
 
@@ -135,7 +133,7 @@ Connectors use stable IDs (e.g. Drive file id, Gmail thread id, `s3://bucket/key
 ### What is not free
 
 - **First** ingest of content still bills full token count
-- **Gated searches** still bill the query meter every call; legacy v4 profile does so only with a non-blank `q`. The current v5 profile implementation does not charge this meter.
+- **Gated searches** still bill the query meter every call. The current v5 profile implementation does not charge this meter.
 - **Instant dreaming** still bills the **operation** surcharge when used
 - **Brand-new `id`** = brand-new document = full tokens
 

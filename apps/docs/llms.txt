@@ -81,13 +81,12 @@ Check the project's dependencies before writing code, then `npm install @superme
 
 ## Do not use
 
-These are the legacy v3/v4 API. The v3 and v4 routes shut down on December 31, 2026, and these names fail or mislead on v5:
+These belong to the old v3/v4 API, which is no longer supported. They fail or mislead on v5:
 
 - Routes with `/v3/` or `/v4/` in them, such as `/v3/documents`, `/v3/search`, `/v4/search`, `/v4/profile`, `/v4/memories`, `/v4/conversations`. Also `/v5/` as a path prefix (v5 routes are unversioned).
 - `containerTag`, `containerTags`, `container_tag`. The namespace is the URL path or the first SDK argument.
 - `customId` (use `id`), `q` (use `query`), `filters` as a JSON string (use the typed `filter`), `searchMode: "documents"` (use `"chunks"`), `entityContext` (use `supportingContext`), `documentDate` (use `date`).
 - SDK calls `client.add({ containerTag })`, `client.profile({ containerTag, q })`, `client.search.execute`, `client.search.memories`, `client.search.documents`, `client.memories.add`, `client.memories.updateMemory`, `client.settings.*`, `client.connections.*`.
-- The legacy OpenAPI at `https://api.supermemory.ai/v4/openapi` and the "Legacy (v3, v4)" API reference pages. Use https://api.supermemory.ai/v5/openapi.
 
 Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/docs/migration/api-v5, or run `npx supermemory@latest migrate` to have a coding agent upgrade it.
 
@@ -284,5 +283,5 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 
 ## OpenAPI
 
-- [Supermemory API v5 OpenAPI](https://api.supermemory.ai/v5/openapi): The current spec. The legacy v4 spec is intentionally not listed.
+- [Supermemory API v5 OpenAPI](https://api.supermemory.ai/v5/openapi): The current spec.
 - [Interactive v5 reference](https://api.supermemory.ai/v5/reference)

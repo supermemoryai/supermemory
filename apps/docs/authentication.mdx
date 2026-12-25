@@ -48,7 +48,7 @@ This works for Google Drive, Notion, and OneDrive. See the full setup in [Custom
 
 ## Scoped API keys
 
-Scoped keys are restricted to one namespace (what v3/v4 called a container tag), or to a fixed list of namespaces, with read-only or read-and-write access per namespace. They work only inside those namespaces, subject to member restrictions — use them to give a client, session, or tenant limited access without shipping your org master key.
+Scoped keys are restricted to one namespace, or to a fixed list of namespaces, with read-only or read-and-write access per namespace. They work only inside those namespaces, subject to member restrictions — use them to give a client, session, or tenant limited access without shipping your org master key.
 
 <Warning>
 Scoping a key to a namespace doesn't make it read-only. Keys are created with `write` unless you ask for `read`, and a key with `write` can update and delete documents and forget memories. A `read` key gets `403` on any write. Deleting or moving a namespace additionally requires an org admin or owner with write access to the source and, for moves, the destination.
@@ -56,7 +56,7 @@ Scoping a key to a namespace doesn't make it read-only. Keys are created with `w
 
 Pairs with [namespaces](/concepts/container-tags) for multi-tenant isolation.
 
-**Allowed endpoints:** `/ns/{namespace}/document`, `/ns/{namespace}/list`, `/ns/{namespace}/search`, `/ns/{namespace}/profile`, `/ns/{namespace}/memories`, `/ns/{namespace}/documents/by-ids` and `/ns/{namespace}/graph`; `/graph`, `/namespaces` and `/ns/{namespace}`; `/session`; and the legacy `/v3/documents`, `/v3/memories`, `/v4/memories`, `/v4/conversations`, `/v3/search`, `/v4/search`, `/v4/profile`, `/v3/container-tags/list`, and `/v3/session` routes. Any other route returns `403`.
+**Allowed endpoints:** `/ns/{namespace}/document`, `/ns/{namespace}/list`, `/ns/{namespace}/search`, `/ns/{namespace}/profile`, `/ns/{namespace}/memories`, `/ns/{namespace}/documents/by-ids` and `/ns/{namespace}/graph`; `/graph`, `/namespaces` and `/ns/{namespace}`; and `/session`. Any other route returns `403`.
 
 Scoped keys **cannot** read billing, manage org settings, or mint further keys.
 

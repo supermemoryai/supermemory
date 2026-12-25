@@ -309,7 +309,7 @@ Real-time webhooks. Documents automatically processed, chunked, and searchable.
 | `client.list(namespace, "documents")` | `POST /ns/{namespace}/list/documents` | List and filter documents |
 | `client.memories.forget(namespace, { ids })` | `DELETE /ns/{namespace}/memories` | Forget specific memories |
 
-Do not use the legacy `/v3` and `/v4` routes or `containerTag`: they shut down on December 31, 2026. To upgrade existing code, run `npx supermemory@latest migrate`.
+Do not use the legacy `/v3` and `/v4` routes or `containerTag`: they are no longer supported. To upgrade existing code, run `npx supermemory@latest migrate`.
 
 Full API reference → [supermemory.ai/docs](https://supermemory.ai/docs)
 

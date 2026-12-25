@@ -40,11 +40,11 @@ This is a **Turbo monorepo** containing multiple applications and shared package
 The API serves as the core backend with these key features:
 
 **Key API Routes**
-- `/v3/documents` - CRUD operations for documents/memories
-- `/v3/search` - Semantic search across indexed content
-- `/v3/connections` - External service integrations (Google Drive, Notion, OneDrive)
-- `/v3/settings` - Organization and user settings
-- `/v3/analytics` - Usage analytics and reporting
+- `/ns/{namespace}/document` - Add, read, update and delete documents
+- `/ns/{namespace}/search` - Semantic search across memories and indexed content
+- `/ns/{namespace}/profile` - User profiles
+- `/ns/{namespace}/connectors` - External service integrations (Google Drive, Notion, OneDrive)
+- `/organization` - Organization settings
 - `/api/auth/*` - Authentication endpoints
 
 ### Web Application
