@@ -174,7 +174,7 @@ const model = withSupermemory(openai("gpt-5"), {
 
 After each response, the wrapper saves the conversation, and the response stays open until that save is done (for up to 5 seconds). A serverless host such as Vercel, AWS Lambda or Cloudflare Workers can stop the function as soon as the response ends, so this keeps the save from being cut off.
 
-The wait follows every model call, so each step of a tool loop waits for its save, and `onFinish` runs after it. The wait also counts toward `timeout.chunkMs`, and in AI SDK 7 toward `timeout.stepMs`, so a limit shorter than the save ends the response as aborted.
+The wait follows every model call, so each step of a tool loop waits for its save, and `onFinish` runs after it. The wait can also count toward the AI SDK's `timeout` limits, depending on the version, so a limit shorter than the save can end the response as aborted.
 
 To skip the wait, pass the host's `waitUntil`. The response then ends right away and the host finishes the save:
 
