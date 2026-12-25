@@ -1,6 +1,7 @@
 import Supermemory from "supermemory"
 import type {
 	FilterExpression,
+	ForgetMemoriesResponse,
 	GetDocumentsResponse,
 	ListResponseDocumentsItem,
 	ListResponseMemoriesItem,
@@ -61,6 +62,11 @@ export interface DocumentSummary {
 
 export type DocumentDetails = GetDocumentsResponse & {
 	system: { dreamingStatus?: DreamingStatus }
+}
+
+export interface SupersededMemory {
+	id: string
+	latestMemoryId: string | null
 }
 
 export interface DocumentsListResponse {
@@ -344,11 +350,14 @@ export class SupermemoryClient {
 	async forgetByIds(ids: string[]): Promise<{
 		forgotten: { id: string; memory: string }[]
 		errors: { id: string; error: string }[]
+		superseded: SupersededMemory[]
 		namespace: string
 	}> {
 		this.refuseWhileOutOfCredits("Forget memory request")
 		try {
-			const result = await this.client.memories.forget(
+			const result: ForgetMemoriesResponse & {
+				superseded?: SupersededMemory[]
+			} = await this.client.memories.forget(
 				this.namespace,
 				{ ids },
 				{ maxRetries: 0 },
@@ -359,6 +368,7 @@ export class SupermemoryClient {
 					memory: limitByChars(m.memory, 200),
 				})),
 				errors: result.errors,
+				superseded: result.superseded ?? [],
 				namespace: this.namespace,
 			}
 		} catch (error) {

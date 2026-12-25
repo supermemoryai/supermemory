@@ -89,9 +89,30 @@ Soft-delete memories by ID. Forgotten memories are excluded from search results 
 |-------|------|-------------|
 | `count` | number | Number of memories forgotten; always equals `matches.length` |
 | `matches` | array | The memories that were forgotten (`{ id, memory }`) |
-| `errors` | array | IDs that were missing, already forgotten, or in another namespace (`{ id, error }`) |
+| `errors` | array | IDs that were missing, already forgotten, in another namespace, or an older version of a memory (`{ id, error }`) |
+| `superseded` | array | Optional. IDs that were not forgotten because a newer version replaced them (`{ id, latestMemoryId }`). Absent when there are none |
 
 HTTP success does not imply every requested ID changed. Check `errors`.
+
+#### Older versions of a memory
+
+When a memory is updated, the new version gets its own ID. Only the latest version can be forgotten, so an ID you saved before the update is left unchanged and the latest version stays live. The response still has status `200` and names the latest version:
+
+```json
+{
+  "count": 0,
+  "matches": [],
+  "errors": [
+    {
+      "id": "mem_abc123",
+      "error": "This memory was updated by a newer version; use the latest version instead"
+    }
+  ],
+  "superseded": [{ "id": "mem_abc123", "latestMemoryId": "mem_xyz789" }]
+}
+```
+
+To forget the current version, send `latestMemoryId` in a new request. It is `null` when no version is live any more, so there is nothing left to forget. The other IDs in the same request are still forgotten.
 
 ---
 
@@ -162,7 +183,7 @@ Both dry-run and applied requests return the same shape as [Forget Memories](#fo
 }
 ```
 
-`errors` is always empty for semantic requests. The payload does not say which mode was sent, so keep your own record of `dryRun` next to audit logs.
+`errors` is always empty for semantic requests. If a selected memory is updated while the request runs, it is not forgotten and is listed in [`superseded`](#older-versions-of-a-memory) with its latest ID. The payload does not say which mode was sent, so keep your own record of `dryRun` next to audit logs.
 
 <Tip>
 **Exact, bound deletes.** Re-running `forgetMatching` with `dryRun: false` re-runs the semantic match, so the result can drift from the preview if the namespace changed in between. To forget *precisely* what you reviewed, take the `id`s from the `dryRun` preview and send them to `memories.forget` — the delete is then bound to exactly that set.

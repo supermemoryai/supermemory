@@ -19,6 +19,8 @@ These endpoints operate on **extracted memories**, not raw documents.
 | `DELETE /v4/memories` | Forget a specific memory |
 | `POST /v4/memories/forget-matching` | Forget by natural-language match |
 
+`DELETE /v4/memories` and `PATCH /v4/memories` act only on the latest version of a memory. An ID of an older version returns `409` with `latestMemoryId`, the ID to use instead; the field is absent when no version is live. In v5, `DELETE /ns/{namespace}/memories` returns `200` and lists such IDs in `superseded`. See [older versions of a memory](/recall/memory-operations#older-versions-of-a-memory).
+
 For document-level CRUD, use [Documents](/api-reference/documents). For pipeline ingest, use [Ingest](/api-reference/ingest).
 
 **Guide:** [Memory operations](/recall/memory-operations)

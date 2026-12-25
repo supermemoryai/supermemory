@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { McpServer } from "@modelcontextprotocol/server"
 import { afterEach, expect, it, vi } from "vitest"
 import { SupermemoryClient } from "../client"
+import * as forgetMemory from "./forget-memory"
 import * as getDocument from "./get-document"
 import * as listNamespaces from "./list-namespaces"
 import releasedTools from "./released-tools.json"
@@ -27,6 +28,7 @@ async function connectWithReleasedDefinitions() {
 	listNamespaces.register({ ...deps, server: current } as never)
 	getDocument.register({ ...deps, server: current } as never)
 	searchMemory.register({ ...deps, server: current } as never)
+	forgetMemory.register({ ...deps, server: current } as never)
 
 	const [clientSide, proxyFront] = InMemoryTransport.createLinkedPair()
 	const [currentBack, currentServerSide] = InMemoryTransport.createLinkedPair()
@@ -155,6 +157,79 @@ it("answers released search_memory calls, including the old passages flag, in th
 		})
 		expect(flagged.structuredContent).toMatchObject({
 			passages: [{ text: "Passage", documentId: "book" }],
+		})
+	} finally {
+		await client.close()
+	}
+})
+
+it("names the latest memory ID of a superseded memory in the released forget_memory shape", async () => {
+	const outdated =
+		"This memory was updated by a newer version; use the latest version instead"
+	let body: Record<string, unknown> = {
+		count: 1,
+		matches: [{ id: "other", memory: "Plays chess" }],
+		errors: [
+			{ id: "old", error: outdated },
+			{ id: "gone", error: outdated },
+			{ id: "missing", error: "Memory not found" },
+		],
+		superseded: [
+			{ id: "old", latestMemoryId: "new" },
+			{ id: "gone", latestMemoryId: null },
+		],
+	}
+	vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+		Response.json(body),
+	)
+	const client = await connectWithReleasedDefinitions()
+	const forget = (ids: string[]) =>
+		client.callTool({ name: "forget_memory", arguments: { ids } })
+	try {
+		const result = await forget(["old", "gone", "missing", "other"])
+		expect(result.isError).toBeFalsy()
+		const message = [
+			"Forgot 1 memory.",
+			'- other: "Plays chess"',
+			"- old: not forgotten (a newer version of this memory exists; latest memory ID: new)",
+			"- gone: not forgotten (a newer version replaced this memory, and no version of it is live now)",
+			"- missing: not forgotten (Memory not found)",
+			"To forget the current version, call forget_memory with the latest memory ID.",
+		].join("\n")
+		expect(result.content).toEqual([{ type: "text", text: message }])
+		expect(result.structuredContent).toEqual({
+			action: "forget",
+			success: true,
+			namespace: "test-space",
+			containerTag: "test-space",
+			message,
+			id: "other",
+			forgotten: [{ id: "other", memory: "Plays chess" }],
+			errors: [
+				{
+					id: "old",
+					error: "a newer version of this memory exists; latest memory ID: new",
+				},
+				{
+					id: "gone",
+					error:
+						"a newer version replaced this memory, and no version of it is live now",
+				},
+				{ id: "missing", error: "Memory not found" },
+			],
+		})
+
+		body = {
+			count: 0,
+			matches: [],
+			errors: [{ id: "missing", error: "Memory not found" }],
+		}
+		const withoutSuperseded = await forget(["missing"])
+		expect(withoutSuperseded.structuredContent).toMatchObject({
+			success: false,
+			message:
+				"No memories were forgotten.\n- missing: not forgotten (Memory not found)",
+			errors: [{ id: "missing", error: "Memory not found" }],
 		})
 	} finally {
 		await client.close()
