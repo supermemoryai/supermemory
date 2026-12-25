@@ -447,15 +447,14 @@ class SupermemoryTools:
 
     async def execute_tool_call(self, tool_call: ChatCompletionMessageToolCall) -> str:
         """Execute a tool call based on the function name and arguments."""
-        function = getattr(tool_call, "function", None)
-        if function is None:
+        if not hasattr(tool_call, "function"):
             return json.dumps(
                 {
                     "success": False,
                     "error": f"Unsupported tool call type: {tool_call.type}",
                 }
             )
-        function_name = function.name
+        function_name = tool_call.function.name
         handlers: Dict[str, Any] = {
             "search_memories": self.search_memories,
             "add_memory": self.add_memory,
@@ -474,7 +473,7 @@ class SupermemoryTools:
             }
         else:
             try:
-                args = json.loads(function.arguments)
+                args = json.loads(tool_call.function.arguments)
             except (json.JSONDecodeError, TypeError):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
