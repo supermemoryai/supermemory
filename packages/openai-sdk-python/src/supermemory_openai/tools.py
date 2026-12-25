@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 import warnings
+from datetime import datetime
 from typing import Any, Dict, List, Optional, TypedDict
 
 import supermemory
@@ -396,18 +397,19 @@ def _tool_definition(name: str) -> ChatCompletionToolParam:
     return {"type": "function", "function": MEMORY_TOOL_SCHEMAS[name]}
 
 
+def _json_default(value: object) -> str:
+    return value.isoformat() if isinstance(value, datetime) else str(value)
+
+
+# model_dump(mode="json") would rename the SDK's snake_case keys to camelCase.
 def _model_to_dict(value: Any) -> Dict[str, object]:
-    """Normalize generated SDK models and already-plain response values."""
-    if isinstance(value, dict):
-        return dict(value)
-
     model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        dumped = model_dump()
-        if isinstance(dumped, dict):
-            return dumped
+    dumped = model_dump() if callable(model_dump) else value
+    if not isinstance(dumped, dict):
+        raise TypeError(f"Unsupported SDK response type: {type(value).__name__}")
 
-    raise TypeError(f"Unsupported SDK response type: {type(value).__name__}")
+    result: Dict[str, object] = json.loads(json.dumps(dumped, default=_json_default))
+    return result
 
 
 def _all_tool_definitions() -> List[ChatCompletionFunctionToolParam]:
@@ -445,6 +447,13 @@ class SupermemoryTools:
 
     async def execute_tool_call(self, tool_call: ChatCompletionMessageToolCall) -> str:
         """Execute a tool call based on the function name and arguments."""
+        if not hasattr(tool_call, "function"):
+            return json.dumps(
+                {
+                    "success": False,
+                    "error": f"Unsupported tool call type: {tool_call.type}",
+                }
+            )
         function_name = tool_call.function.name
         handlers: Dict[str, Any] = {
             "search_memories": self.search_memories,
@@ -481,7 +490,10 @@ class SupermemoryTools:
             if set(args) - set(properties) or required_names - set(args):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
-            result = await handler(**args)
+            try:
+                return json.dumps(await handler(**args))
+            except Exception as error:
+                result = {"success": False, "error": f"Tool call failed: {error}"}
 
         return json.dumps(result)
 
@@ -516,7 +528,7 @@ class SupermemoryTools:
             results = response.results or []
             return MemorySearchResult(
                 success=True,
-                results=[r.model_dump() for r in results],
+                results=[_model_to_dict(r) for r in results],
                 count=len(results),
             )
         except (OSError, ConnectionError) as network_error:
@@ -541,7 +553,7 @@ class SupermemoryTools:
 
             return MemoryAddResult(
                 success=True,
-                memory=response.model_dump(),
+                memory=_model_to_dict(response),
             )
         except (OSError, ConnectionError) as network_error:
             return MemoryAddResult(
@@ -702,7 +714,7 @@ class SupermemoryTools:
             response = await self.client.add(self.namespace, **kwargs)
             return DocumentAddResult(
                 success=True,
-                document=response.model_dump(),
+                document=_model_to_dict(response),
             )
         except (OSError, ConnectionError) as network_error:
             return DocumentAddResult(
