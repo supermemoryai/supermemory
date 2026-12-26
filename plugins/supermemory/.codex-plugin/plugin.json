@@ -1,0 +1,44 @@
+{
+	"name": "supermemory",
+	"version": "1.0.0",
+	"description": "Supermemory agent skills: v5 Memory API and SDKs, hosted MCP (OAuth), and framework integrations from this monorepo.",
+	"author": {
+		"name": "Supermemory",
+		"email": "support@supermemory.ai",
+		"url": "https://supermemory.ai"
+	},
+	"homepage": "https://supermemory.ai",
+	"repository": "https://github.com/supermemoryai/supermemory",
+	"license": "MIT",
+	"keywords": [
+		"supermemory",
+		"memory",
+		"rag",
+		"profile",
+		"mcp",
+		"agents",
+		"typescript",
+		"python"
+	],
+	"skills": "./skills/",
+	"mcpServers": "./.mcp.json",
+	"interface": {
+		"displayName": "Supermemory",
+		"shortDescription": "Memory and context engine for AI agents",
+		"longDescription": "Agent skills for Supermemory, the memory and context engine for AI. Teaches the current v5 API and SDKs (add, search, profile, namespaces), the hosted MCP server at https://mcp.supermemory.ai/mcp (OAuth), @supermemory/tools, and Python integrations in this repo (OpenAI, Microsoft Agent Framework, LiveKit, Pipecat, Cartesia). Use when building apps that need persistent memory, user profiles, or hybrid RAG. For end-user memory plugins that run inside Claude Code, Cursor, Codex, or OpenCode, prefer the dedicated plugin repos or the supermemoryai/plugins hub — this package teaches developers and coding agents how to integrate Supermemory into products.",
+		"category": "Productivity",
+		"developerName": "Supermemory",
+		"websiteURL": "https://supermemory.ai",
+		"privacyPolicyURL": "https://supermemory.ai/privacy/",
+		"termsOfServiceURL": "https://supermemory.ai/terms/",
+		"capabilities": ["Read", "Write", "Search", "Connect"],
+		"brandColor": "#4ba0fa",
+		"logo": "./assets/logo.png",
+		"composerIcon": "./assets/logo.png",
+		"defaultPrompt": [
+			"Add Supermemory v5 to this app: install the SDK, pick a namespace per user, and wire add/search/profile.",
+			"Connect the Supermemory MCP server (https://mcp.supermemory.ai/mcp) with OAuth and show how to search and save memories.",
+			"Integrate @supermemory/tools with the Vercel AI SDK using namespace-scoped tools and withSupermemory middleware."
+		]
+	}
+}
