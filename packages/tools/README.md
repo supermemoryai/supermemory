@@ -740,6 +740,7 @@ interface WithSupermemoryOptions {
   baseUrl?: string
   promptTemplate?: (data: MemoryPromptData) => string
   skipMemoryOnError?: boolean
+  waitUntil?: (promise: Promise<unknown>) => void
 }
 ```
 
@@ -749,6 +750,7 @@ interface WithSupermemoryOptions {
 - **mode**: Memory search mode - "profile" (default), "query", or "full"
 - **addMemory**: Automatic memory storage mode - "always" (default) or "never"
 - **skipMemoryOnError**: If memory retrieval fails or hits the internal timeout, continue with the original prompt (default: true)
+- **waitUntil**: Keeps a serverless host running until the conversation is saved. The save never delays the response, so on Vercel, Cloudflare Workers and similar hosts, pass this or the last message can be lost: `waitUntil` from `@vercel/functions`, or `(promise) => ctx.waitUntil(promise)` in a Cloudflare Worker
 
 ## Available Tools
 

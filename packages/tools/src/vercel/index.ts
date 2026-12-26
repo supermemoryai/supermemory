@@ -75,6 +75,15 @@ interface WrapVercelLanguageModelOptions {
 	 * Either way, a failed retrieval is retried on the next user message.
 	 */
 	skipMemoryOnError?: boolean
+	/**
+	 * Keeps a serverless host running until the conversation is saved, for example
+	 * `waitUntil` from `@vercel/functions`, or `(promise) => ctx.waitUntil(promise)`
+	 * in a Cloudflare Worker.
+	 *
+	 * The response never waits for the save. Without this, a serverless host can
+	 * stop before the save is done and lose the last message.
+	 */
+	waitUntil?: (promise: Promise<unknown>) => void
 }
 
 /**
@@ -108,6 +117,7 @@ interface WrapVercelLanguageModelOptions {
  * @param options.includeToolCalls - Optional flag to save tool calls and results with the conversation (default: false)
  * @param options.promptTemplate - Optional function to format memory data into the injected memory block
  * @param options.skipMemoryOnError - When memory retrieval fails or times out: `true` (default) continues without injected memories; `false` throws
+ * @param options.waitUntil - Optional host function, such as Vercel's or Cloudflare's `waitUntil`, that keeps a serverless host running until the conversation is saved; the response never waits for the save
  *
  * @returns A wrapped language model that automatically includes relevant memories in prompts
  *
@@ -166,6 +176,17 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 
 	const skipMemoryOnError = options.skipMemoryOnError ?? true
 
+	// Never await this: a slow save must not delay the reply.
+	const keepHostAlive = async (save: Promise<void>) => {
+		try {
+			await options.waitUntil?.(save)
+		} catch (error) {
+			ctx.logger.warn("waitUntil failed; the save may be cut off", {
+				error: error instanceof Error ? error.message : "Unknown error",
+			})
+		}
+	}
+
 	// Proxy keeps prototype/getter fields (e.g. provider, modelId) that `{ ...model }` drops.
 	return new Proxy(model, {
 		get(target, prop, receiver) {
@@ -208,7 +229,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 							const assistantResponseText = extractAssistantResponseText(
 								result.content as unknown[],
 							)
-							saveMemoryAfterResponse(
+							const save = saveMemoryAfterResponse(
 								ctx.client,
 								ctx.namespace,
 								ctx.id,
@@ -219,6 +240,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 								ctx.normalizedBaseUrl,
 								ctx.includeToolCalls,
 							)
+							void keepHostAlive(save)
 						}
 
 						return result
@@ -282,7 +304,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 									ctx.addMemory === "always" &&
 									hasPersistableUserContent(params)
 								) {
-									saveMemoryAfterResponse(
+									const save = saveMemoryAfterResponse(
 										ctx.client,
 										ctx.namespace,
 										ctx.id,
@@ -293,6 +315,7 @@ const wrapVercelLanguageModel = <T extends LanguageModel>(
 										ctx.normalizedBaseUrl,
 										ctx.includeToolCalls,
 									)
+									void keepHostAlive(save)
 								}
 							},
 						})
