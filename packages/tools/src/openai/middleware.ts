@@ -72,7 +72,7 @@ const normalizeBaseUrl = (url?: string): string => {
 
 type AfterResponse<T> = (value: T, parsedByHelper?: boolean) => T
 
-type Stage = Array<() => void>
+type Stage = Array<(succeeded: boolean) => void>
 
 type HelperRunner = {
 	on?(event: "end", listener: () => void): unknown
@@ -80,6 +80,8 @@ type HelperRunner = {
 }
 
 type ResponsesTurn = { conversation: ConversationMessage[]; userText: string }
+
+type WaitingTurn = { key: string; callIds: string[]; turn: ResponsesTurn }
 
 type OpenAIRequest<T> = PromiseLike<T> & {
 	asResponse(): Promise<Response>
@@ -91,6 +93,7 @@ type OpenAIRequest<T> = PromiseLike<T> & {
 type PreparedRequest<T> = {
 	request: OpenAIRequest<T>
 	afterResponse?: AfterResponse<T>
+	onFailure?: () => void
 }
 
 class DeferredAPIPromise<T> extends Promise<T> {
@@ -103,15 +106,27 @@ class DeferredAPIPromise<T> extends Promise<T> {
 	}
 
 	#parse(): Promise<T> {
-		this.#parsed ??= this.#ready.then(async ({ request, afterResponse }) => {
-			const value = await request
-			return afterResponse ? afterResponse(value) : value
-		})
+		this.#parsed ??= this.#ready.then(
+			async ({ request, afterResponse, onFailure }) => {
+				try {
+					const value = await request
+					return afterResponse ? afterResponse(value) : value
+				} catch (error) {
+					onFailure?.()
+					throw error
+				}
+			},
+		)
 		return this.#parsed
 	}
 
 	asResponse(): Promise<Response> {
-		return this.#ready.then(({ request }) => request.asResponse())
+		return this.#ready.then(({ request, onFailure }) =>
+			request.asResponse().catch((error) => {
+				onFailure?.()
+				throw error
+			}),
+		)
 	}
 
 	// SDK parse helpers transform the result here; the SDK's own transform runs first so a rejected parse never saves.
@@ -119,7 +134,8 @@ class DeferredAPIPromise<T> extends Promise<T> {
 		transform: (data: T, props: unknown) => U,
 	): DeferredAPIPromise<Awaited<U>> {
 		return new DeferredAPIPromise(
-			this.#ready.then(({ request, afterResponse }) => ({
+			this.#ready.then(({ request, afterResponse, onFailure }) => ({
+				onFailure,
 				request: request._thenUnwrap((data, props) => {
 					const result = transform(data, props)
 					afterResponse?.(data, true)
@@ -166,6 +182,7 @@ const observeStream = <T>(
 	value: T,
 	onChunk: (chunk: unknown) => void,
 	onDone: () => void,
+	onClose?: () => void,
 ): T => {
 	const stream = value as unknown as StreamLike
 	if (
@@ -179,11 +196,15 @@ const observeStream = <T>(
 		controller: AbortController,
 	) => T
 	async function* iterate() {
-		for await (const chunk of stream) {
-			onChunk(chunk)
-			yield chunk
+		try {
+			for await (const chunk of stream) {
+				onChunk(chunk)
+				yield chunk
+			}
+			onDone()
+		} finally {
+			onClose?.()
 		}
-		onDone()
 	}
 	return new StreamClass(() => iterate(), stream.controller)
 }
@@ -416,6 +437,13 @@ const extractResponsesOutputText = (response: {
 		.join("")
 }
 
+const toolCallIds = (items: unknown): string[] =>
+	Array.isArray(items)
+		? items.flatMap((item: { call_id?: unknown } | null) =>
+				typeof item?.call_id === "string" ? [item.call_id] : [],
+			)
+		: []
+
 const hasResponsesFunctionCall = (output: unknown): boolean =>
 	Array.isArray(output) &&
 	output.some(
@@ -541,6 +569,13 @@ export function createOpenAIMiddleware(
 	let conversationHead: string | undefined
 	let serverTurns = 0
 	const pendingResponses = new LRUCache<string, ResponsesTurn>({ max: 100 })
+	let waitingTurns: WaitingTurn[] = []
+
+	// Keeps a turn by the tool calls it waits on, for when its response or conversation ID no longer leads to it.
+	const keepWaiting = (waiting: WaitingTurn) => {
+		if (waiting.callIds.length === 0) return
+		waitingTurns = [...waitingTurns.slice(-99), waiting]
+	}
 
 	// A new opening message means the wrapper is serving a new conversation, so start fresh.
 	const trackConversation = (firstUserKey: string) => {
@@ -596,10 +631,13 @@ export function createOpenAIMiddleware(
 		conversation: ConversationMessage[],
 		userText: string,
 		stage?: Stage,
+		onDiscard?: () => void,
 	) => {
 		if (addMemory !== "always") return
 		if (stage) {
-			stage.push(() => captureTurn(conversation, userText))
+			stage.push((succeeded) =>
+				succeeded ? captureTurn(conversation, userText) : onDiscard?.(),
+			)
 			return
 		}
 		if (id ? !hasPersistableUserConversationMessage(conversation) : !userText) {
@@ -662,12 +700,27 @@ export function createOpenAIMiddleware(
 				: typeof (conversationParam as { id?: unknown })?.id === "string"
 					? `conversation:${(conversationParam as { id: string }).id}`
 					: undefined
-		const finishTurn = (turn: ResponsesTurn, response: ResponseLike) => {
+		const finishTurn = (
+			turn: ResponsesTurn,
+			response: ResponseLike,
+			restore?: () => void,
+		) => {
 			if (hasResponsesFunctionCall(response.output)) {
 				if (typeof response.id === "string") {
 					pendingResponses.set(response.id, turn)
 				}
-				if (conversationKey) pendingResponses.set(conversationKey, turn)
+				if (conversationKey) {
+					const live = pendingResponses.get(conversationKey)
+					if (restore && live && live !== turn) {
+						keepWaiting({
+							key: conversationKey,
+							callIds: toolCallIds(response.output),
+							turn,
+						})
+					} else {
+						pendingResponses.set(conversationKey, turn)
+					}
+				}
 				return
 			}
 			captureTurn(
@@ -677,18 +730,29 @@ export function createOpenAIMiddleware(
 				],
 				turn.userText,
 				stage,
+				restore,
 			)
 		}
 		const afterResponseFor =
-			(turn: ResponsesTurn): AfterResponse<ResponsesResult> =>
+			(
+				turn: ResponsesTurn,
+				restore?: () => void,
+			): AfterResponse<ResponsesResult> =>
 			(value, parsedByHelper) => {
 				if (!params.stream) {
 					const { status } = value as { status?: unknown }
-					if (!parsedByHelper || status === "completed") {
-						finishTurn(turn, value as ResponseLike)
+					if (
+						parsedByHelper
+							? status === "completed"
+							: !restore || status !== "failed"
+					) {
+						finishTurn(turn, value as ResponseLike, restore)
+					} else {
+						restore?.()
 					}
 					return value
 				}
+				let completed = false
 				return observeStream(
 					value,
 					(event) => {
@@ -697,10 +761,14 @@ export function createOpenAIMiddleware(
 							response?: ResponseLike
 						}
 						if (type === "response.completed" && response) {
-							finishTurn(turn, response)
+							completed = true
+							finishTurn(turn, response, restore)
 						}
 					},
 					() => {},
+					() => {
+						if (!completed) restore?.()
+					},
 				)
 			}
 
@@ -708,15 +776,35 @@ export function createOpenAIMiddleware(
 		const latestUser = userItems.at(-1)
 		if (!latestUser) {
 			const pendingKey = params.previous_response_id || conversationKey
-			const pending = pendingKey ? pendingResponses.get(pendingKey) : undefined
+			if (!pendingKey) return { request: forward(params.input) }
+			const callIds = toolCallIds(items)
+			const waiting = waitingTurns.find(
+				(entry) =>
+					entry.key === pendingKey &&
+					entry.callIds.some((callId) => callIds.includes(callId)),
+			)
+			const pending = waiting?.turn ?? pendingResponses.get(pendingKey)
 			if (!pending) return { request: forward(params.input) }
-			if (params.previous_response_id) {
-				pendingResponses.delete(params.previous_response_id)
+			if (waiting) {
+				waitingTurns = waitingTurns.filter((entry) => entry !== waiting)
+			} else {
+				pendingResponses.delete(pendingKey)
+				if (conversationKey) pendingResponses.delete(conversationKey)
 			}
-			if (conversationKey) pendingResponses.delete(conversationKey)
+			let restored = addMemory !== "always"
+			const restore = () => {
+				if (restored) return
+				restored = true
+				keepWaiting({
+					key: pendingKey,
+					callIds: [...new Set([...(waiting?.callIds ?? []), ...callIds])],
+					turn: pending,
+				})
+			}
 			return {
 				request: forward(params.input),
-				afterResponse: afterResponseFor(pending),
+				afterResponse: afterResponseFor(pending, restore),
+				onFailure: restore,
 			}
 		}
 
@@ -903,8 +991,7 @@ export function createOpenAIMiddleware(
 					args,
 				) as HelperRunner
 				runner?.on?.("end", () => {
-					if (runner.errored) return
-					for (const save of stage) save()
+					for (const settle of stage) settle(!runner.errored)
 				})
 				return runner
 			}
