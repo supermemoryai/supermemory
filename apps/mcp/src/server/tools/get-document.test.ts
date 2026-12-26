@@ -6,6 +6,7 @@ import { jsonPrefixEnd } from "../format"
 import { register } from "./get-document"
 import { getDocumentOutputSchema } from "./output-schemas"
 import {
+	ERROR_STATUS_META_KEY,
 	errorResult,
 	jsonByteLength,
 	MAX_RESULT_CHARS,
@@ -20,10 +21,23 @@ async function connectWithDocument(
 		summary = null,
 		title = "Long document",
 		upstream,
-	}: { summary?: string | null; title?: string; upstream?: Response } = {},
+		memoryLookup,
+	}: {
+		summary?: string | null
+		title?: string
+		upstream?: Response
+		memoryLookup?: Response
+	} = {},
 ) {
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const url = new URL(new Request(input, init).url)
+		if (memoryLookup && url.pathname === "/ns/test-space/document/mem-1") {
+			return Response.json({}, { status: 404 })
+		}
+		if (memoryLookup && url.pathname === "/ns/test-space/memories/mem-1") {
+			expect(url.searchParams.get("include")).toBe("documents")
+			return memoryLookup.clone()
+		}
 		expect(url.pathname).toBe("/ns/test-space/document/doc-1")
 		if (upstream) return upstream.clone()
 		return Response.json({
@@ -102,6 +116,45 @@ async function connectWithDocument(
 
 afterEach(() => {
 	vi.restoreAllMocks()
+})
+
+async function readByMemoryId(memoryLookup: Response) {
+	const { call, close } = await connectWithDocument("Source text", {
+		memoryLookup,
+	})
+	try {
+		return await call({ documentId: "mem-1" })
+	} finally {
+		await close()
+	}
+}
+
+it("reports a failed memory lookup when resolving a legacy memory ID", async () => {
+	const { result, text } = await readByMemoryId(
+		Response.json({ error: "Access denied" }, { status: 403 }),
+	)
+	expect(result.isError).toBe(true)
+	expect(text).toBe("Error: Access denied")
+	expect(result._meta?.[ERROR_STATUS_META_KEY]).toBe(403)
+})
+
+it.each([
+	["missing memory", Response.json({}, { status: 404 })],
+	["memory without a source", Response.json({ id: "mem-1" })],
+] as const)("keeps the unknown ID guidance for a %s", async (_, response) => {
+	const { result, text } = await readByMemoryId(response)
+	expect(result.isError).toBe(true)
+	expect(text).toContain('No document with ID "mem-1" in space "test-space"')
+})
+
+it("reads the source document for a memory ID from an older search", async () => {
+	const { result } = await readByMemoryId(
+		Response.json({ included: { document: { id: "doc-1" } } }),
+	)
+	expect(result.isError).toBeFalsy()
+	expect(result.structuredContent).toMatchObject({
+		document: { id: "doc-1", content: "Source text" },
+	})
 })
 
 it("reads a long document in full by offset, each result under the cap", async () => {

@@ -574,13 +574,18 @@ export class SupermemoryClient {
 		try {
 			return await this.client.documents.get(this.namespace, id)
 		} catch (error) {
-			if (objectProperty(error, "statusCode") !== 404) this.handleError(error)
+			if (!isNotFound(error)) this.handleError(error)
 		}
 
-		const documentId = await this.client.memories
-			.get(this.namespace, id, { include: "documents" })
-			.then((memory) => memory.included?.document?.id)
-			.catch(() => undefined)
+		let documentId: string | undefined
+		try {
+			const memory = await this.client.memories.get(this.namespace, id, {
+				include: "documents",
+			})
+			documentId = memory.included?.document?.id
+		} catch (error) {
+			if (!isNotFound(error)) this.handleError(error)
+		}
 		if (!documentId) {
 			throw new Error(
 				`No document with ID "${id}" in space "${this.namespace}". Use a document ID from list_documents, or the document ID shown on a search_memory or list_memories result.`,
