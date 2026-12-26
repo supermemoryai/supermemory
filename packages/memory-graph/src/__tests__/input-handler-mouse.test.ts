@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
-import { SpatialIndex } from "../canvas/hit-test"
-import { InputHandler } from "../canvas/input-handler"
-import { ViewportState } from "../canvas/viewport"
+import { SpatialIndex } from "../canvas/hit-test.js"
+import { InputHandler } from "../canvas/input-handler.js"
+import { ViewportState } from "../canvas/viewport.js"
 
 it.each([
 	{ moveAt: 16, pause: 8, continues: true },

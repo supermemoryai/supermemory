@@ -136,7 +136,7 @@
     },
     "packages/memory-graph": {
       "name": "@supermemory/memory-graph",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "d3-force": "^3.0.0",
       },
@@ -183,12 +183,10 @@
       },
       "peerDependencies": {
         "@ai-sdk/provider": "^2.0.0 || ^3.0.0 || ^4.0.0",
-        "@voltagent/core": "^2.6.12",
         "ai": "^5.0.0 || ^6.0.0 || ^7.0.0",
       },
       "optionalPeers": [
         "@ai-sdk/provider",
-        "@voltagent/core",
         "ai",
       ],
     },

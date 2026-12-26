@@ -93,9 +93,9 @@ A key never gets more access than the person or key creating it has. Asking for 
 | `permission` | No | `write` | `read` or `write`, applied to every namespace in `containerTag` or `containerTags` |
 | `name` | No | `scoped_{containerTag}` | Display name for the key |
 | `expiresInDays` | No | — | 1–365 days |
-| `rateLimitMax` | No | `500` | Max requests per minute (1–10,000), rounded up to the next tier: 500, 1,000, 2,000, 5,000, or 10,000 |
+| `rateLimitMax` | No | Your plan's limit | A lower requests-per-minute cap for this key (1–10,000), rounded up to the next tier: 500, 1,000, 2,000, 5,000, or 10,000. It never raises your plan's limit |
 
-Requests over the limit return `429` with a `Retry-After` header.
+Scoped keys share your organization's [rate limit](/overview/billing#rate-limits). Requests over the limit return `429` with a `Retry-After` header. `rateLimitMax` in the response is the limit that applies to the key: the lower of your cap and your plan's limit.
 
 ### Response
 
@@ -113,7 +113,7 @@ Requests over the limit return `429` with a `Retry-After` header.
   ],
   "allowedEndpoints": ["/v3/session", "/session", "/v3/documents", "/v3/memories", "/v4/memories", "/v4/conversations", "/ns/*/memories", "/v3/search", "/v4/search", "/v4/profile", "/v3/container-tags/list", "/ns/*/document", "/ns/*/documents/by-ids", "/ns/*/list", "/ns/*/search", "/ns/*/profile", "/ns/*/graph$", "/graph$", "/namespaces$", "/ns$", "/ns/*$"],
   "expiresAt": "2026-03-08T00:00:00.000Z",
-  "rateLimitMax": 500
+  "rateLimitMax": 300
 }
 ```
 

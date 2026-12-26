@@ -1,8 +1,10 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-	/* config options here */
 	reactCompiler: true,
+	experimental: {
+		extensionAlias: { ".js": [".ts", ".tsx", ".js"] },
+	},
 }
 
 export default nextConfig
