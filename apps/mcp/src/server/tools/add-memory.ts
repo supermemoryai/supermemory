@@ -9,6 +9,38 @@ import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
+const GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22}$/
+const PADDED_GENERATED_ID = /^[1-9A-HJ-NP-Za-km-z]{22} +$/
+
+export const documentIdSchema = z
+	.string()
+	.min(1, "Document ID is required")
+	.max(255, "Document ID must be 255 characters or less")
+	.refine((id) => !id.includes("\0"), "Document ID must not contain NUL")
+	.refine(
+		(id) => !PADDED_GENERATED_ID.test(id),
+		"Document ID must not be a Supermemory-generated ID followed by spaces",
+	)
+
+export const documentMetadataSchema = z
+	.record(
+		z
+			.string()
+			.min(1)
+			.refine(
+				(key) => !key.startsWith("sm_"),
+				"Metadata keys starting with sm_ are reserved",
+			),
+		z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+	)
+	.refine(
+		(metadata) => Object.keys(metadata).length > 0,
+		"Pass at least one metadata key",
+	)
+	.describe(
+		"Document metadata, such as {title: 'Q3 plan', author: 'Jane Doe', tags: ['planning']}.",
+	)
+
 // Loose input so a pre-v5 action such as "forget" fails loudly instead of being stripped and saved.
 export function register(deps: ToolDeps) {
 	const inputSchema = z.looseObject({
@@ -18,6 +50,12 @@ export function register(deps: ToolDeps) {
 			.describe(
 				"The information to save, written as plain statements of fact about the user or their work",
 			),
+		id: documentIdSchema
+			.optional()
+			.describe(
+				"Your own document ID, such as a file path or note key, never one Supermemory generated. Saving again with the same ID appends the new content to that document instead of creating a copy.",
+			),
+		metadata: documentMetadataSchema.optional(),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
 	})
@@ -27,7 +65,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Save Memory",
 			description:
-				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space and never changes or deletes existing memories. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove outdated information, use forget_memory.",
+				"Save information the user has shared (facts, preferences, decisions, project details) to their Supermemory so it can be recalled in later conversations. Each call adds a new document to the user's ACTIVE space, unless id names a document already saved there: then the new content is appended to that document, keeping its history, and the metadata keys passed replace those keys. To replace a document's content, delete it with delete_document after the user confirms, then save the new version. Pass metadata such as title or author to describe the document. Memories are extracted in the background, so they may take a moment to show up in search. Pass namespace only to override the active space. To remove an outdated fact, use forget_memory; to remove a whole document, use delete_document.",
 			inputSchema,
 			outputSchema: addMemoryOutputSchema,
 			annotations: ADDITIVE_MEMORY_TOOL_ANNOTATIONS,
@@ -44,7 +82,28 @@ export function register(deps: ToolDeps) {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 
-				const result = await client.createMemory(args.content)
+				const { id, metadata } = args
+				if (
+					args.namespaces !== undefined ||
+					args.containerTags !== undefined ||
+					(id !== undefined &&
+						args.namespace !== undefined &&
+						args.containerTag !== undefined &&
+						args.namespace !== args.containerTag)
+				) {
+					throw new Error(
+						"add_memory saves to one space: pass namespace only, or nothing for the active space.",
+					)
+				}
+				if (id !== undefined && GENERATED_ID.test(id)) {
+					throw new Error(
+						"This looks like a document ID Supermemory generated, and saving with it would create a second document instead of changing that one. Leave id out, or choose your own ID such as a file path or note key.",
+					)
+				}
+				const result =
+					id === undefined && metadata === undefined
+						? await client.createMemory(args.content)
+						: await client.createMemory(args.content, { id, metadata })
 				const message = `Document accepted (ID: ${result.id}, space: ${result.namespace}). Memories are extracted in the background and can take a moment to show up in search.`
 				const structuredContent: AddMemoryOutput = withLegacyNamespace({
 					action: "save",

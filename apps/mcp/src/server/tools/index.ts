@@ -1,4 +1,5 @@
 import * as addMemory from "./add-memory"
+import * as deleteDocument from "./delete-document"
 import * as fetchGraphData from "./fetch-graph-data"
 import * as forgetMemory from "./forget-memory"
 import * as getDocument from "./get-document"
@@ -70,6 +71,7 @@ export function registerAllTools(toolDeps: ToolDeps) {
 	fetchGraphData.register(deps)
 	addMemory.register(deps)
 	forgetMemory.register(deps)
+	deleteDocument.register(deps)
 	guidedSave.register(deps)
 	saveMemory.register(deps)
 	uploadFile.register(deps)
