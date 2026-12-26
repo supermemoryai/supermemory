@@ -1,4 +1,13 @@
+import {
+	CLIENT_CAPABILITIES_META_KEY,
+	type CallToolResult,
+	type InputRequiredResult,
+	inputRequired,
+	inputResponse,
+	type ServerContext,
+} from "@modelcontextprotocol/server"
 import { z } from "zod"
+import type { ForgetCandidate, SupermemoryClient } from "../client"
 import { optionalNamespaceSchema } from "../namespace"
 import { DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import {
@@ -11,30 +20,90 @@ import { textContent, type ToolDeps } from "./types"
 
 const MAX_IDS = 100
 const CANDIDATE_LIMIT = 5
+const CONFIRM_KEY = "confirm_forget"
 
 type ForgetArgs = {
 	ids?: string[]
 	content?: string
+	confirm?: boolean
 	namespace?: string
 	containerTag?: string
 }
 
+type ForgetStatus =
+	| "forgotten"
+	| "confirmation_required"
+	| "cancelled"
+	| "not_found"
+
 function forgetResult(
 	namespace: string,
-	success: boolean,
+	status: ForgetStatus,
 	message: string,
 	extra: Record<string, unknown> = {},
-) {
+): CallToolResult {
 	return {
 		content: [textContent(message)],
 		structuredContent: withLegacyNamespace({
 			action: "forget" as const,
-			success,
+			success: status === "forgotten",
 			namespace,
 			message,
+			status,
 			...extra,
 		}),
 	}
+}
+
+// Stateless legacy requests cannot receive elicitation, so they use explicit two-call confirmation.
+function canElicit(context: ServerContext | undefined): boolean {
+	const envelope = context?.mcpReq?.envelope
+	if (!envelope) return false
+	const capabilities = Reflect.get(envelope, CLIENT_CAPABILITIES_META_KEY)
+	if (!capabilities || typeof capabilities !== "object") return false
+	const elicitation = Reflect.get(capabilities, "elicitation")
+	return Boolean(
+		elicitation &&
+			typeof elicitation === "object" &&
+			(Reflect.get(elicitation, "form") !== undefined ||
+				Reflect.get(elicitation, "url") === undefined),
+	)
+}
+
+async function loadPending(
+	client: SupermemoryClient,
+	ids: string[],
+): Promise<ForgetCandidate[]> {
+	const memories = await Promise.all(ids.map((id) => client.getMemory(id)))
+	return memories.filter((m): m is ForgetCandidate => m !== null)
+}
+
+function askToConfirm(
+	pending: ForgetCandidate[],
+	namespace: string,
+	requestState: string,
+): InputRequiredResult {
+	const what =
+		pending.length === 1 ? "this memory" : `these ${pending.length} memories`
+	const list = pending.map((m) => `- "${m.memory}"`).join("\n")
+	return inputRequired({
+		inputRequests: {
+			[CONFIRM_KEY]: inputRequired.elicit({
+				message: `Forget ${what} from "${namespace}"?\n\n${list}`,
+				requestedSchema: {
+					type: "object",
+					properties: {
+						confirm: {
+							type: "boolean",
+							title: `Yes, forget ${what}`,
+						},
+					},
+					required: ["confirm"],
+				},
+			}),
+		},
+		requestState,
+	})
 }
 
 async function forgetIds(deps: ToolDeps, namespace: string, ids: string[]) {
@@ -49,7 +118,7 @@ async function forgetIds(deps: ToolDeps, namespace: string, ids: string[]) {
 			: "No memories were forgotten."
 	return forgetResult(
 		result.namespace,
-		count > 0,
+		count > 0 ? "forgotten" : "not_found",
 		[head, ...lines].join("\n"),
 		{
 			id: result.forgotten[0]?.id,
@@ -59,7 +128,70 @@ async function forgetIds(deps: ToolDeps, namespace: string, ids: string[]) {
 	)
 }
 
-export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
+async function confirmThenForget(
+	deps: ToolDeps,
+	namespace: string,
+	ids: string[],
+	confirmed: boolean,
+	context: ServerContext | undefined,
+) {
+	const client = deps.getClient(namespace)
+	if (canElicit(context)) {
+		const state = JSON.stringify([...ids].sort())
+		const answer = inputResponse(context?.mcpReq.inputResponses, CONFIRM_KEY)
+		if (
+			answer.kind !== "elicit" ||
+			context?.mcpReq.requestState?.() !== state
+		) {
+			const pending = await loadPending(client, ids)
+			if (pending.length === 0) {
+				return forgetResult(
+					namespace,
+					"not_found",
+					"Nothing was forgotten. No matching memory found.",
+				)
+			}
+			return askToConfirm(pending, namespace, state)
+		}
+		if (answer.action !== "accept" || answer.content?.confirm !== true) {
+			return forgetResult(
+				namespace,
+				"cancelled",
+				"The user chose to keep these memories. Nothing was forgotten.",
+			)
+		}
+		return forgetIds(deps, namespace, ids)
+	}
+
+	if (confirmed) return forgetIds(deps, namespace, ids)
+
+	const pending = await loadPending(client, ids)
+	if (pending.length === 0) {
+		return forgetResult(
+			namespace,
+			"not_found",
+			"Nothing was forgotten. No matching memory found.",
+		)
+	}
+	const lines = pending.map((m) => `- ${m.id}: "${m.memory}"`)
+	const idList = JSON.stringify(pending.map((m) => m.id))
+	return forgetResult(
+		namespace,
+		"confirmation_required",
+		[
+			"Nothing was forgotten yet. Show the user these memories and ask whether to forget them:",
+			...lines,
+			`Only if they say yes, call forget_memory again with ids ${idList} and confirm: true.`,
+		].join("\n"),
+		{ pending },
+	)
+}
+
+export async function forgetMemory(
+	deps: ToolDeps,
+	args: ForgetArgs,
+	context?: ServerContext,
+): Promise<CallToolResult | InputRequiredResult> {
 	try {
 		const namespace = await deps.resolveNamespace(namespaceArg(args))
 		if (args.ids !== undefined) {
@@ -67,14 +199,20 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 			if (ids.length === 0 || ids.length > MAX_IDS || ids.some((id) => !id)) {
 				throw new Error(`Pass between 1 and ${MAX_IDS} nonempty memory IDs.`)
 			}
-			return await forgetIds(deps, namespace, ids)
+			return await confirmThenForget(
+				deps,
+				namespace,
+				ids,
+				args.confirm === true,
+				context,
+			)
 		}
 
 		const content = args.content
 		if (!content?.trim()) {
 			return forgetResult(
 				namespace,
-				false,
+				"not_found",
 				"Pass ids (from search_memory) to forget memories.",
 			)
 		}
@@ -88,12 +226,20 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 			similarity,
 		}))
 		const exact = candidates.find((c) => c.text === content)
-		if (exact) return await forgetIds(deps, namespace, [exact.id])
+		if (exact) {
+			return await confirmThenForget(
+				deps,
+				namespace,
+				[exact.id],
+				false,
+				context,
+			)
+		}
 
 		if (candidates.length === 0) {
 			return forgetResult(
 				namespace,
-				false,
+				"not_found",
 				"Nothing was forgotten. No matching memory found.",
 				{ candidates },
 			)
@@ -103,7 +249,7 @@ export async function forgetMemory(deps: ToolDeps, args: ForgetArgs) {
 		)
 		return forgetResult(
 			namespace,
-			false,
+			"not_found",
 			[
 				"Nothing was forgotten yet. Closest memories:",
 				...lines,
@@ -122,7 +268,7 @@ export function register(deps: ToolDeps) {
 		{
 			title: "Forget Memory",
 			description:
-				"Forget extracted memories, not source documents. Use memory IDs from search_memory or list_memories in the same space. Without an ID, pass content: an exact match among the closest memories is forgotten; otherwise nothing is forgotten and matching candidates are returned for review. Pass namespace to override the active space.",
+				"Forget extracted memories, not source documents. Use memory IDs from search_memory or list_memories in the same space. Without an ID, pass content: an exact match among the closest memories is proposed for forgetting; otherwise nothing is forgotten and matching candidates are returned for review. Forgetting always needs the user's confirmation: clients that support elicitation show the user a confirmation prompt; otherwise the first call only returns the memories, and you must show them to the user and call again with their ids and confirm: true once they agree. Pass namespace to override the active space.",
 			inputSchema: z.object({
 				ids: z
 					.array(z.string().trim().min(1))
@@ -139,12 +285,18 @@ export function register(deps: ToolDeps) {
 					.describe(
 						"Text of the memory to forget. Used only when ids is not given.",
 					),
+				confirm: z
+					.boolean()
+					.optional()
+					.describe(
+						"Set to true only after the user explicitly agreed to forget the memories with these ids",
+					),
 				namespace: optionalNamespaceSchema,
 				...legacyNamespaceInput,
 			}),
 			outputSchema: forgetMemoryOutputSchema,
 			annotations: DESTRUCTIVE_MEMORY_TOOL_ANNOTATIONS,
 		},
-		async (args) => forgetMemory(deps, args),
+		async (args, context) => forgetMemory(deps, args, context),
 	)
 }
