@@ -26,6 +26,7 @@ from .exceptions import (
     SupermemoryMemoryOperationError,
     SupermemoryNetworkError,
 )
+from .identifiers import to_identifier
 from .utils import (
     Logger,
     convert_profile_to_markdown,
@@ -131,6 +132,12 @@ class OpenAIMiddlewareOptions:
             self.namespace = self.container_tag
         if self.namespace is None:
             raise TypeError("OpenAIMiddlewareOptions requires namespace")
+        try:
+            self.namespace = to_identifier(self.namespace)
+        except ValueError as e:
+            raise SupermemoryConfigurationError(
+                "OpenAIMiddlewareOptions requires a non-empty namespace"
+            ) from e
         if self.custom_id is None:
             raise TypeError("OpenAIMiddlewareOptions requires custom_id")
 

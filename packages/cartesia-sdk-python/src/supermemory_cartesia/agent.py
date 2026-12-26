@@ -15,6 +15,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from .exceptions import ConfigurationError, MemoryRetrievalError
+from .identifiers import to_identifier
 from .utils import (
     _field,
     _memory_text,
@@ -152,8 +153,15 @@ class SupermemoryCartesiaAgent:
                 "API key required. Set SUPERMEMORY_API_KEY or pass api_key."
             )
 
-        if not namespace:
+        if not namespace or not namespace.strip():
             raise ConfigurationError("namespace is required")
+
+        try:
+            mapped_namespace = to_identifier(namespace)
+        except ValueError as e:
+            raise ConfigurationError("namespace is required") from e
+        self.namespace = mapped_namespace
+        self.container_tag = mapped_namespace
 
         if not custom_id or not custom_id.strip():
             raise ConfigurationError(

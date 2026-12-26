@@ -24,6 +24,7 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from .exceptions import ConfigurationError, MemoryRetrievalError, MemoryStorageError
+from .identifiers import to_identifier
 from .utils import (
     _field,
     _memory_text,
@@ -267,11 +268,16 @@ class SupermemoryPipecatService(FrameProcessor):
                 "API key is required. Provide api_key parameter or set SUPERMEMORY_API_KEY environment variable."
             )
 
-        if not user_id:
+        if not user_id or not user_id.strip():
             raise ConfigurationError("user_id is required")
 
-        self.user_id = user_id
-        self.namespace = user_id
+        try:
+            mapped_user_id = to_identifier(user_id)
+        except ValueError as e:
+            raise ConfigurationError("user_id is required") from e
+
+        self.user_id = mapped_user_id
+        self.namespace = mapped_user_id
         self.session_id = session_id
         self.params = params or SupermemoryPipecatService.InputParams()
 
