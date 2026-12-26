@@ -86,11 +86,16 @@ const withMemory = await generateText({ model: wrapped, prompt: "hi" })
 if (withMemory.text !== "ok" || !prompts.at(-1)?.includes("User prefers dark mode"))
 	throw new Error("withSupermemory: memory was not injected into the prompt")
 
-// generateText waits for the save, so we can check the last entry directly.
+// Saving is fire-and-forget, so wait for the document request to land.
+const savedAfter = async (count: number) => {
+	for (let i = 0; i < 50 && saved.length < count; i++) await Bun.sleep(20)
+	return saved[count - 1] ?? ""
+}
+await savedAfter(1)
 await generateText({ model: wrapped, messages: [{ role: "user", content: [{ type: "image", image: new URL("https://example.com/cat.png") }] }] })
-if (!saved.at(-1)?.includes("[image")) throw new Error("withSupermemory: image-only turn was not saved")
+if (!(await savedAfter(saved.length + 1)).includes("[image")) throw new Error("withSupermemory: image-only turn was not saved")
 await generateText({ model: wrapped, messages: [{ role: "user", content: [{ type: "text", text: "look" }, { type: "image", image: new Uint8Array([137, 80, 78, 71]), mediaType: "image/png" }] }] })
-if (!saved.at(-1)?.includes("[image")) throw new Error("withSupermemory: image was dropped from a mixed turn")
+if (!(await savedAfter(saved.length + 1)).includes("[image")) throw new Error("withSupermemory: image was dropped from a mixed turn")
 
 // Type-only: the wrapped model and tools must also be accepted by streamText.
 const _typecheckStream = () => streamText({ model: wrapped, tools, prompt: "hi" })

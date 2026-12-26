@@ -172,11 +172,11 @@ const model = withSupermemory(openai("gpt-5"), {
 
 ### Saving on serverless hosts
 
-After each response, the wrapper saves the conversation, and the response stays open until that save is done (for up to 5 seconds). A serverless host such as Vercel, AWS Lambda or Cloudflare Workers can stop the function as soon as the response ends, so this keeps the save from being cut off.
+The wrapper saves the conversation in the background after each model call, so saving adds no latency to the response.
 
-The wait follows every model call, so each step of a tool loop waits for its save, and `onFinish` runs after it. The wait can also count toward the AI SDK's `timeout` limits, depending on the version, so a limit shorter than the save can end the response as aborted.
+A serverless host can stop the function as soon as the response ends, which can cut off that save and lose the last message. On these hosts, pass `waitUntil` so the host keeps running until the save is done. It doesn't delay the response.
 
-To skip the wait, pass the host's `waitUntil`. The response then ends right away and the host finishes the save:
+On Vercel:
 
 ```typescript
 import { waitUntil } from "@vercel/functions"
@@ -188,7 +188,15 @@ const model = withSupermemory(openai("gpt-5"), {
 })
 ```
 
-In a Cloudflare Worker, pass `waitUntil: (promise) => ctx.waitUntil(promise)`.
+In a Cloudflare Worker, where `ctx` is the third argument of your `fetch` handler:
+
+```typescript
+const model = withSupermemory(openai("gpt-5"), {
+  namespace: "user-123",
+  id: "conv-1",
+  waitUntil: (promise) => ctx.waitUntil(promise),
+})
+```
 
 ---
 

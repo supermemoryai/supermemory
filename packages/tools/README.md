@@ -750,7 +750,7 @@ interface WithSupermemoryOptions {
 - **mode**: Memory search mode - "profile" (default), "query", or "full"
 - **addMemory**: Automatic memory storage mode - "always" (default) or "never"
 - **skipMemoryOnError**: If memory retrieval fails or hits the internal timeout, continue with the original prompt (default: true)
-- **waitUntil**: Lets the host finish the conversation save after the response ends, for example `waitUntil` from `@vercel/functions`. Without it, the response stays open until the save is done (up to 5 seconds), since a serverless host can stop once the response ends. That wait follows every model call, including each tool step, and can count toward the AI SDK's `timeout` limits, depending on the version
+- **waitUntil**: Keeps a serverless host running until the conversation is saved. The save never delays the response, so on Vercel, Cloudflare Workers and similar hosts, pass this or the last message can be lost: `waitUntil` from `@vercel/functions`, or `(promise) => ctx.waitUntil(promise)` in a Cloudflare Worker
 
 ## Available Tools
 
