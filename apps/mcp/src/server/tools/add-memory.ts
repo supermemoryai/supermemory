@@ -9,6 +9,14 @@ import { ADDITIVE_MEMORY_TOOL_ANNOTATIONS } from "./annotations"
 import { addMemoryOutputSchema, type AddMemoryOutput } from "./output-schemas"
 import { textContent, type ToolDeps } from "./types"
 
+export const memoryMetadataSchema = z
+	.record(
+		z.string(),
+		z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+	)
+	.optional()
+	.describe("Optional metadata to attach to the saved memory")
+
 // Loose input so a pre-v5 action such as "forget" fails loudly instead of being stripped and saved.
 export function register(deps: ToolDeps) {
 	const inputSchema = z.looseObject({
@@ -20,6 +28,7 @@ export function register(deps: ToolDeps) {
 			),
 		namespace: optionalNamespaceSchema,
 		...legacyNamespaceInput,
+		metadata: memoryMetadataSchema,
 	})
 
 	deps.server.registerTool(
@@ -44,7 +53,7 @@ export function register(deps: ToolDeps) {
 				const namespace = await deps.resolveNamespace(namespaceArg(args))
 				const client = deps.getClient(namespace)
 
-				const result = await client.createMemory(args.content)
+				const result = await client.createMemory(args.content, args.metadata)
 				const message = `Document accepted (ID: ${result.id}, space: ${result.namespace}). Memories are extracted in the background and can take a moment to show up in search.`
 				const structuredContent: AddMemoryOutput = withLegacyNamespace({
 					action: "save",
