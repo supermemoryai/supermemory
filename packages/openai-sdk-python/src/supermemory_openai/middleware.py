@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 import supermemory
 from openai import AsyncOpenAI, AsyncStream, OpenAI, Stream
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageParam
 
 from .exceptions import (
     SupermemoryAPIError,
@@ -1064,19 +1064,29 @@ class SupermemoryOpenAIWrapper:
             )
 
     def _capture_request(
-        self, messages: list[ChatCompletionMessageParam], reply: Optional[str]
+        self,
+        messages: Iterable[Union[ChatCompletionMessageParam, ChatCompletionMessage]],
+        reply: Optional[str],
     ) -> Optional[tuple[str, Optional[str]]]:
         """Build the upload for a finished turn; system and developer prompts never leave the process."""
         if self._options.add_memory != "always":
             return None
         conversation: list[Any] = []
         for message in messages:
+            if (
+                isinstance(message, ChatCompletionMessage)
+                and message.role == "assistant"
+            ):
+                message = {"role": message.role, "content": message.content}
             if not isinstance(message, dict) or message.get("role") in UNCAPTURED_ROLES:
                 continue
             content = message.get("content")
             if isinstance(content, str):
-                message = {**message, "content": strip_memory_context(content)}
-            conversation.append(message)
+                conversation.append(
+                    {**message, "content": strip_memory_context(content)}
+                )
+            else:
+                conversation.append(message)
         user_text = next(
             (
                 _message_text(message)
