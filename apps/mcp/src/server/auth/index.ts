@@ -246,6 +246,14 @@ function rememberGrant(key: string, answer: GrantAnswer) {
 	grantCache.set(key, answer)
 }
 
+// Retry-After in seconds, never sooner than an ordinary failed check would retry.
+function retryDelayMs(retryAfter: string | null): number {
+	const seconds = Number(retryAfter)
+	return Number.isFinite(seconds) && seconds > 0
+		? Math.max(GRANT_CHECK_RETRY_MS, seconds * 1000)
+		: GRANT_CHECK_RETRY_MS
+}
+
 // A refusal is final for its token, and an unanswered check can only keep a recent confirmation, never create one.
 function settleGrantCheck(
 	key: string,
@@ -258,8 +266,14 @@ function settleGrantCheck(
 	if (answer === false || check.refused) {
 		entry = { active: false }
 	} else if (answer instanceof SessionRateLimited) {
-		check.limited = answer
-		throw answer
+		// Like any unanswered check, a 429 keeps a recent confirmation; only a token without one is throttled.
+		const now = Date.now()
+		if (!known?.active || now >= known.verifiedAt + GRANT_STALE_LIMIT_MS) {
+			check.limited = answer
+			throw answer
+		}
+		const retryAt = now + retryDelayMs(answer.retryAfter)
+		entry = { ...known, recheckAt: Math.max(known.recheckAt, retryAt) }
 	} else if (answer) {
 		const recheckAt = check.askedAt + GRANT_CACHE_TTL_MS
 		entry = { active: true, verifiedAt: check.askedAt, recheckAt }
