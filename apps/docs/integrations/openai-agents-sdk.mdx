@@ -382,7 +382,7 @@ memory.add(
     content="User prefers detailed technical explanations",
     dreaming="instant",
     metadata={
-        "type": "preference",
+        "kind": "preference",
         "category": "communication_style",
         "source": "support_chat"
     }
@@ -395,7 +395,7 @@ results = memory.search(
     filter={
         "operator": "and",
         "operands": [
-            {"field": "type", "operator": "eq", "value": "preference"},
+            {"field": "kind", "operator": "eq", "value": "preference"},
             {"field": "category", "operator": "eq", "value": "communication_style"}
         ]
     }

@@ -368,7 +368,7 @@ memory.add(
     content="User prefers detailed error messages with stack traces",
     dreaming="instant",
     metadata={
-        "type": "preference",
+        "kind": "preference",
         "project": "api-v2",
         "priority": "high"
     }
@@ -381,7 +381,7 @@ results = memory.search(
     filter={
         "operator": "and",
         "operands": [
-            {"field": "type", "operator": "eq", "value": "preference"},
+            {"field": "kind", "operator": "eq", "value": "preference"},
             {"field": "project", "operator": "eq", "value": "api-v2"}
         ]
     }
