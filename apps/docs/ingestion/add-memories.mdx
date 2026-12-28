@@ -435,8 +435,8 @@ console.log(doc.system.status); // "queued" | "extracting" | "chunking" | "embed
     ```
 
     **Tips:**
-    - Batch size: 3-5 documents at once
-    - Delay: 1-2 seconds between requests
+    - Stay under your plan's [requests per minute](/overview/billing#rate-limits), which every key in the organization shares
+    - On `429`, wait for the `Retry-After` seconds before retrying
     - Use `id` to track and deduplicate
     - For large backfills use `documents.batchAdd` instead. See [Backfill historical data](/ingestion/batch-ingest-historical-data)
   </Accordion>
@@ -450,7 +450,7 @@ console.log(doc.system.status); // "queued" | "extracting" | "chunking" | "embed
     | 403 | Forbidden | No write access to this namespace |
     | 409 | Conflict | A namespace merge is in progress |
     | 413 | Content too large | Content over 50MB, or zip/gzip content over 256MB unzipped |
-    | 429 | Rate limited | Too many requests |
+    | 429 | Rate limited | Over your plan's [requests per minute](/overview/billing#rate-limits) |
     | 500 | Internal error | Processing failure |
 
     ```typescript
