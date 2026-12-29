@@ -81,7 +81,7 @@ Check the project's dependencies before writing code, then `npm install @superme
 
 ## Do not use
 
-These belong to the old v3/v4 API, which is no longer supported. They fail or mislead on v5:
+These belong to the old v3/v4 API, which is deprecated. They fail or mislead on v5:
 
 - Routes with `/v3/` or `/v4/` in them, such as `/v3/documents`, `/v3/search`, `/v4/search`, `/v4/profile`, `/v4/memories`, `/v4/conversations`. Also `/v5/` as a path prefix (v5 routes are unversioned).
 - `containerTag`, `containerTags`, `container_tag`. The namespace is the URL path or the first SDK argument.
