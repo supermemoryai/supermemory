@@ -7,6 +7,7 @@ import requests
 import asyncio
 import threading
 import time
+from copy import deepcopy
 from unittest.mock import AsyncMock, Mock, patch, MagicMock
 from typing import Dict, Any
 
@@ -1559,6 +1560,64 @@ class TestCacheSafeTurns:
 
         assert elapsed < 1.5
         assert original_create.call_args.kwargs["messages"] == messages
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+    @pytest.mark.parametrize("native", [False, True], ids=["dict", "native"])
+    async def test_capture_keeps_assistant_history(
+        self,
+        is_async,
+        native,
+        mock_openai_client,
+        mock_async_openai_client,
+        mock_openai_response,
+    ):
+        client = mock_async_openai_client if is_async else mock_openai_client
+        create = (AsyncMock if is_async else Mock)(return_value=mock_openai_response)
+        client.chat.completions.create = create
+        history = [
+            self.SYSTEM,
+            {"role": "developer", "content": "Internal rules."},
+            {"role": "user", "content": "Name?"},
+        ]
+        previous = ChatCompletionMessage(
+            role="assistant",
+            content='Atlas.\n<supermemory context="user-memories" readonly>hidden</supermemory>',
+        )
+        expected = "User: Name?\n\nAssistant: Atlas."
+        with patch(
+            "supermemory_openai.middleware.supermemory_profile_search",
+            return_value=None,
+        ), patch("supermemory_openai.middleware.add_memory_tool") as upload:
+            wrapped = self._wrap(client, add_memory="always")
+            turns = (("City?", "Paris."), ("Day?", "Friday."))
+            for i, (question, reply) in enumerate(turns, start=1):
+                history.append(
+                    previous if native else previous.model_dump(exclude_none=True)
+                )
+                history.append({"role": "user", "content": question})
+                original = deepcopy(history)
+                mock_openai_response.choices[0].message = ChatCompletionMessage(
+                    role="assistant", content=reply
+                )
+                result = wrapped.chat.completions.create(
+                    model="gpt-4", messages=history
+                )
+                if is_async:
+                    result = await result
+                    await wrapped.wait_for_background_tasks()
+                else:
+                    wrapped.wait_for_background_captures()
+
+                assert history == original
+                assert create.call_args.kwargs["messages"] == original
+                previous = result.choices[0].message
+                expected += f"\n\nUser: {question}\n\nAssistant: {reply}"
+                assert upload.await_count == i
+                assert upload.await_args.args[2:4] == (
+                    expected,
+                    "conversation:test-conv",
+                )
 
     def test_turn_is_saved_once_with_its_final_reply_without_system_prompts(
         self, mock_openai_client, mock_openai_response

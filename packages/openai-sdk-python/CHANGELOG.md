@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- Memory saves now keep earlier assistant replies when callers append the returned `ChatCompletionMessage` to their history.
+
 ## 1.2.1
 
 - Streamed chat completions now save only choice zero to memory, even when alternatives arrive first.

@@ -649,7 +649,11 @@ const agent = new Agent(
 const result = await agent.generateText("What's my favorite programming language?")
 ```
 
-`@voltagent/core` is a peer dependency; install it yourself.
+`@supermemory/tools` does not install `@voltagent/core` or check its version, so install it yourself. Use 2.6.12 or a later 2.x release, which needs AI SDK 6:
+
+```bash
+npm install @supermemory/tools @voltagent/core@^2.6.12 ai@^6 @ai-sdk/openai@^3
+```
 
 #### VoltAgent Options
 
