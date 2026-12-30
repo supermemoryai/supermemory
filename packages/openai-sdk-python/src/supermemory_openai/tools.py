@@ -403,7 +403,7 @@ def _model_to_dict(value: Any) -> Dict[str, object]:
 
     model_dump = getattr(value, "model_dump", None)
     if callable(model_dump):
-        dumped = model_dump()
+        dumped = model_dump(mode="json")
         if isinstance(dumped, dict):
             return dumped
 
