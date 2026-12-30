@@ -231,7 +231,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 
 - [SMFS](https://supermemory.ai/docs/smfs/overview.md): Memory your agent can grep.
 - [Install SMFS](https://supermemory.ai/docs/smfs/install.md): Install, log in, mount.
-- [Mount](https://supermemory.ai/docs/smfs/mount.md): Mount a Supermemory container, generate memories, and sync.
+- [Mount](https://supermemory.ai/docs/smfs/mount.md): Mount a Supermemory namespace, generate memories, and sync.
 - [Bash tool](https://supermemory.ai/docs/smfs/bash-tool.md): @supermemory/bash. The SMFS idea wrapped as a single agent tool, for serverless and edge runtimes. @supermemory/bash 0.1+ is on v5 and takes `namespace`.
 - [Bash tool (Python)](https://supermemory.ai/docs/smfs/bash-tool-python.md): supermemory-bash. The SMFS idea wrapped as a single agent tool, for Python agents and serverless runtimes. supermemory-bash 0.1+ is on v5 and takes `namespace`.
 - [Daytona](https://supermemory.ai/docs/smfs/providers/daytona.md): Give your AI agent persistent memory inside a Daytona sandbox using SMFS

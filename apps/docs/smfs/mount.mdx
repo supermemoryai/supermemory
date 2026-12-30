@@ -1,14 +1,14 @@
 ---
 title: "Mount"
 sidebarTitle: "Mount"
-description: "Mount a Supermemory container, generate memories, and sync."
+description: "Mount a Supermemory namespace, generate memories, and sync."
 icon: "/icons/hugeicons/hard-drive.svg"
 ---
 
-A mount turns a Supermemory container into a directory on your machine. macOS uses NFSv3, Linux uses FUSE. Both are handled for you.
+A mount turns a Supermemory namespace into a directory on your machine. macOS uses NFSv3, Linux uses FUSE. Both are handled for you.
 
 ```bash
-smfs mount <container-tag>
+smfs mount <namespace>
 ```
 
 Example:
@@ -17,7 +17,7 @@ Example:
 smfs mount agent_memory
 ```
 
-`agent_memory` is the container tag. SMFS creates a folder named `agent_memory/` in the current directory and mounts the container there. The mount runs as a background daemon. A marker file `.smfs` is written at the mount root so other tools (and the semantic `grep` wrapper from `smfs init`) can find the mount.
+`agent_memory` is the [namespace](/concepts/container-tags), which SMFS 0.0.x called a container tag. Names can be up to 100 characters: letters, digits, `_`, `-` and `:`. SMFS creates a folder named `agent_memory/` in the current directory and mounts the namespace there. The mount runs as a background daemon. A marker file `.smfs` is written at the mount root so other tools (and the semantic `grep` wrapper from `smfs init`) can find the mount.
 
 To mount at a different path:
 
@@ -50,11 +50,11 @@ Rules:
 - No trailing slash matches one exact file (`/journal.md`).
 - Comma-separated. Multiple paths are fine.
 - Empty string disables memory generation entirely (`--memory-paths ""`).
-- Omit the flag and Supermemory keeps whatever the container tag already has, falling back to `user.md` and `memory.md`.
+- Omit the flag and Supermemory keeps whatever the namespace already has, falling back to `user.md` and `memory.md`.
 
 ### profile.md
 
-Every mount has a virtual file at the root called `profile.md`. It's auto-generated, read-only, and backed by Supermemory. The model can `cat profile.md` to get a live digest of everything in the container without walking every file. Useful as a first call at the start of a session.
+Every mount has a virtual file at the root called `profile.md`. It's auto-generated, read-only, and backed by Supermemory. The model can `cat profile.md` to get a live digest of everything in the namespace without walking every file. Useful as a first call at the start of a session.
 
 ```bash
 cat agent_memory/profile.md
@@ -74,7 +74,7 @@ Local reads hit the cache. Local writes queue and push to Supermemory in the bac
 smfs mount agent_memory
 ```
 
-Use this when more than one writer (you, another agent, the dashboard) might touch the container.
+Use this when more than one writer (you, another agent, the dashboard) might touch the namespace.
 
 ### No-sync
 
@@ -108,7 +108,7 @@ Pushes pending writes and pulls remote changes immediately. Useful right before 
 
 | Flag | What it does |
 | --- | --- |
-| `--path <path>` | Override the default mount path (`./<container-tag>/`). |
+| `--path <path>` | Override the default mount path (`./<namespace>/`). |
 | `--memory-paths <paths>` | Scope which files become memories. See [Memory](#memory). |
 | `--no-sync` | Stop polling for remote changes. Writes still push. |
 | `--clean` | Wipe local cache before mounting. Pulls fresh from the API. |
@@ -120,11 +120,11 @@ Pushes pending writes and pulls remote changes immediately. Useful right before 
 | `--key <key>` | Pass an API key explicitly. Saved to project credentials. |
 | `--api-url <url>` | Override the API base URL. Also read from `SUPERMEMORY_API_URL`. |
 
-## Multiple agents and multiple containers
+## Multiple agents and multiple namespaces
 
-- **Different devices, same container tag**: fully supported. Many agents can mount the same container concurrently from different machines.
-- **Same device, same container tag, mounted twice**: not supported. Use one mount per container per device.
-- **Same device, different containers**: mount as many as you want in parallel.
+- **Different devices, same namespace**: fully supported. Many agents can mount the same namespace concurrently from different machines.
+- **Same device, same namespace, mounted twice**: not supported. Use one mount per namespace per device.
+- **Same device, different namespaces**: mount as many as you want in parallel.
 
 ## Commands
 
@@ -132,7 +132,7 @@ Every `smfs` subcommand. Click any one to expand.
 
 <AccordionGroup>
   <Accordion title="smfs mount" icon="/icons/hugeicons/play.svg">
-    Mount a container. Defaults to `./<container-tag>/`; pass `--path` to mount elsewhere.
+    Mount a namespace. Defaults to `./<namespace>/`; pass `--path` to mount elsewhere.
 
     ```bash
     smfs mount agent_memory
@@ -149,7 +149,7 @@ Every `smfs` subcommand. Click any one to expand.
     smfs unmount agent_memory
     ```
 
-    Inside the mount, you can omit the tag and let SMFS resolve it from the nearest `.smfs` marker.
+    Inside the mount, you can omit the namespace and let SMFS resolve it from the nearest `.smfs` marker.
 
     ```bash
     smfs unmount
@@ -166,7 +166,7 @@ Every `smfs` subcommand. Click any one to expand.
   </Accordion>
 
   <Accordion title="smfs status" icon="/icons/hugeicons/activity-01.svg">
-    Show daemon status for a mount: connectivity, queue depth, last sync. Auto-detects the tag via the nearest `.smfs` marker.
+    Show daemon status for a mount: connectivity, queue depth, last sync. Auto-detects the namespace via the nearest `.smfs` marker.
 
     ```bash
     smfs status
@@ -176,7 +176,7 @@ Every `smfs` subcommand. Click any one to expand.
   </Accordion>
 
   <Accordion title="smfs logs" icon="/icons/hugeicons/note-01.svg">
-    Tail the daemon log for a mount. Auto-detects the tag via the nearest `.smfs` marker.
+    Tail the daemon log for a mount. Auto-detects the namespace via the nearest `.smfs` marker.
 
     ```bash
     smfs logs
@@ -192,7 +192,7 @@ Every `smfs` subcommand. Click any one to expand.
     smfs sync agent_memory
     ```
 
-    Inside the mount, the tag is optional (resolved from the nearest `.smfs` marker).
+    Inside the mount, the namespace is optional (resolved from the nearest `.smfs` marker).
 
     ```bash
     smfs sync
@@ -200,11 +200,11 @@ Every `smfs` subcommand. Click any one to expand.
   </Accordion>
 
   <Accordion title="smfs grep" icon="/icons/hugeicons/search-01.svg">
-    Semantic search across a container without being inside the mount. The optional second argument scopes the search to a subpath inside the container. Inside a mount, plain `grep` already does this; `smfs grep` is the explicit form for scripts.
+    Semantic search across a namespace without being inside the mount. The optional second argument scopes the search to a subpath inside the namespace. Inside a mount, plain `grep` already does this and you can leave out `--namespace`; `smfs grep` is the explicit form for scripts.
 
     ```bash
-    smfs grep "deadline"
-    smfs grep "deadline" /notes/
+    smfs grep "deadline" --namespace agent_memory
+    smfs grep "deadline" /notes/ --namespace agent_memory
     ```
   </Accordion>
 
@@ -279,12 +279,12 @@ Every `smfs` subcommand. Click any one to expand.
   </Accordion>
 
   <Accordion title="Can two agents on the same machine share a mount?" icon="/icons/hugeicons/help-circle.svg">
-    Yes. Once a container is mounted, anything on that machine can read and write through the mount path. The constraint is one mount per container tag per device. Mount it once, point both agents at the same folder.
+    Yes. Once a namespace is mounted, anything on that machine can read and write through the mount path. The constraint is one mount per namespace per device. Mount it once, point both agents at the same folder.
   </Accordion>
 
-  <Accordion title="Can two separate sandboxes use the same container?" icon="/icons/hugeicons/help-circle.svg">
-    Yes, absolutely. Mount the same container tag from each sandbox. Bidirectional sync keeps everything in step as either side writes, so Agent A in sandbox 1 sees Agent B's writes from sandbox 2 within a sync interval.
+  <Accordion title="Can two separate sandboxes use the same namespace?" icon="/icons/hugeicons/help-circle.svg">
+    Yes, absolutely. Mount the same namespace from each sandbox. Bidirectional sync keeps everything in step as either side writes, so Agent A in sandbox 1 sees Agent B's writes from sandbox 2 within a sync interval.
 
-    To avoid stepping on each other, give each agent its own subdirectory (`/agent_a/`, `/agent_b/`, etc.). They can still read across the whole mount, cross-reference each other's findings, and build on each other's work. The shared container is the point.
+    To avoid stepping on each other, give each agent its own subdirectory (`/agent_a/`, `/agent_b/`, etc.). They can still read across the whole mount, cross-reference each other's findings, and build on each other's work. The shared namespace is the point.
   </Accordion>
 </AccordionGroup>
