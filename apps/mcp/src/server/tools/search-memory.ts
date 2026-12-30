@@ -47,6 +47,7 @@ const ERROR_BYTES = 300
 const FAILED_EARLIER =
 	"Not searched again: this space failed earlier in this search."
 const NO_ACCESS = "This connection does not have access to this space."
+const TOO_MANY_SPACES = `Too many spaces: search at most ${MAX_NAMESPACES} in one call, counting namespace and namespaces together.`
 const TOO_LARGE =
 	"These search results are too large to return. Ask for a smaller limit or fewer spaces."
 
@@ -153,20 +154,18 @@ export function register(deps: Deps) {
 		async (args) => {
 			try {
 				const explicit = namespaceArg(args)
-				if (args.namespaces && explicit) {
-					throw new Error("Pass either namespace or namespaces, not both.")
-				}
-				const namespaces = args.namespaces
-					? [
-							...new Set(
-								await Promise.all(
-									args.namespaces.map((namespace) =>
-										deps.resolveNamespace(namespace),
-									),
-								),
-							),
-						]
-					: [await deps.resolveNamespace(explicit)]
+				const requested =
+					args.namespaces && explicit
+						? [...args.namespaces, explicit]
+						: (args.namespaces ?? [explicit])
+				const namespaces = [
+					...new Set(
+						await Promise.all(
+							requested.map((namespace) => deps.resolveNamespace(namespace)),
+						),
+					),
+				]
+				if (namespaces.length > MAX_NAMESPACES) throw new Error(TOO_MANY_SPACES)
 				const ranked =
 					args.searchMode !== undefined ||
 					args.limit !== undefined ||
@@ -245,19 +244,25 @@ async function searchRanked(
 	grouped: boolean,
 ) {
 	const searchMode = args.searchMode ?? "hybrid"
+	const cursorOrder = [...namespaces].sort()
 	const binding = await searchBinding([
 		deps.actor.organizationId,
 		deps.actor.userId,
-		grouped ? namespaces : namespaces[0],
+		grouped ? cursorOrder : namespaces[0],
 		args.query,
 		searchMode,
 		args.filter ?? null,
 	])
-	const previous = args.cursor
+	const decoded = args.cursor
 		? decodeCursor(args.cursor, binding, MAX_LIMIT, grouped)
 		: undefined
-	if (previous && previous.offsets.length !== namespaces.length) {
+	if (decoded && decoded.offsets.length !== namespaces.length) {
 		throw new Error(STALE_CURSOR)
+	}
+	const previous = decoded && {
+		limit: decoded.limit,
+		offsets: reorder(decoded.offsets, cursorOrder, namespaces),
+		prefixes: reorder(decoded.prefixes, cursorOrder, namespaces),
 	}
 	const limit = args.limit ?? previous?.limit ?? DEFAULT_LIMIT
 
@@ -335,7 +340,12 @@ async function searchRanked(
 		}),
 	)
 	const nextCursor = encodeCursor(
-		{ binding, limit, offsets, prefixes },
+		{
+			binding,
+			limit,
+			offsets: reorder(offsets, namespaces, cursorOrder),
+			prefixes: reorder(prefixes, namespaces, cursorOrder),
+		},
 		grouped,
 	)
 
@@ -354,6 +364,11 @@ async function searchRanked(
 		{ content: [textContent(text)], structuredContent },
 		TOO_LARGE,
 	)
+}
+
+// Cursors keep spaces sorted, so a continuation may name the same spaces in another order.
+function reorder<T>(values: T[], from: string[], to: string[]): T[] {
+	return to.map((namespace) => values[from.indexOf(namespace)] as T)
 }
 
 function toItem(hit: RankedHit, rank: number): Item {
