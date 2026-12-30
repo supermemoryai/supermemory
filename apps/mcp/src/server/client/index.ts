@@ -304,6 +304,7 @@ export class SupermemoryClient {
 	private bearerToken: string
 	private apiUrl: string
 
+	// No SDK retries: they sleep through Retry-After, repeat metered searches, and can resend a write that already landed.
 	constructor(
 		bearerToken: string,
 		namespace?: string,
@@ -315,6 +316,7 @@ export class SupermemoryClient {
 			apiKey: bearerToken,
 			baseUrl: apiUrl,
 			timeoutInSeconds: FETCH_TIMEOUT_MS / 1000,
+			maxRetries: 0,
 			headers: { "x-sm-source": MCP_SOURCE },
 		})
 		this.hasExplicitNamespace = Boolean(namespace)
@@ -340,7 +342,6 @@ export class SupermemoryClient {
 		}
 	}
 
-	// Retrying a committed mutation can turn its success into a misleading not-found result.
 	async forgetByIds(ids: string[]): Promise<{
 		forgotten: { id: string; memory: string }[]
 		errors: { id: string; error: string }[]
@@ -348,11 +349,7 @@ export class SupermemoryClient {
 	}> {
 		this.refuseWhileOutOfCredits("Forget memory request")
 		try {
-			const result = await this.client.memories.forget(
-				this.namespace,
-				{ ids },
-				{ maxRetries: 0 },
-			)
+			const result = await this.client.memories.forget(this.namespace, { ids })
 			return {
 				forgotten: result.matches.map((m) => ({
 					id: m.id,
@@ -373,17 +370,13 @@ export class SupermemoryClient {
 	): Promise<SearchResult> {
 		this.refuseWhileOutOfCredits("Search request")
 		try {
-			const result = await this.client.search(
-				this.namespace,
-				{
-					query,
-					limit,
-					searchMode,
-					threshold: SEARCH_THRESHOLD,
-					include: { documents: true },
-				},
-				searchMode === "hybrid" ? { maxRetries: 0 } : undefined,
-			)
+			const result = await this.client.search(this.namespace, {
+				query,
+				limit,
+				searchMode,
+				threshold: SEARCH_THRESHOLD,
+				include: { documents: true },
+			})
 			const results: SearchResult["results"] = []
 			const passages: SearchResult["passages"] = []
 			for (const hit of result.results) {
@@ -419,18 +412,14 @@ export class SupermemoryClient {
 	): Promise<{ hits: RankedHit[]; timing: number }> {
 		this.refuseWhileOutOfCredits("Search request")
 		try {
-			const result = await this.client.search(
-				this.namespace,
-				{
-					query,
-					limit: RANKED_TOP_K,
-					searchMode,
-					threshold: SEARCH_THRESHOLD,
-					include: { documents: true },
-					...(filter && { filter: toFilterExpression(filter) }),
-				},
-				{ maxRetries: 0 },
-			)
+			const result = await this.client.search(this.namespace, {
+				query,
+				limit: RANKED_TOP_K,
+				searchMode,
+				threshold: SEARCH_THRESHOLD,
+				include: { documents: true },
+				...(filter && { filter: toFilterExpression(filter) }),
+			})
 			const hits = result.results.flatMap((hit): RankedHit[] => {
 				const text = hit.memory ?? hit.chunk
 				if (!text) return []
@@ -580,7 +569,10 @@ export class SupermemoryClient {
 		const documentId = await this.client.memories
 			.get(this.namespace, id, { include: "documents" })
 			.then((memory) => memory.included?.document?.id)
-			.catch(() => undefined)
+			.catch((error) => {
+				if (!isNotFound(error)) this.handleError(error)
+				return undefined
+			})
 		if (!documentId) {
 			throw new Error(
 				`No document with ID "${id}" in space "${this.namespace}". Use a document ID from list_documents, or the document ID shown on a search_memory or list_memories result.`,

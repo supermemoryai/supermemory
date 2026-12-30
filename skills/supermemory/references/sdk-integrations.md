@@ -9,7 +9,7 @@ How to put Supermemory behind the frameworks people actually build agents with. 
 | `supermemory` (npm) | 5.x | Core TypeScript SDK. Also ships the `supermemory` CLI. |
 | `supermemory` (PyPI) | 5.x | Core Python SDK, sync and async. |
 | `@supermemory/tools` | 3.x | Tools and middleware for Vercel AI SDK, OpenAI, Mastra, VoltAgent, and Claude's memory tool. Depends on `supermemory@5`. |
-| `supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, livekit and cartesia wrappers (PyPI) | legacy | Still call the deprecated v3/v4 API as of October 2026. See [Python frameworks](#python-frameworks). |
+| `supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, livekit and cartesia wrappers (PyPI) | current | Call v5. See [Python frameworks](#python-frameworks) for the minimum versions. |
 
 `@supermemory/ai-sdk` is retired. Import from `@supermemory/tools/ai-sdk` instead.
 
@@ -300,7 +300,7 @@ Supported commands: `view`, `create`, `str_replace`, `insert`, `delete`, `rename
 
 ## Python frameworks
 
-The Python wrapper packages (`supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, the livekit and cartesia wrappers) still use the legacy v3/v4 API and `container_tag` as of October 2026. That API shuts down on December 31, 2026. Do not mix their calls with v5 code. Until they ship a v5 release, wire the core `supermemory` 5.x Python SDK into LangChain, LangGraph, CrewAI, the OpenAI Agents SDK, Pipecat, or anything else with the standard pattern:
+The Python wrapper packages (`supermemory-openai-sdk`, `supermemory-agent-framework`, `supermemory-pipecat`, the livekit and cartesia wrappers) call v5 from these versions on: `supermemory-openai-sdk` 1.2.0, `supermemory-agent-framework` 2.1.0, `supermemory-pipecat` 0.2.0 (pass the namespace as `user_id`), `supermemory-livekit` 0.2.0, `supermemory-cartesia` 0.2.0. Where there is no wrapper, wire the core `supermemory` 5.x Python SDK into LangChain, LangGraph, CrewAI, the OpenAI Agents SDK, Pipecat, or anything else with the standard pattern:
 
 ```python
 from supermemory import Supermemory
