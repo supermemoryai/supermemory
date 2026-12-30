@@ -66,7 +66,7 @@ For structured responses, `results` and `total` refer only to memories. Calls th
 
 To search one book, keep it in its own space and pass that `namespace`, or tag it and pass `filter: { field, value }` to match a document metadata key exactly, such as `{ field: "title", value: "Affect Regulation Guide" }` or `{ field: "author", value: "Jane Doe" }`. The filter applies before ranking, so other sources can't crowd out the matches.
 
-To search several spaces at once, pass up to 5 space keys in `namespaces` instead of `namespace`. Results come back in `groups`, one per space, and a space that fails reports its `error` without hiding the others. A space the connection can't read reports only that it has no access, the same whether or not the space exists. Each space is a separate metered search, and `limit` applies to each space. Without `namespaces`, MCP never searches more than one space.
+To search several spaces at once, pass up to 5 space keys in `namespaces` instead of `namespace`. A call that sends both searches every space named, 5 at most in total. Results come back in `groups`, one per space, and a space that fails reports its `error` without hiding the others. A space the connection can't read reports only that it has no access, the same whether or not the space exists. Each space is a separate metered search, and `limit` applies to each space. Without `namespaces`, MCP never searches more than one space.
 
 Use the retrieval tools for different questions:
 

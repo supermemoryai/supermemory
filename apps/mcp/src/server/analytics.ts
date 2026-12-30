@@ -38,6 +38,8 @@ const ERROR_CODES: ReadonlyArray<readonly [RegExp, string]> = [
 	[/server error/i, "server_error"],
 	[/^tool \S+ (not found|disabled)/i, "unknown_tool"],
 	[/not found|no document with id/i, "not_found"],
+	[/^This cursor belongs to a different search/, "stale_cursor"],
+	[/^Too many spaces/, "too_many_spaces"],
 	[/invalid|is required|pass between|exceeds/i, "invalid_input"],
 ]
 

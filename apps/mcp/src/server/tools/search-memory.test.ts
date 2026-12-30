@@ -405,6 +405,97 @@ it("returns groups for an explicit one-space list", async () => {
 	}
 })
 
+it("searches every space once when namespace and namespaces are both sent", async () => {
+	const search = await connectSearch((namespace) =>
+		Response.json({
+			results: chunkHits(2, (i) => `${namespace} passage ${i}`),
+			searchTime: 1,
+		}),
+	)
+	try {
+		for (const [args, expected] of [
+			[{ namespace: "books", namespaces: ["notes"] }, ["notes", "books"]],
+			[{ namespace: "books", namespaces: ["books"] }, ["books"]],
+			[
+				{ namespace: "books", namespaces: ["notes", "books"] },
+				["notes", "books"],
+			],
+			[{ containerTag: "books", namespaces: ["notes"] }, ["notes", "books"]],
+			[
+				{ namespace: "e", namespaces: ["a", "b", "c", "d", "e"] },
+				["a", "b", "c", "d", "e"],
+			],
+		] as const) {
+			search.bodies.length = 0
+			const result = await search.call({ query: "frameworks", ...args })
+			const structured = searchMemoryOutputSchema.parse(
+				result.structuredContent,
+			)
+			expect(structured.groups?.map((group) => group.namespace)).toEqual(
+				expected,
+			)
+			expect(search.bodies).toHaveLength(expected.length)
+		}
+
+		search.bodies.length = 0
+		const tooMany = await search.call({
+			query: "frameworks",
+			namespace: "f",
+			namespaces: ["a", "b", "c", "d", "e"],
+		})
+		expect(tooMany.isError).toBe(true)
+		expect(tooMany.content[0]).toMatchObject({
+			text: expect.stringContaining("at most 5"),
+		})
+		expect(search.bodies).toHaveLength(0)
+	} finally {
+		await search.close()
+	}
+})
+
+it("continues a search of several spaces however the same spaces are named", async () => {
+	const sizes: Record<string, number> = { books: 12, notes: 30, archive: 25 }
+	const search = await connectSearch((namespace) =>
+		Response.json({
+			results: chunkHits(sizes[namespace] ?? 0, (i) => `${namespace} ${i}`),
+			searchTime: 1,
+		}),
+	)
+	try {
+		const page = async (args: Record<string, unknown>) => {
+			const result = await search.call({ query: "frameworks", ...args })
+			return searchMemoryOutputSchema.parse(result.structuredContent)
+		}
+		const firstArgs = { namespace: "books", namespaces: ["notes", "archive"] }
+		const first = await page(firstArgs)
+		const second = await page({ ...firstArgs, cursor: first.nextCursor })
+		for (const args of [
+			firstArgs,
+			{ namespace: "books", namespaces: ["archive", "notes"] },
+			{ namespaces: ["books", "notes", "archive"] },
+		]) {
+			search.bodies.length = 0
+			const third = await page({ ...args, cursor: second.nextCursor })
+			const byName = Object.fromEntries(
+				(third.groups ?? []).map((group) => [group.namespace, group]),
+			)
+			expect(third.rankingChanged).toBeUndefined()
+			expect(byName.books?.exhausted).toBe(true)
+			expect(byName.notes?.chunks[0]).toMatchObject({
+				text: "notes 20",
+				rank: 21,
+			})
+			expect(byName.archive?.chunks[0]).toMatchObject({
+				text: "archive 20",
+				rank: 21,
+			})
+			expect(search.bodies).toHaveLength(2)
+		}
+	} finally {
+		await search.close()
+	}
+})
+
 it("retries a space that failed mid-continuation from where it stopped", async () => {
 	let failNotes = false
 	const search = await connectSearch((namespace) =>
