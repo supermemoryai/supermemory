@@ -5,7 +5,9 @@ description: "Documents, search, profiles, lists, memories, connectors, namespac
 icon: "/icons/hugeicons/plug-socket.svg"
 ---
 
-Every scoped route puts the namespace in the URL.
+import MigrateCli from "/snippets/migrate-cli.mdx";
+
+v5 makes namespace scope explicit in the URL and consolidates overlapping legacy operations.
 
 ```text
 https://api.supermemory.ai
@@ -19,6 +21,8 @@ https://api.supermemory.ai
   /namespaces
   /organization
 ```
+
+<MigrateCli legacy="v3 or v4" guideHref="/migration/api-v5" guideLabel="v5 migration guide" />
 
 Use the [v5 reference](https://api.supermemory.ai/v5/reference) for the stable v5 API. [`/reference`](https://api.supermemory.ai/reference) always points to the latest public version.
 
@@ -37,10 +41,10 @@ const supermemory = new Supermemory({ apiKey: process.env.SUPERMEMORY_API_KEY })
 URL values are positional arguments (`namespace` first, then `id` where there is one), and everything else goes in one object: `supermemory.add("user_123", { content })`. Each reference page below shows the SDK call next to the equivalent `curl`. The Python SDK (`pip install supermemory`, 5.0.0 and later) follows the same shape with keyword arguments: `client.add("user_123", content="...")`.
 
 <CardGroup cols={2}>
-  <Card title="Quickstart" icon="play" href="/quickstart">
-    Add a document, search it and read a profile.
+  <Card title="Migrate to v5" icon="arrow-up-right" href="/migration/api-v5">
+    Translate every v3/v4 request and response deterministically.
   </Card>
   <Card title="Authentication" icon="key" href="/authentication">
-    Authenticate with a bearer API key.
+    Authenticate with the same bearer API keys used by legacy endpoints.
   </Card>
 </CardGroup>
