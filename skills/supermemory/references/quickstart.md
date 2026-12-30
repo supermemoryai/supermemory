@@ -13,7 +13,7 @@ npm i supermemory          # TypeScript, also ships the CLI (npx supermemory)
 pip install -U supermemory # Python
 ```
 
-Both packages must be 5.x. Earlier versions call the deprecated v3/v4 API.
+Both packages must be 5.x. Earlier versions call the old v3/v4 API, which is no longer supported.
 
 ## Step 3: Set the key
 
