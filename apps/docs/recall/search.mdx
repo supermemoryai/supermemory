@@ -152,7 +152,7 @@ const results = await supermemory.search("user_123", {
   filter: {
     operator: "and",
     operands: [
-      { field: "type", operator: "eq", value: "meeting" },
+      { field: "kind", operator: "eq", value: "meeting" },
       { field: "year", operator: "eq", value: 2024 },
     ],
   },

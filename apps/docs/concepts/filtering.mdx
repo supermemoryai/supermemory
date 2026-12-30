@@ -148,7 +148,7 @@ const results = await supermemory.search("user_123", {
   filter: {
     operator: "and",
     operands: [
-      { field: "type", operator: "eq", value: "meeting" },
+      { field: "kind", operator: "eq", value: "meeting" },
       {
         operator: "or",
         operands: [
@@ -249,7 +249,7 @@ const results = await supermemory.search("user_123", {
         operator: "and",
         operands: [
           { field: "category", operator: "eq", value: "work" },
-          { field: "type", operator: "eq", value: "report" },
+          { field: "kind", operator: "eq", value: "report" },
           { field: "year", operator: "eq", value: 2024 },
         ],
       },
@@ -264,7 +264,7 @@ const results = await supermemory.search("user_123", {
       filter: {
         operator: "and",
         operands: [
-          { field: "type", operator: "eq", value: "meeting" },
+          { field: "kind", operator: "eq", value: "meeting" },
           {
             operator: "or",
             operands: [
@@ -340,6 +340,24 @@ const results = await supermemory.search("user_123", { // Scopes results to this
 - Allowed characters: `a-z`, `A-Z`, `0-9`, `_`, `-`, `.`
 - No spaces or special characters
 - Keys are literal: `customer.plan` is one key named `customer.plan`, not a nested path
+- Don't filter on your own `id`, `type`, `version`, `position`, `createdAt`, `documentId` or `filepath` key. In search, these names refer to Supermemory's built-in fields. For example, `type` is the document type, such as `text` or `pdf`. Use another name, such as `kind`
+
+### Metadata value types
+
+In search, each metadata key has one type per namespace: string, number, boolean, or list of strings. The first value stored for the key sets it.
+
+When you [update a document](/ingestion/document-operations#update-document), a value of another type is converted if nothing is lost, such as `"3"` for a number key or `5` for a string key. If it can't be converted, the update returns `400` and nothing is saved:
+
+```json
+{
+  "error": "Metadata key \"pages\" is stored as float in this container and a string value cannot be converted to it",
+  "key": "pages",
+  "storedType": "float",
+  "sentType": "string"
+}
+```
+
+Send a value of the stored type, or use a new key.
 
 ### Query complexity limits
 

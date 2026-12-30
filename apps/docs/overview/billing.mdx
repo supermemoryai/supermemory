@@ -148,7 +148,7 @@ Connectors use stable IDs (e.g. Drive file id, Gmail thread id, `s3://bucket/key
 | **Included plan credits** | Monthly USD allowance tied to the plan (resets each billing period; **no rollover**) |
 | **Top-up credits** | Purchased USD credits (console presets e.g. 10 / 25 / 50 / 100 USD), **paid plans only**. Persist until used (do not expire with the calendar month the way subscription inclusion does). The Free plan cannot buy top-ups; its credits refill at the start of each billing period, or you can upgrade |
 | **Spend order** | Plan inclusion is consumed before top-up balance (Autumn merges both into `usd_credits`) |
-| **Auto top-up** | Configurable in console for paid plans — adds credits when balance is low |
+| **Auto top-up** | Configurable in console for paid plans — adds credits when balance is low. Turns off when a paid plan ends and the organization moves to Free, and stays off if you upgrade again until you turn it back on |
 | **Auto top-up purchase limits** | Paid plans can limit automatic credit purchases per interval. This is not a hard cap on total usage or the full invoice. |
 | **Depleted balance** | Metered APIs may block (e.g. **402**) until top-up (paid plans), upgrade (Free) or period reset |
 

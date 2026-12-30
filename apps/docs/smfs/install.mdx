@@ -29,13 +29,13 @@ You can also pass the key directly:
 smfs login --key sm_...
 ```
 
-## 3. Mount a container
+## 3. Mount a namespace
 
 ```bash
 smfs mount agent_memory
 ```
 
-`agent_memory` is your container tag. SMFS creates a folder named `agent_memory/` in the current directory and mounts the container there.
+`agent_memory` is your namespace. SMFS creates a folder named `agent_memory/` in the current directory and mounts the namespace there.
 
 That's it. Read it with `ls`, `cat`, `grep`. See [Mount](/smfs/mount) for memory paths, sync modes, flags, and every subcommand.
 
@@ -56,6 +56,22 @@ smfs init
 It writes the wrapper into your `~/.zshrc` directly. Then reopen your terminal (or `source ~/.zshrc`) so the new shell picks it up.
 
 Inside any mount, plain `grep` becomes semantic. Outside a mount, your normal `grep` is untouched. Pass any flag (`grep -r`, `grep -i`, anything) and you get the real `grep` back.
+
+## Upgrade from 0.0.x
+
+SMFS 0.1 uses API v5. Versions 0.0.x use the v3/v4 API, which organizations created on or after December 12, 2026 can't call.
+
+Unmount before you replace the binary, so pending writes finish, then mount again:
+
+```bash
+smfs unmount agent_memory
+curl -fsSL https://smfs.ai/install | bash
+smfs mount agent_memory
+```
+
+- Your container tag is now called a namespace. Keep the same name, and your files, cache and login carry over.
+- `smfs grep --tag` is now `smfs grep --namespace`.
+- With [self-hosted Supermemory](/self-hosting/overview), SMFS 0.1 needs a server newer than v0.0.9. Until you have one, install the older version with `curl -fsSL https://smfs.ai/install | bash -s -- 0.0.5`.
 
 ## Refresh the binary
 
