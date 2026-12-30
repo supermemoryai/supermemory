@@ -50,6 +50,10 @@ npx supermemory plugin --only claude,codex   # install only the listed plugins
 npx supermemory plugin update                # update installed plugins that are behind, without prompts; --dry-run previews
 ```
 
+`supermemory plugin` supports [Claude Code](/integrations/claude-code), [Codex](/integrations/codex), [OpenCode](/integrations/opencode) and [Cursor](/integrations/cursor). Each page also shows the plugin's own install command. Pick one method, because both install the same plugin.
+
+Other plugins, such as [OpenClaw](/integrations/openclaw), [Hermes](/integrations/hermes), [Muse Code](/integrations/muse-code) and [Grok Bot](/integrations/grok-bot), have their own installer. Follow the steps on their page.
+
 ## Skill
 
 Install the official skill so the agent uses the real endpoints, auth, and `namespace` rules instead of hallucinating APIs:

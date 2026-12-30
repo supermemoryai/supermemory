@@ -17,10 +17,16 @@ icon: "/images/codex.svg"
 ## Install the plugin
 
 ```bash
+npx supermemory@latest plugin --only codex
+```
+
+This runs the plugin's own installer, then signs you in. You can also run the installer directly. Both install the same plugin:
+
+```bash
 npx codex-supermemory@latest install
 ```
 
-This command:
+The installer:
 
 - Copies the pre-bundled hook scripts and MCP proxy to `~/.codex/supermemory/`
 - Registers the `supermemory` MCP server in `~/.codex/config.toml`
@@ -30,6 +36,8 @@ This command:
 Restart Codex CLI after installing.
 
 ## Authenticate
+
+If you signed in through `npx supermemory`, skip this step.
 
 **Browser auth is preferred.** Start Codex CLI — a browser window opens to authenticate with Supermemory.
 

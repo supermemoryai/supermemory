@@ -1,7 +1,7 @@
 ---
 title: "OpenCode"
 sidebarTitle: "OpenCode"
-description: "The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one bunx command, then sign in from your browser."
+description: "The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one command, then sign in from your browser."
 icon: "/images/opencode-logo.svg"
 ---
 
@@ -14,6 +14,12 @@ icon: "/images/opencode-logo.svg"
 ## Install the plugin
 
 ```bash
+npx supermemory@latest plugin --only opencode
+```
+
+This runs the plugin's own installer, then signs you in. You can also run the installer directly. Both install the same plugin:
+
+```bash
 bunx opencode-supermemory@latest install
 ```
 
@@ -24,6 +30,8 @@ bunx opencode-supermemory@latest install --no-tui
 ```
 
 ## Authenticate
+
+If you signed in through `npx supermemory`, skip this step.
 
 Browser login (recommended):
 

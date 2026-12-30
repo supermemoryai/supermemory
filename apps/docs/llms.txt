@@ -220,11 +220,11 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Claude Desktop](https://supermemory.ai/docs/supermemory-mcp/claude-desktop.md): Add Supermemory to Claude on desktop or the web as a custom connector: open Settings, then Connectors, paste the MCP server URL, connect and authorize.
 - [OpenClaw](https://supermemory.ai/docs/integrations/openclaw.md): The Supermemory plugin gives OpenClaw one memory across WhatsApp, Telegram, Discord, Slack, iMessage and other channels. Install it and add your API key.
 - [Hermes](https://supermemory.ai/docs/integrations/hermes.md): Supermemory plugin for Hermes. Semantic memory, profiles and search across Telegram, Discord, Slack, the CLI and more.
-- [Claude Code](https://supermemory.ai/docs/integrations/claude-code.md): The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with two /plugin commands, then sign in.
+- [Claude Code](https://supermemory.ai/docs/integrations/claude-code.md): The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with one npx command or from /plugin.
 - [Muse Code](https://supermemory.ai/docs/integrations/muse-code.md): The muse-supermemory plugin gives Muse Code persistent memory across sessions and projects. Install it, sign in, then set global or project options.
 - [Codex](https://supermemory.ai/docs/integrations/codex.md): codex-supermemory gives the OpenAI Codex CLI memory: hooks recall context and capture completed turns, and MCP tools search, save, list and forget.
-- [OpenCode](https://supermemory.ai/docs/integrations/opencode.md): The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one bunx command, then sign in from your browser.
-- [Cursor](https://supermemory.ai/docs/integrations/cursor.md): The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it with /add-plugin or the Marketplace.
+- [OpenCode](https://supermemory.ai/docs/integrations/opencode.md): The opencode-supermemory plugin gives OpenCode memory across sessions and projects. Install it with one command, then sign in from your browser.
+- [Cursor](https://supermemory.ai/docs/integrations/cursor.md): The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it from your terminal or inside Cursor.
 - [Grok Bot](https://supermemory.ai/docs/integrations/grok-bot.md): Supermemory for Grok Bot: persistent memory for your Grok Bots
 
 ## SMFS (filesystem memory)
