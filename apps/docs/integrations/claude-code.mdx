@@ -1,7 +1,7 @@
 ---
 title: "Claude Code"
 sidebarTitle: "Claude Code"
-description: "The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with two /plugin commands, then sign in."
+description: "The supermemory plugin gives Claude Code persistent memory across sessions and projects. Install it with one npx command or from /plugin."
 icon: "/images/claude-code-icon.svg"
 ---
 
@@ -20,6 +20,14 @@ icon: "/images/claude-code-icon.svg"
 ## Install the plugin
 
 > **Requires Node.js 18+** on your PATH — the memory hooks run as Node scripts.
+
+```bash
+npx supermemory@latest plugin --only claude
+```
+
+This installs the plugin for your user, in every project, then signs you in. In a Claude Code session that's already open, run `/reload-plugins`.
+
+Or install the same plugin from inside Claude Code:
 
 ```bash
 # Add the plugin marketplace
@@ -41,6 +49,8 @@ icon: "/images/claude-code-icon.svg"
 </Note>
 
 ## Authenticate
+
+If you signed in through `npx supermemory`, skip this step.
 
 Start a Claude Code session and the plugin opens a browser login, then saves your sign-in to `~/.supermemory-claude/credentials.json`.
 

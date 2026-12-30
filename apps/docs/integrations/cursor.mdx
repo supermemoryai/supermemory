@@ -1,7 +1,7 @@
 ---
 title: "Cursor"
 sidebarTitle: "Cursor"
-description: "The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it with /add-plugin or the Marketplace."
+description: "The cursor-supermemory plugin gives Cursor memory of decisions, bugs and conventions from earlier chats. Install it from your terminal or inside Cursor."
 icon: "/images/cursor-logo.svg"
 ---
 
@@ -13,17 +13,41 @@ Your agent remembers the decisions, bugs, and conventions from earlier chats ins
 Requires [Node.js](https://nodejs.org) on your `PATH`. Installing Cursor does not put one there.
 </Note>
 
-Run this in Cursor:
+Run this in your terminal:
+
+```bash
+npx supermemory@latest plugin --only cursor
+```
+
+This installs the plugin, then signs you in.
+
+Or install the same plugin inside Cursor:
 
 ```
 /add-plugin cursor-supermemory
 ```
 
-Or install it from the [Cursor Marketplace](https://cursor.com/marketplace/supermemory): open **Customize**, find **Supermemory**, select **Install**, and choose **project** or **user** scope.
+You can also find it in the [Cursor Marketplace](https://cursor.com/marketplace/supermemory): open **Customize**, find **Supermemory**, select **Install**, and choose **project** or **user** scope.
 
 Restart Cursor or run **Developer: Reload Window** afterwards.
 
+<Warning>
+Use one method, not both. If both copies are installed, Cursor loads both.
+</Warning>
+
+It's the same plugin, but the two installs work differently:
+
+| | `npx supermemory` | Inside Cursor |
+|---|---|---|
+| **Scope** | Your user, in every project | Project or user |
+| **Location** | A copy in `~/.cursor/plugins/local` | Managed by Cursor |
+| **Updates** | Run `npx supermemory@latest plugin update --only cursor` | Through Cursor |
+| **Cloud Agents** | Not loaded | Loaded when installed for your account or team |
+| **Enterprise** | An admin has to turn on **Allow local plugin imports** | Follows your team's marketplace settings |
+
 ## Authenticate
+
+If you signed in through `npx supermemory`, skip this step.
 
 Open a new chat in Cursor and run:
 
