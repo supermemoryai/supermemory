@@ -16,7 +16,7 @@ Content-Type: application/json
 {"ids":["mem_1","mem_2"]}
 ```
 
-Send 1–500 IDs. The response reports successful IDs in `matches` and missing, already forgotten, or out-of-namespace IDs in `errors`, so HTTP success does not imply every requested ID changed.
+Send 1–500 IDs. The response reports successful IDs in `matches` and missing, already forgotten, out-of-namespace, or older-version IDs in `errors`, so HTTP success does not imply every requested ID changed.
 
 ### Preview a semantic request
 
@@ -55,6 +55,24 @@ Use this workflow when a human or policy must approve the exact set. Re-running 
 
 `count` always equals `matches.length`. Semantic requests always return an empty `errors` array. Both dry-run and applied semantic requests use this shape; the payload alone does not replace your record of which mode was sent.
 
+Only the latest version of a memory can be forgotten. When a newer version replaced a requested memory, the response also has `superseded`, which is absent otherwise:
+
+```json
+{
+  "count": 0,
+  "matches": [],
+  "errors": [
+    {
+      "id": "mem_1",
+      "error": "This memory was updated by a newer version; use the latest version instead"
+    }
+  ],
+  "superseded": [{ "id": "mem_1", "latestMemoryId": "mem_3" }]
+}
+```
+
+Send `latestMemoryId` to forget the current version. It is `null` when no version is live. Semantic requests list a memory in `superseded` only if it was updated while the request ran, and keep `errors` empty. v4 `DELETE /v4/memories` answers `409` with `latestMemoryId` instead.
+
 ### With the SDK
 
 <CodeGroup>
@@ -75,7 +93,7 @@ await supermemory.memories.forget("user_1", {
 ```
 </CodeGroup>
 
-`dryRun` is required on `forgetMatching`. Both calls return `{ count, matches, errors }`.
+`dryRun` is required on `forgetMatching`. Both calls return `{ count, matches, errors }`, plus `superseded` when a newer version replaced a memory.
 
 ### Removed memory-write routes
 
@@ -83,7 +101,7 @@ Direct v4 memory creation and version updates (`client.memories.add`, `client.me
 
 ### Verification
 
-- Exercise all-success, partial-success, duplicate, unknown, and cross-namespace ID sets.
+- Exercise all-success, partial-success, duplicate, unknown, older-version, and cross-namespace ID sets.
 - Confirm dry runs leave matched memories recallable.
 - Apply reviewed IDs exactly and confirm normal recall excludes them.
 - Persist the request mode alongside audit logs for semantic operations.

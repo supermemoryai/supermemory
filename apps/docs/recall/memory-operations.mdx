@@ -112,7 +112,7 @@ When a memory is updated, the new version gets its own ID. Forgetting the old ID
 }
 ```
 
-To forget the memory, call forget again with `latestMemoryId`. It is `null` when no version is live, so there is nothing left to forget.
+To forget the memory, call forget again with `latestMemoryId`. It is `null` when no version is live, so there is nothing left to forget. The other IDs in the same request are still forgotten.
 
 ---
 
