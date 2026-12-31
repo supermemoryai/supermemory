@@ -119,6 +119,8 @@ curl -X GET "https://api.supermemory.ai/v3/analytics/usage?from=2024-01-01T00:00
 }
 ```
 
+The stored types `search_v4` and `profile_v4` cover both v4 and v5 calls.
+
 `tokensUsed` sums recorded `finalTokens` for the listed keys, including chat usage. It is not the billable ingestion-token meter, and ordinary memory request logs do not necessarily populate it.
 
 ## Error monitoring
