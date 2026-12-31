@@ -344,14 +344,14 @@ const results = await supermemory.search("user_123", { // Scopes results to this
 
 ### Metadata key limit
 
-A namespace can hold 1,024 different fields. Supermemory uses a few of them, which leaves room for about 1,000 different metadata keys across all documents and memories in the namespace. There is no limit on how many documents use the same key. Self-hosted Supermemory has no such limit.
+A namespace can hold 1,024 different metadata keys, across all its documents and memories. Supermemory uses a few of them, which leaves about 1,000 for yours. There is no limit on how many documents use the same key. Self-hosted Supermemory has no such limit.
 
 When a namespace is full, a request that brings new keys returns `422` and nothing is saved:
 
 ```json
 {
-  "error": "metadata_field_limit",
-  "details": "This namespace has reached its limit of 1,024 fields, counting Supermemory's own, so these new metadata fields do not fit. Reuse existing field names or use another namespace. New fields: invoice_8841, invoice_8842"
+  "error": "metadata_key_limit",
+  "details": "This namespace has reached its limit of 1,024 different metadata keys, including a few that Supermemory uses. These new keys don't fit: invoice_8841, invoice_8842. Reuse existing keys or use another namespace."
 }
 ```
 
