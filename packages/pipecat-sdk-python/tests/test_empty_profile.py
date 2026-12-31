@@ -2,17 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import inspect
 import json
 import time
 import unittest
+from importlib.metadata import version
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from pipecat.processors.aggregators.llm_context import LLMContext
 from supermemory import AsyncSupermemory
 
 from supermemory_pipecat.service import SupermemoryPipecatService
 from supermemory_pipecat.utils import format_memories_to_text
+
+PIPECAT_1 = int(version("pipecat-ai").split(".")[0]) >= 1
 
 
 class _Context:
@@ -303,9 +308,55 @@ class TestTurnInjection(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(profile.await_count, 1)
         self.assertEqual(search.await_count, 0)
-        self.assertEqual(context.messages[0]["role"], "system")
+        self.assertEqual(context.messages[0]["role"], "developer" if PIPECAT_1 else "system")
         self.assertIn("Likes tea", context.messages[0]["content"])
         self.assertEqual(context.messages[1], {"role": "user", "content": "Hi"})
+
+    async def test_profile_message_keeps_its_place_and_bytes(self) -> None:
+        service = self._service()
+        profile, search = self._client([], [])
+        service._supermemory_client = SimpleNamespace(profile=profile, search=search)
+        greet = {"role": "developer", "content": "Greet the user."}
+        idle = {"role": "system", "content": "The user is quiet. Ask if they are there."}
+        context = _Context([dict(greet)])
+
+        await service._prepare_context(context)
+        first_request = copy.deepcopy(context.messages)
+        for message in (
+            {"role": "user", "content": "Hi"},
+            dict(idle),
+            {"role": "user", "content": "Yes"},
+        ):
+            context.messages.append(message)
+            await service._prepare_context(context)
+
+        self.assertIn("Likes tea", first_request[0]["content"])
+        self.assertEqual(first_request[1], greet)
+        self.assertEqual(context.messages[:2], first_request)
+        self.assertEqual(context.messages[3], idle)
+        self.assertEqual(_all_text(context.messages).count("Likes tea"), 1)
+
+    @unittest.skipUnless(PIPECAT_1, "Pipecat 0.0.98 adapters take no system_instruction")
+    async def test_profile_reaches_a_service_with_its_own_system_instruction(self) -> None:
+        # This adapter needs no extra and resolves system prompts like Anthropic's and Google's.
+        from pipecat.adapters.services.open_ai_realtime_adapter import OpenAIRealtimeLLMAdapter
+
+        for inject_mode in ("auto", "system"):
+            with self.subTest(inject_mode=inject_mode):
+                service = self._service(inject_mode=inject_mode)
+                # The profile covers the only hit, so its block is the one place that has the fact.
+                profile, search = self._client(["Likes tea"])
+                service._supermemory_client = SimpleNamespace(profile=profile, search=search)
+                context = LLMContext([{"role": "user", "content": "What do I like?"}])
+                await service._prepare_context(context)
+
+                sent = OpenAIRealtimeLLMAdapter().get_llm_invocation_params(
+                    context, system_instruction="You are helpful."
+                )
+                if inspect.isawaitable(sent):  # Pipecat >= 1.13
+                    sent = await sent
+                self.assertEqual(sent["system_instruction"], "You are helpful.")
+                self.assertIn("Likes tea", str(sent["messages"]))
 
     async def test_system_mode_keeps_profile_and_replaces_search_block(self) -> None:
         service = self._service(inject_mode="system")

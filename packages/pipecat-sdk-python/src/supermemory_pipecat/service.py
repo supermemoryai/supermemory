@@ -47,6 +47,12 @@ try:
 except (ImportError, ModuleNotFoundError):  # Pipecat >= 1.0
     _LegacyOpenAILLMContextFrame = None  # type: ignore[assignment]
 
+# Role of the message that carries the profile when the context has no system message.
+# With Pipecat 1.x the prompt goes in the LLM service's ``system_instruction``. Anthropic,
+# Google, AWS Bedrock and most speech-to-speech services then drop a leading system message.
+# They all keep a developer message, a role most 0.x releases do not support.
+_PROFILE_ROLE = "developer" if _LegacyLLMMessagesFrame is None else "system"
+
 try:
     import supermemory
 except ImportError:
@@ -113,6 +119,12 @@ def _with_blocks(content: Any, blocks: List[str]) -> Any:
     if not joined:
         return preserved
     return f"{preserved}\n\n{joined}" if preserved else joined
+
+
+def _is_profile_message(message: Dict[str, Any]) -> bool:
+    """Whether this integration added the message, so it holds nothing but its blocks."""
+    content = message.get("content")
+    return message.get("role") == _PROFILE_ROLE and bool(content) and not _strip_blocks(content)
 
 
 def _content_text(content: Any) -> str:
@@ -187,8 +199,10 @@ class SupermemoryPipecatService(FrameProcessor):
     turn it recalls memories from Supermemory and adds them to the context:
 
     - The user profile is fetched once per conversation and appended as a
-      ``<user_memories>`` block to the first system message (or sent as a new
-      leading system message). It stays byte-identical on every later request.
+      ``<user_memories>`` block to the first system message. If the context has none,
+      because the prompt is the LLM service's ``system_instruction``, it is sent as a
+      new leading developer message (a system message before Pipecat 1.0). It stays
+      byte-identical on every later request.
     - Each turn's search results are appended to the user message they were
       retrieved for, and earlier user messages keep the block they first got.
 
@@ -222,7 +236,7 @@ class SupermemoryPipecatService(FrameProcessor):
                 the prompt cacheable. "system" rewrites them into the system message
                 every turn instead, for services that read only the system prompt;
                 that prompt then changes each turn, so caching does not apply. The
-                profile always goes in the system message.
+                profile stays in the same place in every mode.
             storage_drain_timeout: Seconds cleanup waits for pending conversation
                 writes before giving up and logging the unsaved batches.
         """
@@ -514,7 +528,9 @@ class SupermemoryPipecatService(FrameProcessor):
             system_blocks.append(self._turn_blocks.get(keys[-1][1], ""))
 
         for index, message in enumerate(messages):
-            if isinstance(message, dict) and message.get("role") == "system":
+            if isinstance(message, dict) and (
+                message.get("role") == "system" or _is_profile_message(message)
+            ):
                 content = _with_blocks(message.get("content"), system_blocks)
                 if content:
                     message["content"] = content
@@ -522,7 +538,7 @@ class SupermemoryPipecatService(FrameProcessor):
                     messages.pop(index)
                 return
         if any(system_blocks):
-            messages.insert(0, {"role": "system", "content": _with_blocks("", system_blocks)})
+            messages.insert(0, {"role": _PROFILE_ROLE, "content": _with_blocks("", system_blocks)})
 
     async def _prepare_context(self, context: LLMContext) -> None:
         """Recall once per new user turn, render every turn's block, and queue finished turns."""
