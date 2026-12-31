@@ -351,7 +351,7 @@ When a namespace is full, a request that brings new keys returns `422` and nothi
 ```json
 {
   "error": "metadata_key_limit",
-  "details": "This namespace has reached its limit of 1,024 different metadata keys, including a few that Supermemory uses. These new keys don't fit: invoice_8841, invoice_8842. Reuse existing keys or use another namespace."
+  "details": "This namespace has reached its limit of 1,024 different metadata keys. These new keys don't fit: invoice_8841, invoice_8842. Reuse existing keys or use another namespace."
 }
 ```
 
