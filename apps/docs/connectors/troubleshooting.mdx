@@ -78,7 +78,7 @@ curl -X POST "https://api.supermemory.ai/ns/user-123/list/documents" \
 </CodeGroup>
 
 <Note>
-There is no per-connector document list in v5. `supermemory.list(namespace, "documents")` returns every document in the namespace; read each document's `system.status`.
+There is no per-connector document list in v5. `supermemory.list(namespace, "documents")` returns every document in the namespace; read each document's `system.status`, and `system.error` for why a document failed.
 </Note>
 
 ## Common issues
@@ -121,6 +121,7 @@ await supermemory.connectors.sync("user-123", "PTzGiUYei7pgzg5buzZHgA")
 
 If documents consistently fail:
 - Read `latestRun.error` and `include: "syncs"` for the failed items
+- Read [`system.error`](/ingestion/document-operations#processing-status) on the document for the reason it failed
 - Files over 50MB, or zip and gzip files over 256MB unzipped, fail as content too large and are not retried
 - Verify you have permission to access the documents
 - Ensure the document type is supported
@@ -180,6 +181,10 @@ Shared drives require special permissions. Make sure:
 
 With the default scoped sync, syncs may skip the connector until the user finishes the file picker. Read the connector with `include: "picker"` and send the user to `picker.url`.
 
+**Failed File Not Retried**
+
+Supermemory waits 24 hours before it reads a failed Drive file again, even if you edit the file or trigger a manual sync. If you edited it in the meantime, the first sync after the wait reads the latest version. A file that failed for a permanent reason, such as its size, is read again only once it changes.
+
 ### Notion
 
 **Database Not Syncing**
@@ -207,6 +212,10 @@ Business accounts may have additional restrictions:
 - Admin consent might be required
 - Some SharePoint sites may be restricted
 - Compliance policies may block certain files
+
+**Renamed File Keeps Its Old Title**
+
+A processed file is read again only when its content changes. Renaming or sharing it doesn't trigger a new read or a charge, so the document keeps its old title until the content changes.
 
 ### Gmail
 

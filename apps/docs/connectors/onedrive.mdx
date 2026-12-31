@@ -164,6 +164,8 @@ Word, Excel, and PowerPoint files are converted to PDF by Microsoft Graph before
 
 Webhooks lead to real-time syncing of changes in documents. You may also manually trigger a sync.
 
+A processed file is read again only when its content changes. Renaming or sharing it costs nothing, and the document keeps its old title until the content changes.
+
 ### Manual sync trigger
 
 The call returns `409` while a sync for that connector is already running.

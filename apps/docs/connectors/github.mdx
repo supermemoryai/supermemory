@@ -183,6 +183,12 @@ Files are indexed as `github_markdown` document type in Supermemory.
 Only text-based documentation files are synced. Binary files, images, and code files (`.js`, `.py`, `.go`, etc.) are excluded by default to focus on searchable documentation content.
 </Note>
 
+### Submodules and large repositories
+
+- Files inside a git submodule aren't synced. The rest of the repository is. To sync them, select the submodule's own repository too.
+- One sync can hold about 1,300 to 1,600 new or changed documentation files. Repositories that don't fit wait for the next sync, so trigger a [manual sync](#manual-sync) to continue.
+- A repository with more new or changed files than one sync can hold is skipped, and the others still sync.
+
 ## Incremental sync with webhooks
 
 The GitHub connector automatically sets up webhooks for real-time incremental syncing. When files are pushed or deleted in configured repositories, Supermemory is notified immediately.
