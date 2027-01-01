@@ -379,9 +379,8 @@ class SupermemoryLiveKit:
         if not include_profile and not include_search:
             return None
         try:
-            memories = await asyncio.wait_for(
-                self._retrieve(query if include_search else None, include_profile=include_profile),
-                timeout=self.params.recall_timeout,
+            memories = await self._retrieve(
+                query if include_search else None, include_profile=include_profile
             )
         except asyncio.TimeoutError:
             logger.warning("memory recall timed out after %.2fs", self.params.recall_timeout)
@@ -419,7 +418,10 @@ class SupermemoryLiveKit:
                 threshold=self.params.search_threshold,
                 timeout=timeout,
             )
-        results = await asyncio.gather(*calls.values(), return_exceptions=True)
+        results = await asyncio.gather(
+            *(asyncio.wait_for(coro, timeout=timeout) for coro in calls.values()),
+            return_exceptions=True,
+        )
         responses: dict[str, Any] = {}
         first_error: Optional[BaseException] = None
         for name, result in zip(calls, results):

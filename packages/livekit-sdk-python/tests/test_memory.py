@@ -288,6 +288,30 @@ class MemoryTests(unittest.TestCase):
 
         self.assertEqual(len(ctx.items), 1)
 
+    def test_full_mode_keeps_search_when_profile_times_out(self):
+        class HangingProfile(FakeProfile):
+            async def __call__(self, namespace, **kwargs):
+                self.calls.append({"namespace": namespace, **kwargs})
+                await asyncio.Event().wait()
+
+        client = FakeClient(
+            HangingProfile(
+                results=[
+                    SimpleNamespace(memory="Lives in Lisbon"),
+                    SimpleNamespace(memory="Prefers short replies"),
+                ]
+            )
+        )
+        plugin = memory(client, namespace="user_1", params=InputParams(recall_timeout=0.05))
+        ctx = ChatCtx()
+        ctx.add_message(role="user", content="where do I live?", created_at=2.0)
+
+        with self.assertLogs("supermemory_livekit", level="WARNING"):
+            asyncio.run(plugin.enrich(ctx))
+
+        self.assertIn("Lives in Lisbon", ctx.items[-1].content)
+        self.assertIn("Prefers short replies", ctx.items[-1].content)
+
     def test_enrich_injects_when_the_user_message_is_already_present(self):
         client = FakeClient(FakeProfile(static=["The secret word is kelp"]))
         plugin = memory(client, namespace="user_1")
