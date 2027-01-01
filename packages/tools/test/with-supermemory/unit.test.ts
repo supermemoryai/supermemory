@@ -12,9 +12,11 @@ import type {
 	LanguageModelV2,
 	LanguageModelV2CallOptions,
 	LanguageModelV2Message,
+	LanguageModelV2StreamPart,
 } from "@ai-sdk/provider"
 import "dotenv/config"
 import {
+	addBody,
 	errorResponse,
 	jsonResponse,
 	profileBody,
@@ -566,7 +568,10 @@ describe("Unit: withSupermemory", () => {
 		})
 
 		it("aborts slow profile fetch after internal timeout and continues by default", async () => {
-			fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+			fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+				if (!requestPath(url).endsWith("/profile")) {
+					return Promise.resolve(jsonResponse(addBody()))
+				}
 				return new Promise((_resolve, reject) => {
 					const sig = init?.signal
 					if (!sig) return
@@ -608,6 +613,160 @@ describe("Unit: withSupermemory", () => {
 				await genPromise
 
 				expect(inner.doGenerate).toHaveBeenCalledWith(params)
+			} finally {
+				vi.useRealTimers()
+			}
+		})
+	})
+
+	describe("Saving the conversation", () => {
+		const params: LanguageModelV2CallOptions = {
+			prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+		}
+		const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+		let events: string[]
+
+		const streamingModel = () => {
+			const inner = createMockLanguageModel()
+			vi.mocked(inner.doStream).mockResolvedValue({
+				stream: new ReadableStream<LanguageModelV2StreamPart>({
+					start(controller) {
+						controller.enqueue({ type: "text-delta", id: "t1", delta: "Hello" })
+						controller.enqueue({ type: "finish", finishReason: "stop", usage })
+						controller.close()
+					},
+				}),
+			})
+			return inner
+		}
+
+		beforeEach(() => {
+			process.env.SUPERMEMORY_API_KEY = "test-key"
+			const log: string[] = []
+			events = log
+			// Each save takes 20ms, so a response that ends before its save lands logs "response done" first.
+			globalThis.fetch = vi.fn(async (input: unknown) => {
+				if (!requestPath(input).endsWith("/document")) {
+					return jsonResponse(profileBody())
+				}
+				await new Promise((resolve) => setTimeout(resolve, 20))
+				log.push("saved")
+				return jsonResponse(addBody())
+			}) as unknown as typeof fetch
+		})
+
+		it("keeps the stream open until the conversation is saved", async () => {
+			const wrapped = withSupermemory(streamingModel(), {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+			})
+
+			const { stream } = await wrapped.doStream(params)
+			await stream.pipeTo(new WritableStream())
+			events.push("response done")
+
+			expect(events).toEqual(["saved", "response done"])
+		})
+
+		it("returns from doGenerate after the conversation is saved", async () => {
+			const inner = createMockLanguageModel()
+			vi.mocked(inner.doGenerate).mockResolvedValue({
+				content: [{ type: "text", text: "Hello" }],
+				finishReason: "stop",
+				usage,
+				warnings: [],
+			})
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+			})
+
+			await wrapped.doGenerate(params)
+			events.push("response done")
+
+			expect(events).toEqual(["saved", "response done"])
+		})
+
+		it("hands the save to waitUntil and ends the stream without waiting", async () => {
+			const pending: Promise<unknown>[] = []
+			const wrapped = withSupermemory(streamingModel(), {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+				waitUntil: (promise) => {
+					pending.push(promise)
+				},
+			})
+
+			const { stream } = await wrapped.doStream(params)
+			await stream.pipeTo(new WritableStream())
+			events.push("response done")
+			await Promise.all(pending)
+
+			expect(pending).toHaveLength(1)
+			expect(events).toEqual(["response done", "saved"])
+		})
+
+		it("waits for the save itself when waitUntil throws", async () => {
+			const wrapped = withSupermemory(streamingModel(), {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+				waitUntil: () => {
+					throw new TypeError("Illegal invocation")
+				},
+			})
+
+			const { stream } = await wrapped.doStream(params)
+			await stream.pipeTo(new WritableStream())
+			events.push("response done")
+
+			expect(events).toEqual(["saved", "response done"])
+		})
+
+		it("still ends the stream when the save fails", async () => {
+			globalThis.fetch = vi.fn(async (input: unknown) =>
+				requestPath(input).endsWith("/document")
+					? errorResponse(500)
+					: jsonResponse(profileBody()),
+			) as unknown as typeof fetch
+			const wrapped = withSupermemory(streamingModel(), {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+			})
+
+			const { stream } = await wrapped.doStream(params)
+
+			await expect(stream.pipeTo(new WritableStream())).resolves.toBeUndefined()
+		})
+
+		it("ends the stream after 5 seconds when the save hangs", async () => {
+			globalThis.fetch = vi.fn(async (input: unknown) =>
+				requestPath(input).endsWith("/document")
+					? new Promise<Response>(() => {})
+					: jsonResponse(profileBody()),
+			) as unknown as typeof fetch
+			const wrapped = withSupermemory(streamingModel(), {
+				namespace: TEST_CONFIG.namespace,
+				id: "conv-1",
+				apiKey: "k",
+			})
+
+			vi.useFakeTimers()
+			try {
+				const { stream } = await wrapped.doStream(params)
+				let ended = false
+				void stream.pipeTo(new WritableStream()).then(() => {
+					ended = true
+				})
+
+				await vi.advanceTimersByTimeAsync(4999)
+				expect(ended).toBe(false)
+				await vi.advanceTimersByTimeAsync(1)
+				expect(ended).toBe(true)
 			} finally {
 				vi.useRealTimers()
 			}
