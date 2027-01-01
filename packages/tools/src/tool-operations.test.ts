@@ -196,6 +196,23 @@ describe("getProfile", () => {
 			threshold: 0.6,
 		})
 	})
+
+	it("skips searching when the query is blank whitespace", async () => {
+		const aiProfile = aiSdk.getProfileTool(API_KEY)
+		const aiResult = (await executeTool(aiProfile, {
+			query: "   \n\t ",
+		})) as Record<string, unknown>
+
+		const openAiProfile = openAi.createGetProfileFunction(API_KEY)
+		const openAiResult = await openAiProfile({ query: "   " })
+
+		expect(aiResult.success).toBe(true)
+		expect(aiResult.searchResults).toBeUndefined()
+		expect(openAiResult.success).toBe(true)
+		expect(openAiResult.searchResults).toBeUndefined()
+		expect(sdk.profile).toHaveBeenCalledTimes(2)
+		expect(sdk.search).not.toHaveBeenCalled()
+	})
 })
 
 describe("documentDelete", () => {
@@ -245,6 +262,23 @@ describe("documentDelete", () => {
 
 		expect(result.success).toBe(false)
 		expect(result.error).toContain("locked")
+	})
+
+	it("rejects blank documentId in both ai-sdk and openai variants", async () => {
+		const aiTool = aiSdk.documentDeleteTool(API_KEY)
+		const aiResult = (await executeTool(aiTool, {
+			documentId: "   ",
+		})) as { success: boolean; error?: string }
+
+		const openAiDelete = openAi.createDocumentDeleteFunction(API_KEY)
+		const openAiResult = await openAiDelete({ documentId: "   " })
+
+		expect(aiResult.success).toBe(false)
+		expect(aiResult.error).toContain("documentId")
+		expect(openAiResult.success).toBe(false)
+		expect(openAiResult.error).toContain("documentId")
+		expect(sdk.documentsGet).not.toHaveBeenCalled()
+		expect(sdk.documentsDelete).not.toHaveBeenCalled()
 	})
 })
 
@@ -338,6 +372,28 @@ describe("memoryForget", () => {
 
 		expect(result.success).toBe(false)
 		expect(sdk.forget).not.toHaveBeenCalled()
+	})
+
+	it("rejects whitespace-only id and content in both variants", async () => {
+		const aiTool = aiSdk.memoryForgetTool(API_KEY)
+		const openAiForget = openAi.createMemoryForgetFunction(API_KEY)
+
+		for (const input of [
+			{ memoryId: "   " },
+			{ memoryContent: "  \t " },
+			{ memoryId: " ", memoryContent: " " },
+		]) {
+			const aiResult = (await executeTool(aiTool, input)) as {
+				success: boolean
+				error?: string
+			}
+			const openAiResult = await openAiForget(input)
+			expect(aiResult.success).toBe(false)
+			expect(openAiResult.success).toBe(false)
+		}
+
+		expect(sdk.forget).not.toHaveBeenCalled()
+		expect(sdk.forgetMatching).not.toHaveBeenCalled()
 	})
 })
 

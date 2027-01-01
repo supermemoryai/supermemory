@@ -193,12 +193,16 @@ export const documentDeleteTool = (
 			documentId: z.string().describe(PARAMETER_DESCRIPTIONS.documentId),
 		}),
 		execute: async ({ documentId }) => {
+			const trimmedId = documentId?.trim()
+			if (!trimmedId) {
+				return { success: false, error: "documentId is required" }
+			}
 			try {
-				await deleteDocument(client, namespace, documentId)
+				await deleteDocument(client, namespace, trimmedId)
 
 				return {
 					success: true,
-					message: `Document ${documentId} deleted successfully`,
+					message: `Document ${trimmedId} deleted successfully`,
 				}
 			} catch (error) {
 				return toolError(error)
@@ -264,7 +268,9 @@ export const memoryForgetTool = (
 		}),
 		execute: async ({ memoryId, memoryContent }) => {
 			try {
-				if (!memoryId && !memoryContent) {
+				const trimmedId = memoryId?.trim()
+				const trimmedContent = memoryContent?.trim()
+				if (!trimmedId && !trimmedContent) {
 					return {
 						success: false,
 						error: "Either memoryId or memoryContent must be provided",
@@ -272,8 +278,8 @@ export const memoryForgetTool = (
 				}
 
 				await forgetMemory(client, namespace, {
-					...(memoryId && { id: memoryId }),
-					...(memoryContent && { content: memoryContent }),
+					...(trimmedId && { id: trimmedId }),
+					...(trimmedContent && { content: trimmedContent }),
 				})
 
 				return {
