@@ -397,7 +397,9 @@ export function createMemoryForgetFunction(
 		memoryContent?: string
 	}): Promise<MemoryForgetResult> {
 		try {
-			if (!memoryId && !memoryContent) {
+			const trimmedId = memoryId?.trim()
+			const trimmedContent = memoryContent?.trim()
+			if (!trimmedId && !trimmedContent) {
 				return {
 					success: false,
 					error: "Either memoryId or memoryContent must be provided",
@@ -405,8 +407,8 @@ export function createMemoryForgetFunction(
 			}
 
 			await forgetMemory(client, namespace, {
-				...(memoryId && { id: memoryId }),
-				...(memoryContent && { content: memoryContent }),
+				...(trimmedId && { id: trimmedId }),
+				...(trimmedContent && { content: trimmedContent }),
 			})
 
 			return {
