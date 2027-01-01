@@ -107,7 +107,7 @@ When you re-add content under the **same `id`** (same org / document identity), 
 2. Reuses unchanged chunks where possible.
 3. Meters newly appended text on an append path, or added replacement chunks on a replace path.
 
-This is not a subtraction of the old total token count from the new one. A same-length replacement can still incur charges if its content changed; an identical replacement can reuse its chunks without new token charges. Chunk boundaries and overlap can also affect the billable delta.
+This is not a subtraction of the old total token count from the new one. A same-length replacement can still incur charges if its content changed; an identical replacement can reuse its chunks without new token charges. Chunk boundaries and overlap can also affect the billable delta, but one write is never billed for more tokens than the document's full text.
 
 Stable IDs let long-lived conversations and repeated document syncs reuse unchanged work rather than billing the whole history every time. Operation surcharges can still apply.
 
