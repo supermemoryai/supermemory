@@ -250,7 +250,9 @@ export class InputHandler {
 				const oldest = this.posHistory[0]
 				if (!newest || !oldest) return
 				const dt = newest.t - oldest.t
-				if (dt > 0 && dt < 200) {
+				// The pointer can stop moving well before the button is released.
+				const idle = performance.now() - newest.t
+				if (dt > 0 && dt < 200 && idle < 200) {
 					const vx = ((newest.x - oldest.x) / dt) * 16
 					const vy = ((newest.y - oldest.y) / dt) * 16
 					this.viewport.releaseWithVelocity(vx, vy)
