@@ -310,6 +310,45 @@ describe("OpenAI middleware memory context", () => {
 		expect(content).not.toContain("SECRET_DEVELOPER_PROMPT")
 	})
 
+	it("saves chat history with a custom tool call and its free-form input", async () => {
+		const fetchMock = vi.fn(v5Router({}))
+		vi.stubGlobal("fetch", fetchMock)
+		const { client } = fakeChatClient(() => answer("Four"))
+		const wrapped = withSupermemory(client, {
+			namespace: "user-a",
+			id: "conversation-a",
+			mode: "profile",
+		})
+
+		await wrapped.chat.completions.create({
+			model: "m",
+			messages: [
+				{ role: "user", content: "Calculate two plus two" },
+				{
+					role: "assistant",
+					content: null,
+					tool_calls: [
+						{
+							id: "call_1",
+							type: "custom",
+							custom: { name: "calculator", input: "2 + 2" },
+						},
+					],
+				},
+				{ role: "tool", tool_call_id: "call_1", content: "4" },
+			],
+		})
+
+		await vi.waitFor(() =>
+			expect(fetchMock).toHaveBeenCalledWith(
+				expect.stringMatching(/\/document$/),
+				expect.objectContaining({
+					body: expect.stringContaining("[tool call: calculator(2 + 2)]"),
+				}),
+			),
+		)
+	})
+
 	it("routes the SDK's parse, stream and runTools helpers through memory", async () => {
 		const fetchMock = vi.fn(
 			v5Router({ profile: () => profileBody(["Cat is Zephyr"]) }),

@@ -8,7 +8,7 @@ export interface ConversationMessage {
 	role: "user" | "assistant" | "system" | "tool"
 	content: string | ContentPart[]
 	name?: string
-	tool_calls?: ToolCall[]
+	tool_calls?: (ToolCall | CustomToolCall)[]
 	tool_call_id?: string
 }
 
@@ -70,6 +70,15 @@ export interface ToolCall {
 	}
 }
 
+interface CustomToolCall {
+	id: string
+	type: "custom"
+	custom: {
+		name: string
+		input: string
+	}
+}
+
 export interface AddConversationParams {
 	id: string
 	messages: ConversationMessage[]
@@ -107,9 +116,10 @@ export function formatConversationText(
 					? message.content
 					: message.content.map(formatContentPart).join(" ")
 			const toolCalls = (message.tool_calls ?? [])
-				.map(
-					(call) =>
-						`[tool call: ${call.function.name}(${call.function.arguments})]`,
+				.map((call) =>
+					call.type === "custom"
+						? `[tool call: ${call.custom.name}(${call.custom.input})]`
+						: `[tool call: ${call.function.name}(${call.function.arguments})]`,
 				)
 				.join(" ")
 			const label = message.name
