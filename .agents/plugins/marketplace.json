@@ -1,0 +1,28 @@
+{
+	"name": "supermemory-agent-marketplace",
+	"owner": {
+		"name": "Supermemory",
+		"url": "https://github.com/supermemoryai"
+	},
+	"metadata": {
+		"description": "Agent skills marketplace for Supermemory — memory API, SDKs, hosted MCP, and framework integrations."
+	},
+	"interface": {
+		"displayName": "Supermemory skills marketplace"
+	},
+	"plugins": [
+		{
+			"name": "supermemory",
+			"source": {
+				"source": "local",
+				"path": "./plugins/supermemory"
+			},
+			"description": "Teach agents to install and use Supermemory: v5 API/SDK, MCP server, and framework integrations in this repo.",
+			"policy": {
+				"installation": "AVAILABLE",
+				"authentication": "ON_INSTALL"
+			},
+			"category": "Productivity"
+		}
+	]
+}

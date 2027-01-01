@@ -1,0 +1,17 @@
+{
+	"name": "supermemory-agent-marketplace",
+	"description": "Agent skills marketplace for Supermemory — memory API, SDKs, MCP, and framework integrations",
+	"owner": {
+		"name": "Supermemory",
+		"email": "support@supermemory.ai"
+	},
+	"plugins": [
+		{
+			"name": "supermemory",
+			"source": "./plugins/supermemory",
+			"description": "Teach agents to install and use Supermemory: v5 API/SDK, MCP server, and framework integrations in this repo.",
+			"category": "productivity",
+			"keywords": ["supermemory", "memory", "rag", "mcp", "agents", "sdk"]
+		}
+	]
+}
