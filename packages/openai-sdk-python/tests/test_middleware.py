@@ -765,6 +765,58 @@ class TestBackgroundTaskManagement:
                     assert task_completed
 
     @pytest.mark.asyncio
+    async def test_timeout_spares_captures_started_during_cleanup(
+        self, mock_async_openai_client, mock_openai_response
+    ):
+        """A timeout belongs only to the saves pending when the wait began."""
+        mock_async_openai_client.chat.completions.create = AsyncMock(
+            return_value=mock_openai_response
+        )
+        started = asyncio.Event()
+        release = asyncio.Event()
+        saved = []
+
+        async def send(text):
+            await wrapped.chat.completions.create(
+                model="gpt-4", messages=[{"role": "user", "content": text}]
+            )
+
+        async def store(client, namespace, content, *args):
+            if content.startswith("User: first"):
+                started.set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    # Force a new request between cancellation and timeout cleanup.
+                    await send("second")
+                    raise
+            else:
+                await release.wait()
+            saved.append(content)
+
+        with patch.dict(os.environ, {"SUPERMEMORY_API_KEY": "test-key"}), patch(
+            "supermemory_openai.middleware.supermemory_profile_search",
+            new=AsyncMock(side_effect=_recall_response),
+        ), patch("supermemory_openai.middleware.add_memory_tool", new=store):
+            wrapped = with_supermemory(
+                mock_async_openai_client,
+                OpenAIMiddlewareOptions(
+                    namespace="user-123", custom_id="test-conv", add_memory="always"
+                ),
+            )
+            await send("first")
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                with pytest.raises(asyncio.TimeoutError):
+                    await wrapped.wait_for_background_tasks(timeout=0)
+            finally:
+                release.set()
+                await wrapped.wait_for_background_tasks()
+
+        assert len(saved) == 1
+        assert saved[0].startswith("User: second")
+
+    @pytest.mark.asyncio
     async def test_background_task_timeout(
         self, mock_async_openai_client, mock_openai_response
     ):
