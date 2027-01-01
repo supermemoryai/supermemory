@@ -15,9 +15,11 @@ import type {
 } from "@ai-sdk/provider"
 import "dotenv/config"
 import {
+	addBody,
 	errorResponse,
 	jsonResponse,
 	profileBody,
+	requestJson,
 	requestPath,
 } from "../v5-fetch"
 
@@ -611,6 +613,543 @@ describe("Unit: withSupermemory", () => {
 			} finally {
 				vi.useRealTimers()
 			}
+		})
+	})
+
+	describe("Incremental conversation saving (#1999)", () => {
+		let fetchMock: ReturnType<typeof vi.fn>
+
+		beforeEach(() => {
+			process.env.SUPERMEMORY_API_KEY = "test-key"
+			fetchMock = vi.fn()
+			globalThis.fetch = fetchMock as unknown as typeof fetch
+			vi.clearAllMocks()
+		})
+
+		const userMsg = (text: string): LanguageModelV2Message => ({
+			role: "user",
+			content: [{ type: "text", text }],
+		})
+
+		const assistantMsg = (text: string): LanguageModelV2Message => ({
+			role: "assistant",
+			content: [{ type: "text", text }],
+		})
+
+		// Simulates Supermemory's prefix-or-append document store so tests verify final stored content.
+		const createDocumentStore = () => {
+			let stored = ""
+			const uploads: string[] = []
+			const apply = (incoming: string) => {
+				uploads.push(incoming)
+				if (!stored) {
+					stored = incoming
+				} else if (incoming.startsWith(stored)) {
+					stored = incoming
+				} else {
+					stored = `${stored}\n\n---\n\n${incoming}`
+				}
+			}
+			const waitForUploads = async (expectedCount: number) => {
+				for (let i = 0; i < 100 && uploads.length < expectedCount; i++) {
+					await new Promise((resolve) => setTimeout(resolve, 5))
+				}
+				expect(uploads.length).toBe(expectedCount)
+			}
+			return {
+				uploads,
+				apply,
+				waitForUploads,
+				get stored() {
+					return stored
+				},
+			}
+		}
+
+		const countOccurrences = (haystack: string, needle: string) =>
+			haystack.split(needle).length - 1
+
+		const createReplyModel = () => {
+			let nextReply = ""
+			const inner = createMockLanguageModel()
+			vi.mocked(inner.doGenerate).mockImplementation(async () => ({
+				content: [{ type: "text", text: nextReply }],
+				finishReason: "stop",
+				usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+				warnings: [],
+			}))
+			return {
+				inner,
+				setReply: (text: string) => {
+					nextReply = text
+				},
+			}
+		}
+
+		it("saves only the new turn on normal chats without re-uploading history", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const history: LanguageModelV2Message[] = []
+			for (let n = 1; n <= 8; n++) {
+				history.push(userMsg(`question ${n}`))
+				setReply(`answer ${n}`)
+				await wrapped.doGenerate({ prompt: [...history] })
+				await store.waitForUploads(n)
+				history.push(assistantMsg(`answer ${n}`))
+			}
+
+			expect(store.uploads[7]).toBe("User: question 8\n\nAssistant: answer 8")
+			const copies = Array.from({ length: 8 }, (_, i) =>
+				countOccurrences(store.stored, `question ${i + 1}`),
+			)
+			expect(copies).toEqual([1, 1, 1, 1, 1, 1, 1, 1])
+		})
+
+		it("does not duplicate history across later turns after a regenerated reply", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const history: LanguageModelV2Message[] = []
+			let expectedUploads = 0
+			for (let n = 1; n <= 8; n++) {
+				history.push(userMsg(`question ${n}`))
+				let finalReply = `answer ${n}`
+				setReply(finalReply)
+				await wrapped.doGenerate({ prompt: [...history] })
+				await store.waitForUploads(++expectedUploads)
+
+				if (n === 2) {
+					finalReply = "a different second answer"
+					setReply(finalReply)
+					await wrapped.doGenerate({ prompt: [...history] })
+					await store.waitForUploads(++expectedUploads)
+				}
+				history.push(assistantMsg(finalReply))
+			}
+
+			const copies = Array.from({ length: 8 }, (_, i) =>
+				countOccurrences(store.stored, `question ${i + 1}`),
+			)
+			expect(copies).toEqual([1, 2, 1, 1, 1, 1, 1, 1])
+			expect(store.uploads.at(-1)).toBe(
+				"User: question 8\n\nAssistant: answer 8",
+			)
+		})
+
+		it("does not duplicate history when the app trims to a sliding window", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const history: LanguageModelV2Message[] = []
+			for (let n = 1; n <= 8; n++) {
+				history.push(userMsg(`question ${n}`))
+				const trimmed = history.slice(-6)
+				setReply(`answer ${n}`)
+				await wrapped.doGenerate({ prompt: trimmed })
+				await store.waitForUploads(n)
+				history.push(assistantMsg(`answer ${n}`))
+			}
+
+			const copies = Array.from({ length: 8 }, (_, i) =>
+				countOccurrences(store.stored, `question ${i + 1}`),
+			)
+			expect(copies).toEqual([1, 1, 1, 1, 1, 1, 1, 1])
+		})
+
+		it("does not re-save summary or prior turns after history compaction", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			let history: LanguageModelV2Message[] = []
+			for (let n = 1; n <= 8; n++) {
+				if (n === 6) {
+					// Compact turns 1..4 into a single assistant summary, keeping turn 5.
+					history = [
+						assistantMsg("Summary of turns 1 to 4"),
+						userMsg("question 5"),
+						assistantMsg("answer 5"),
+					]
+				}
+				history.push(userMsg(`question ${n}`))
+				setReply(`answer ${n}`)
+				await wrapped.doGenerate({ prompt: [...history] })
+				await store.waitForUploads(n)
+				history.push(assistantMsg(`answer ${n}`))
+			}
+
+			const copies = Array.from({ length: 8 }, (_, i) =>
+				countOccurrences(store.stored, `question ${i + 1}`),
+			)
+			expect(copies).toEqual([1, 1, 1, 1, 1, 1, 1, 1])
+			expect(store.stored).not.toContain("Summary of turns 1 to 4")
+		})
+
+		it("recovers a failed turn on the next save (both turn 1 and mid-chat)", async () => {
+			const store = createDocumentStore()
+			let documentCalls = 0
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						documentCalls++
+						// Fail on Turn 1 and Turn 3
+						if (documentCalls === 1 || documentCalls === 3) {
+							return errorResponse(500, "transient failure")
+						}
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const history: LanguageModelV2Message[] = []
+			for (let n = 1; n <= 4; n++) {
+				history.push(userMsg(`question ${n}`))
+				setReply(`answer ${n}`)
+				await wrapped.doGenerate({ prompt: [...history] })
+				// Wait for each queued save attempt to settle
+				for (let i = 0; i < 100 && documentCalls < n; i++) {
+					await new Promise((resolve) => setTimeout(resolve, 5))
+				}
+				history.push(assistantMsg(`answer ${n}`))
+			}
+			await store.waitForUploads(2)
+
+			// Turn 2 upload recovered Turn 1 + Turn 2; Turn 4 upload recovered Turn 3 + Turn 4
+			expect(store.uploads[0]).toBe(
+				"User: question 1\n\nAssistant: answer 1\n\nUser: question 2\n\nAssistant: answer 2",
+			)
+			expect(store.uploads[1]).toBe(
+				"User: question 3\n\nAssistant: answer 3\n\nUser: question 4\n\nAssistant: answer 4",
+			)
+			const copies = Array.from({ length: 4 }, (_, i) =>
+				countOccurrences(store.stored, `question ${i + 1}`),
+			)
+			expect(copies).toEqual([1, 1, 1, 1])
+		})
+
+		it("preserves the user question and avoids duplication across multi-step tool calls", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const inner = createMockLanguageModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+				includeToolCalls: true,
+			})
+
+			// Cold wrapper receiving Turn 2 after a tool round trip (simulates stateless / serverless step)
+			vi.mocked(inner.doGenerate).mockResolvedValueOnce({
+				content: [{ type: "text", text: "Found it" }],
+				finishReason: "stop",
+				usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+				warnings: [],
+			})
+
+			await wrapped.doGenerate({
+				prompt: [
+					userMsg("question 1"),
+					assistantMsg("answer 1"),
+					userMsg("Search my notes"),
+					{
+						role: "assistant",
+						content: [
+							{
+								type: "tool-call",
+								toolCallId: "call-1",
+								toolName: "search",
+								input: { q: "notes" },
+							},
+						],
+					} as unknown as LanguageModelV2Message,
+					{
+						role: "tool",
+						content: [
+							{
+								type: "tool-result",
+								toolCallId: "call-1",
+								toolName: "search",
+								output: { type: "text", value: "note body" },
+							},
+						],
+					} as unknown as LanguageModelV2Message,
+				],
+			})
+			await store.waitForUploads(1)
+
+			expect(store.uploads[0]).not.toContain("question 1")
+			expect(store.uploads[0]).toContain("User: Search my notes")
+			expect(store.uploads[0]).toContain("Assistant: Found it")
+		})
+
+		it("serializes background saves in chronological order even when earlier saves are slow", async () => {
+			const store = createDocumentStore()
+			let releaseFirst!: () => void
+			let documentCalls = 0
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						documentCalls++
+						const content = String(requestJson(init).content ?? "")
+						if (documentCalls === 1) {
+							await new Promise<void>((resolve) => {
+								releaseFirst = resolve
+							})
+						}
+						store.apply(content)
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			setReply("answer 1")
+			await wrapped.doGenerate({ prompt: [userMsg("question 1")] })
+
+			setReply("answer 2")
+			await wrapped.doGenerate({
+				prompt: [
+					userMsg("question 1"),
+					assistantMsg("answer 1"),
+					userMsg("question 2"),
+				],
+			})
+
+			// Turn 2 must not have fired its HTTP request before Turn 1 finished
+			await new Promise((resolve) => setTimeout(resolve, 20))
+			expect(documentCalls).toBe(1)
+
+			releaseFirst()
+			await store.waitForUploads(2)
+
+			expect(store.uploads).toEqual([
+				"User: question 1\n\nAssistant: answer 1",
+				"User: question 2\n\nAssistant: answer 2",
+			])
+		})
+
+		it("does not false-match an earlier generic reply when regenerating a later turn", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-1"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const { inner, setReply } = createReplyModel()
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-1",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const history: LanguageModelV2Message[] = [userMsg("a")]
+			setReply("ok")
+			await wrapped.doGenerate({ prompt: [...history] })
+			await store.waitForUploads(1)
+			history.push(assistantMsg("ok"), userMsg("b"))
+
+			setReply("no")
+			await wrapped.doGenerate({ prompt: [...history] })
+			await store.waitForUploads(2)
+			history.push(assistantMsg("no"), userMsg("c"))
+
+			setReply("ok")
+			await wrapped.doGenerate({ prompt: [...history] })
+			await store.waitForUploads(3)
+
+			// Regenerate Turn 3 ("ok" -> "yes"): must NOT match Turn 1's "ok" and re-send Turn 2 ("b"/"no")
+			setReply("yes")
+			await wrapped.doGenerate({ prompt: [...history] })
+			await store.waitForUploads(4)
+
+			expect(store.uploads[3]).toBe("User: c\n\nAssistant: yes")
+			expect(countOccurrences(store.stored, "User: b")).toBe(1)
+		})
+
+		it("uses incremental saving for doStream turns as well", async () => {
+			const store = createDocumentStore()
+			fetchMock.mockImplementation(
+				async (input: unknown, init?: RequestInit) => {
+					const path = requestPath(input)
+					if (path.endsWith("/profile")) return jsonResponse(profileBody())
+					if (path.endsWith("/document")) {
+						store.apply(String(requestJson(init).content ?? ""))
+						return jsonResponse(addBody("chat-stream"))
+					}
+					return errorResponse(404)
+				},
+			)
+
+			const inner = createMockLanguageModel()
+			const streamFor = (text: string) =>
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: "text-delta", id: "1", delta: text })
+						controller.close()
+					},
+				})
+
+			vi.mocked(inner.doStream)
+				.mockResolvedValueOnce({
+					stream: streamFor("answer 1"),
+				} as Awaited<ReturnType<LanguageModelV2["doStream"]>>)
+				.mockResolvedValueOnce({
+					stream: streamFor("answer 2"),
+				} as Awaited<ReturnType<LanguageModelV2["doStream"]>>)
+
+			const wrapped = withSupermemory(inner, {
+				namespace: TEST_CONFIG.namespace,
+				id: "chat-stream",
+				apiKey: "k",
+				mode: "profile",
+				addMemory: "always",
+			})
+
+			const drain = async (stream: ReadableStream) => {
+				const reader = stream.getReader()
+				while (!(await reader.read()).done) {}
+			}
+
+			const r1 = await wrapped.doStream({ prompt: [userMsg("question 1")] })
+			await drain(r1.stream)
+			await store.waitForUploads(1)
+
+			const r2 = await wrapped.doStream({
+				prompt: [
+					userMsg("question 1"),
+					assistantMsg("answer 1"),
+					userMsg("question 2"),
+				],
+			})
+			await drain(r2.stream)
+			await store.waitForUploads(2)
+
+			expect(store.uploads).toEqual([
+				"User: question 1\n\nAssistant: answer 1",
+				"User: question 2\n\nAssistant: answer 2",
+			])
 		})
 	})
 })

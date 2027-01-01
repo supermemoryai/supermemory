@@ -2,6 +2,7 @@ import { LRUCache } from "lru-cache"
 import type { Supermemory } from "supermemory"
 import {
 	addConversation,
+	formatConversationText,
 	type ContentPart,
 	type ConversationMessage,
 } from "../conversations-client"
@@ -232,7 +233,155 @@ interface SupermemoryMiddlewareOptions {
 }
 
 const MAX_TURNS = 500
+const MAX_SAVED_MESSAGES = 500
 const EMPTY_PROFILE: ProfileStructure["profile"] = { static: [], dynamic: [] }
+
+const messageKey = (message: ConversationMessage): string =>
+	formatConversationText([message])
+
+const currentTurnStart = (
+	messages: ConversationMessage[],
+	promptLength: number,
+): number => {
+	let lastUser = -1
+	for (let i = promptLength - 1; i >= 0; i--) {
+		if (messages[i]?.role === "user") {
+			lastUser = i
+			break
+		}
+	}
+	if (lastUser === -1) return 0
+	let start = lastUser
+	while (start > 0 && messages[start - 1]?.role === "user") {
+		start--
+	}
+	return start
+}
+
+/**
+ * Selects only messages that have not yet been confirmed saved for this conversation.
+ *
+ * Matches the longest confirmed-saved suffix against the incoming prompt history so
+ * normal chats, sliding-window trims, compactions, regenerates, and multi-step tool
+ * loops avoid re-sending already-persisted history while still recovering turns after
+ * a failed save.
+ */
+export const selectUnsavedMessages = (
+	messages: ConversationMessage[],
+	savedKeys: readonly string[],
+	hasAssistantReply: boolean,
+	recoverAllWhenUnanchored = false,
+): ConversationMessage[] => {
+	if (messages.length === 0) return []
+
+	const promptLength = hasAssistantReply
+		? Math.max(messages.length - 1, 0)
+		: messages.length
+
+	if (savedKeys.length === 0) {
+		if (recoverAllWhenUnanchored) return messages
+		return messages.slice(currentTurnStart(messages, promptLength))
+	}
+
+	const keys = messages.map(messageKey)
+	const maxOverlap = Math.min(savedKeys.length, promptLength)
+
+	// 1. Anchored at prompt start (normal continuation, trimmed window, or failed-save recovery).
+	for (let len = maxOverlap; len >= 1; len--) {
+		let matches = true
+		const savedOffset = savedKeys.length - len
+		for (let i = 0; i < len; i++) {
+			if (keys[i] !== savedKeys[savedOffset + i]) {
+				matches = false
+				break
+			}
+		}
+		if (matches) {
+			return messages.slice(len)
+		}
+	}
+
+	// 2. Anchored inside prompt (e.g. after compaction summary or a prior regenerate).
+	// Requires at least 2 consecutive matching messages to avoid colliding on generic replies like "ok".
+	if (maxOverlap >= 2) {
+		for (let len = maxOverlap; len >= 2; len--) {
+			const savedOffset = savedKeys.length - len
+			for (let start = promptLength - len; start >= 1; start--) {
+				let matches = true
+				for (let i = 0; i < len; i++) {
+					if (keys[start + i] !== savedKeys[savedOffset + i]) {
+						matches = false
+						break
+					}
+				}
+				if (matches) {
+					return messages.slice(start + len)
+				}
+			}
+		}
+	}
+
+	// 3. No overlap (e.g. turn regenerated or history completely replaced): send only the current turn.
+	return messages.slice(currentTurnStart(messages, promptLength))
+}
+
+export const queueConversationSave = (
+	ctx: SupermemoryMiddlewareContext,
+	params: LanguageModelCallOptions,
+	assistantResponseText: string,
+): Promise<void> => {
+	const conversationMessages = convertToConversationMessages(
+		params,
+		assistantResponseText,
+		ctx.includeToolCalls,
+	)
+	const hasAssistantReply = Boolean(assistantResponseText)
+
+	const run = ctx.saveQueue.then(async () => {
+		const unsaved = selectUnsavedMessages(
+			conversationMessages,
+			ctx.savedMessages,
+			hasAssistantReply,
+			ctx.hasFailedSave,
+		)
+		if (unsaved.length === 0) return
+
+		try {
+			const response = await addConversation({
+				id: ctx.id,
+				messages: unsaved,
+				namespace: ctx.namespace,
+				apiKey: ctx.apiKey,
+				baseUrl: ctx.normalizedBaseUrl,
+				source: "tools-ai-sdk",
+			})
+
+			ctx.savedMessages.push(...unsaved.map(messageKey))
+			if (ctx.savedMessages.length > MAX_SAVED_MESSAGES) {
+				ctx.savedMessages.splice(
+					0,
+					ctx.savedMessages.length - MAX_SAVED_MESSAGES,
+				)
+			}
+			ctx.hasFailedSave = false
+
+			ctx.logger.info("Conversation saved successfully", {
+				namespace: ctx.namespace,
+				id: ctx.id,
+				messageCount: unsaved.length,
+				responseId: response.id,
+			})
+		} catch (error) {
+			ctx.hasFailedSave = true
+			ctx.logger.error("Error saving memory", {
+				error: error instanceof Error ? error.message : "Unknown error",
+			})
+		}
+	})
+
+	ctx.saveQueue = run
+	return run
+}
 
 interface TurnState {
 	memories: string
@@ -255,6 +404,9 @@ interface SupermemoryMiddlewareContext {
 	profile?: { data: ProfileStructure["profile"]; text: string }
 	profileRequest?: Promise<ProfileStructure["profile"]>
 	turns: LRUCache<string, TurnState>
+	savedMessages: string[]
+	hasFailedSave: boolean
+	saveQueue: Promise<void>
 }
 
 export const createSupermemoryContext = (
@@ -297,6 +449,9 @@ export const createSupermemoryContext = (
 			? { memoryRetrievalTimeoutMs }
 			: {}),
 		turns: new LRUCache({ max: MAX_TURNS }),
+		savedMessages: [],
+		hasFailedSave: false,
+		saveQueue: Promise.resolve(),
 	}
 }
 
