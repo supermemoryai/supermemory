@@ -1080,13 +1080,8 @@ class SupermemoryOpenAIWrapper:
                 message = {"role": message.role, "content": message.content}
             if not isinstance(message, dict) or message.get("role") in UNCAPTURED_ROLES:
                 continue
-            content = message.get("content")
-            if isinstance(content, str):
-                conversation.append(
-                    {**message, "content": strip_memory_context(content)}
-                )
-            else:
-                conversation.append(message)
+            # Replayed history can carry a recalled block as a separate text part.
+            conversation.append(_with_memory_block(message, ""))
         user_text = next(
             (
                 _message_text(message)
