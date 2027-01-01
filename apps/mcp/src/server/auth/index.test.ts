@@ -2,6 +2,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
 	fetchSession,
+	SessionRateLimited,
 	TransientAuthError,
 	validateApiKey,
 	validateOAuthToken,
@@ -476,6 +477,93 @@ describe("MCP authentication", () => {
 		await expect(
 			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
 		).resolves.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
+	})
+
+	function rateLimited(retryAfter?: string) {
+		return new Response(null, {
+			status: 429,
+			headers: retryAfter ? { "Retry-After": retryAfter } : {},
+		})
+	}
+
+	it("keeps a recently confirmed grant admitted through a rate-limited check and waits for Retry-After", async () => {
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(rateLimited("30"))
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+		vi.stubGlobal("fetch", fetchSpy)
+		const token = await signToken()
+		const at = startClock()
+
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		at(60_000)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
+
+		at(89_999)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+		at(90_000)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
+	})
+
+	it("waits at least 15 seconds after a rate-limited check with a short or missing Retry-After", async () => {
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(rateLimited("1"))
+			.mockResolvedValueOnce(rateLimited())
+		vi.stubGlobal("fetch", fetchSpy)
+		const token = await signToken()
+		const at = startClock()
+
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		at(60_000)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		at(74_999)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+		at(75_000)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).resolves.not.toBeNull()
+		at(89_999)
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		expect(fetchSpy).toHaveBeenCalledTimes(3)
+	})
+
+	it("passes a rate limit on to a token without a recent confirmation", async () => {
+		const fetchSpy = vi
+			.fn()
+			.mockResolvedValueOnce(rateLimited("24"))
+			.mockResolvedValueOnce(new Response(null, { status: 200 }))
+			.mockResolvedValueOnce(rateLimited("24"))
+		vi.stubGlobal("fetch", fetchSpy)
+		const token = await signToken()
+		const at = startClock()
+
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).rejects.toMatchObject({
+			constructor: SessionRateLimited,
+			retryAfter: "24",
+		})
+
+		await validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet)
+		at(300_000)
+		await expect(
+			validateOAuthToken(token, API_URL, MCP_RESOURCE, keySet),
+		).rejects.toBeInstanceOf(SessionRateLimited)
 		expect(fetchSpy).toHaveBeenCalledTimes(3)
 	})
 
