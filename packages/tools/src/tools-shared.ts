@@ -112,11 +112,12 @@ export async function getProfileWithSearch(
 	namespace: string,
 	query?: string,
 ) {
+	const trimmedQuery = query?.trim()
 	const [profileResponse, searchResponse] = await Promise.all([
 		client.profile(namespace),
-		query
+		trimmedQuery
 			? client.search(namespace, {
-					query,
+					query: trimmedQuery,
 					searchMode: "memories",
 					threshold: DEFAULT_VALUES.searchThreshold,
 				})
@@ -139,13 +140,15 @@ export async function forgetMemory(
 	namespace: string,
 	params: ForgetMemoryParams,
 ): Promise<number> {
+	const id = params.id?.trim()
+	const content = params.content?.trim()
 	let ids: string[]
-	if (params.id) {
-		ids = [params.id]
-	} else if (params.content) {
-		const target = normalizeMemoryFact(params.content)
+	if (id) {
+		ids = [id]
+	} else if (content) {
+		const target = normalizeMemoryFact(content)
 		const preview = await client.memories.forgetMatching(namespace, {
-			query: params.content,
+			query: content,
 			dryRun: true,
 		})
 		ids = preview.matches
