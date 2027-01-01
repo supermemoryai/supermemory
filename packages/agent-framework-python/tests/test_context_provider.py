@@ -126,6 +126,31 @@ class TestExtractConversation:
         assert "User: Hello!" in result
         assert "Assistant: Hi there!" in result
 
+    def test_dict_messages_with_list_content(self) -> None:
+        conn = _make_conn()
+        provider = SupermemoryContextProvider(conn)
+
+        class MockContext:
+            input_messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Part one"},
+                        {"type": "text", "text": "Part two"},
+                        {"type": "image_url", "url": "https://example.com/a.png"},
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": ["Plain string part"],
+                },
+            ]
+            response = None
+
+        result = provider._extract_conversation_from_context(MockContext())
+        assert "User: Part one Part two" in result
+        assert "Assistant: Plain string part" in result
+
 
 class TestMemoryRetrieval:
     @pytest.mark.asyncio

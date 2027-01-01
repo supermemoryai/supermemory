@@ -36,19 +36,26 @@ async def _fetch_profile_and_search(
     query: str = "",
 ) -> tuple[Optional[ProfileResponse], Optional[SearchResponse]]:
     """Fetch the independent v5 profile and query resources in one namespace."""
-    if include_profile and query:
+    normalized_query = query.strip()
+    if include_profile and normalized_query:
         profile, search = await asyncio.gather(
             client.profile(container_tag),
             client.search(
-                container_tag, query=query, threshold=0.6, search_mode="memories"
+                container_tag,
+                query=normalized_query,
+                threshold=0.6,
+                search_mode="memories",
             ),
         )
         return profile, search
     if include_profile:
         return await client.profile(container_tag), None
-    if query:
+    if normalized_query:
         return None, await client.search(
-            container_tag, query=query, threshold=0.6, search_mode="memories"
+            container_tag,
+            query=normalized_query,
+            threshold=0.6,
+            search_mode="memories",
         )
     return None, None
 
