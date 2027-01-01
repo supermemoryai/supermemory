@@ -51,3 +51,30 @@ async def test_tool_pagination(name, args, valid, monkeypatch):
     else:
         handler.assert_not_awaited()
         assert result == {"success": False, "error": "Invalid tool arguments"}
+
+
+@pytest.mark.asyncio
+async def test_unparseable_page_returns_argument_error(monkeypatch):
+    """An integer beyond Python's conversion limit raises plain ValueError."""
+    import sys
+
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if not limit:
+        pytest.skip("interpreter has no integer conversion limit")
+
+    tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+    handler = AsyncMock()
+    monkeypatch.setattr(tools, "document_list", handler)
+    call = ChatCompletionMessageToolCall(
+        id="call_large_page",
+        type="function",
+        function={
+            "name": "document_list",
+            "arguments": '{"page":' + "9" * (limit + 1) + "}",
+        },
+    )
+
+    result = json.loads(await tools.execute_tool_call(call))
+
+    handler.assert_not_awaited()
+    assert result == {"success": False, "error": "Invalid tool arguments"}

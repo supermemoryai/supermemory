@@ -465,7 +465,7 @@ class SupermemoryTools:
         else:
             try:
                 args = json.loads(tool_call.function.arguments)
-            except (json.JSONDecodeError, TypeError):
+            except (ValueError, TypeError):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
             if not isinstance(args, dict):
