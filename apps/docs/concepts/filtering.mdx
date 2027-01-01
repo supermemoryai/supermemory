@@ -384,6 +384,8 @@ Send a value of the stored type, or use a new key.
 - Maximum 5 levels of nested `and`/`or` expressions
 - Maximum 200 operands per logical group
 
+[Listing documents](/ingestion/document-operations#list-documents) with a metadata filter returns `422` with `filter_too_expensive` when the filter has to check too many documents. Retrying the same request fails again. Use fewer `or` conditions, or list a namespace that holds fewer documents.
+
 <Note>
 If you need more conditions than these limits allow, break your query into multiple requests or use broader search terms with post-processing.
 </Note>

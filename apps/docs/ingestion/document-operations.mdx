@@ -140,6 +140,8 @@ curl -X POST "https://api.supermemory.ai/ns/user_123/list/documents?limit=10" \
     },
   });
   ```
+
+  A filter that has to check too many documents returns `422`. See [Query complexity limits](/concepts/filtering#query-complexity-limits).
 </Accordion>
 
 ---
@@ -197,6 +199,12 @@ The current HTTP response also includes `system.dreamingStatus`. TypeScript SDK 
 | `failed` | Processing failed |
 
 Treat any status other than `done` or `failed` as still in progress.
+
+When a document fails, `system.error` says why, for example `The content is too large to process` or `The file or page could not be found`. The field is absent when the reason isn't known. Document lists return it too. The SDKs don't type it yet, so read it from the HTTP response:
+
+```json
+{ "system": { "status": "failed", "error": "The content is too large to process" } }
+```
 
 ### Memory generation status
 

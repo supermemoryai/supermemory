@@ -450,6 +450,7 @@ console.log(doc.system.status); // "queued" | "extracting" | "chunking" | "embed
     | 403 | Forbidden | No write access to this namespace |
     | 409 | Conflict | A namespace merge is in progress |
     | 413 | Content too large | Content over 50MB, or zip/gzip content over 256MB unzipped |
+    | 422 | Metadata key limit | New metadata keys don't fit in the namespace's [1,024-key limit](/concepts/filtering#metadata-key-limit) |
     | 429 | Rate limited | Over your plan's [requests per minute](/overview/billing#rate-limits) |
     | 500 | Internal error | Processing failure |
 
