@@ -58,6 +58,7 @@ supermemory/
 │   ├── pipecat-sdk-python/       # Pipecat integration (Python)
 │   ├── cartesia-sdk-python/      # Cartesia Line integration (Python)
 │   ├── livekit-sdk-python/       # LiveKit Agents integration (Python)
+│   ├── pydantic-ai-python/       # Pydantic AI integration (Python)
 │   ├── ui/                       # Shared UI components
 │   ├── lib/                      # Shared utilities and logic
 │   ├── hooks/                    # Shared React hooks

@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "supermemory-pydantic-ai"
+version = "0.1.0"
+description = "Long-term memory for Pydantic AI agents with supermemory"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["pydantic-ai", "supermemory", "ai", "memory", "agents"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic-ai-slim>=2.77.0",
+    "supermemory>=5.0.0,<6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+    "pytest-asyncio>=0.24.0",
+]
+
+[project.urls]
+Homepage = "https://supermemory.ai"
+Repository = "https://github.com/supermemoryai/supermemory"
+Documentation = "https://supermemory.ai/docs"
+
+[tool.hatch.build]
+include = ["src/*"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/supermemory_pydantic_ai"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
+asyncio_mode = "auto"

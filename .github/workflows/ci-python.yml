@@ -8,6 +8,7 @@ on:
       - "packages/openai-sdk-python/**"
       - "packages/pipecat-sdk-python/**"
       - "packages/livekit-sdk-python/**"
+      - "packages/pydantic-ai-python/**"
       - ".github/workflows/ci-python.yml"
 
 permissions:
@@ -313,3 +314,63 @@ jobs:
           assert 'site-packages' in Path(supermemory_livekit.__file__).parts;
           result = pytest.main(['-W', 'ignore::pytest.PytestAssertRewriteWarning', 'tests']);
           raise SystemExit(result)"
+
+  pydantic-ai-python:
+    name: pydantic-ai-python (${{ matrix.dependency-lane }}, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.11"
+            dependency-lane: minimum-dependencies
+            supermemory-version: "5.0.0"
+            pydantic-ai-version: "2.77.0"
+          - python-version: "3.13"
+            dependency-lane: current-dependencies
+            supermemory-version: "5.0.1"
+            pydantic-ai-version: "2.80.0"
+    defaults:
+      run:
+        working-directory: packages/pydantic-ai-python
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: packages/pydantic-ai-python/pyproject.toml
+
+      - name: Install build and test tools
+        run: python -m pip install build pytest pytest-asyncio
+
+      - name: Build wheel
+        run: python -m build --wheel --outdir "$RUNNER_TEMP/wheels"
+
+      - name: Install wheel and tested runtime dependencies
+        run: >-
+          python -m pip install "$RUNNER_TEMP"/wheels/*.whl
+          "supermemory==${{ matrix.supermemory-version }}"
+          "pydantic-ai-slim==${{ matrix.pydantic-ai-version }}"
+
+      - name: Check dependency compatibility
+        run: python -m pip check
+
+      - name: Verify installed wheel and dependency versions
+        run: >-
+          python -c "from importlib.metadata import version; from pathlib import Path;
+          import supermemory_pydantic_ai;
+          assert version('supermemory') == '${{ matrix.supermemory-version }}';
+          assert version('pydantic-ai-slim') == '${{ matrix.pydantic-ai-version }}';
+          assert 'site-packages' in Path(supermemory_pydantic_ai.__file__).parts"
+
+      - name: Run tests
+        run: python -m pytest
+        env:
+          PYDANTIC_AI_NO_BANNER: "1"
