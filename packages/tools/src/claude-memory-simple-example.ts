@@ -18,8 +18,8 @@ const memoryTool = createClaudeMemoryTool(process.env.SUPERMEMORY_API_KEY!, {
 async function chatWithMemory(userMessage: string) {
 	// Send message to Claude with memory tool
 	const response = await anthropic.beta.messages.create({
-		model: "claude-sonnet-4-5",
-		max_tokens: 2048,
+		model: "claude-sonnet-5-5",
+		max_tokens: 16000,
 		messages: [{ role: "user", content: userMessage }],
 		tools: [{ type: "memory_20250818", name: "memory" }],
 		betas: ["context-management-2025-06-27"],
@@ -40,8 +40,8 @@ async function chatWithMemory(userMessage: string) {
 	// Send tool results back to Claude if needed
 	if (toolResults.length > 0) {
 		const finalResponse = await anthropic.beta.messages.create({
-			model: "claude-sonnet-4-5",
-			max_tokens: 2048,
+			model: "claude-sonnet-5-5",
+			max_tokens: 16000,
 			messages: [
 				{ role: "user", content: userMessage },
 				{ role: "assistant", content: response.content },
@@ -63,7 +63,9 @@ async function example() {
 		"Remember that I prefer React with TypeScript for my projects",
 	)
 
-	console.log(response.content[0])
+	for (const block of response.content) {
+		if (block.type === "text") console.log(block.text)
+	}
 }
 
 if (import.meta.main) {
