@@ -561,7 +561,10 @@ export class SupermemoryClient {
 			})
 			return {
 				documents: result.documents.map(mapDocumentSummary),
-				pagination: result.pagination,
+				pagination: {
+					...result.pagination,
+					limit: result.pagination.limit ?? limit,
+				},
 			}
 		} catch (error) {
 			this.handleError(error)
