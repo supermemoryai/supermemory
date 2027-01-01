@@ -463,6 +463,8 @@ class SupermemoryLiveKit:
                 chat_ctx.items.remove(item)
 
     def _on_conversation_item(self, event: Any) -> None:
+        if self.params.capture != "always":
+            return
         item = getattr(event, "item", event)
         role = message_role(item)
         if role not in ("user", "assistant"):

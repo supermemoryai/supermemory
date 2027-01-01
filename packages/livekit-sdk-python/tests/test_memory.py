@@ -443,7 +443,7 @@ class MemoryTests(unittest.TestCase):
         asyncio.run(scenario())
         self.assertEqual(client.added[0]["content"], "User: still here")
 
-    def test_capture_never_does_not_store(self):
+    def test_capture_never_does_not_buffer_or_store_turns(self):
         client = FakeClient()
         plugin = memory(
             client,
@@ -460,6 +460,8 @@ class MemoryTests(unittest.TestCase):
             "conversation_item_added",
             SimpleNamespace(item=SimpleNamespace(id="a1", role="assistant", text_content="hello")),
         )
+        self.assertEqual(plugin._buffer, [])
+        self.assertEqual(plugin._seen, set())
         asyncio.run(plugin.aclose())
         self.assertEqual(client.added, [])
 
