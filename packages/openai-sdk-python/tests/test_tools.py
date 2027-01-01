@@ -280,6 +280,60 @@ class TestMemoryOperationsUnit:
         tools.client.search.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_get_profile_skips_search_for_blank_query(self):
+        """A whitespace-only query must not trigger a search request."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.profile = AsyncMock(
+            return_value=SimpleNamespace(
+                profile={"static": ["likes tea"], "dynamic": []},
+            )
+        )
+        tools.client.search = AsyncMock()
+
+        result = await tools.get_profile(query="   ")
+
+        assert result["success"] is True
+        assert result["profile"] == {"static": ["likes tea"], "dynamic": []}
+        assert result["search_results"] is None
+        tools.client.profile.assert_awaited_once_with("unit-ns")
+        tools.client.search.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_get_profile_strips_surrounding_whitespace_from_query(self):
+        """get_profile trims surrounding whitespace before searching."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.profile = AsyncMock(return_value=SimpleNamespace(profile=None))
+        tools.client.search = AsyncMock(
+            return_value=SimpleNamespace(
+                results=[
+                    {"id": "m1", "memory": "likes tea"},
+                    {"id": "m2", "memory": "works remote"},
+                ],
+                search_time=3,
+            )
+        )
+
+        result = await tools.get_profile(query="  tea  ")
+
+        assert result["success"] is True
+        assert result["search_results"] == {
+            "results": [
+                {"id": "m1", "memory": "likes tea"},
+                {"id": "m2", "memory": "works remote"},
+            ],
+            "timing": 3,
+        }
+        tools.client.search.assert_awaited_once_with(
+            "unit-ns", query="tea", search_mode="memories", threshold=0.6
+        )
+
+    @pytest.mark.asyncio
     async def test_document_list_uses_client_list(self):
         """document_list must list documents in the namespace."""
         from types import SimpleNamespace
@@ -401,6 +455,44 @@ class TestMemoryOperationsUnit:
 
         assert result["success"] is False
         assert "memory_id or memory_content" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_memory_forget_rejects_blank_id_and_content(self):
+        """Whitespace-only memory_id or memory_content must not call the API."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        memories = SimpleNamespace(
+            forget=AsyncMock(),
+            forget_matching=AsyncMock(),
+        )
+        tools.client = SimpleNamespace(memories=memories)
+
+        for kwargs in ({"memory_id": "   "}, {"memory_content": " \t\n "}):
+            result = await tools.memory_forget(**kwargs)
+            assert result["success"] is False
+            assert "memory_id or memory_content" in result["error"]
+
+        memories.forget.assert_not_awaited()
+        memories.forget_matching.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_memory_forget_strips_id_before_forgetting(self):
+        """memory_forget trims surrounding whitespace from memory_id."""
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        memories = SimpleNamespace(
+            forget=AsyncMock(return_value=SimpleNamespace(count=1, errors=[]))
+        )
+        tools.client = SimpleNamespace(memories=memories)
+
+        result = await tools.memory_forget(memory_id="  mem_1  ")
+
+        assert result["success"] is True
+        memories.forget.assert_awaited_once_with("unit-ns", ids=["mem_1"])
 
     def test_rejects_project_id_and_container_tags(self):
         """Config must reject both project_id and container_tags."""
