@@ -183,25 +183,34 @@ Files are indexed as `github_markdown` document type in Supermemory.
 Only text-based documentation files are synced. Binary files, images, and code files (`.js`, `.py`, `.go`, etc.) are excluded by default to focus on searchable documentation content.
 </Note>
 
-### Submodules and large repositories
+### Large repositories, file size and submodules
 
+- Large repositories import 500 files at a time, and the sync continues on its own until every file is in.
+- Files over 512 KiB aren't imported.
 - Files inside a git submodule aren't synced. The rest of the repository is. To sync them, select the submodule's own repository too.
-- One sync can hold about 1,300 to 1,600 new or changed documentation files. Repositories that don't fit wait for the next sync, so trigger a [manual sync](#manual-sync) to continue.
-- A repository with more new or changed files than one sync can hold is skipped, and the others still sync.
+- If you run out of credits, the import pauses. It doesn't resume on its own when credits return: the remaining files wait for the next push or a [manual sync](#manual-sync).
+
+### Which branch syncs
+
+Supermemory syncs the repository's default branch on GitHub at the time you save the selection. If you change the default branch later, save the selection again to sync the new one.
+
+<Warning>
+Switching branches deletes documents whose files exist only on the old branch.
+</Warning>
 
 ## Incremental sync with webhooks
 
 The GitHub connector automatically sets up webhooks for real-time incremental syncing. When files are pushed or deleted in configured repositories, Supermemory is notified immediately.
 
 <Note>
-**Batch Processing:** Webhook events are processed in batches with a 10-minute delay to optimize performance and prevent excessive syncing during rapid commits. This means changes pushed to your repository will be reflected in Supermemory within approximately 10 minutes.
+A push starts a sync right away. If a sync is already running, the new one starts when it finishes.
 </Note>
 
 ### How it works
 
 1. **Webhook Setup**: When you set the selection, a webhook is automatically installed in each repository
-2. **Push Events**: When commits are pushed to the default branch, changed documentation files are synced
-3. **Delete Events**: When documentation files are deleted, they're removed from your Supermemory knowledge base
+2. **Push Events**: When commits are pushed to the synced branch, changed documentation files are synced
+3. **Delete Events**: When a push changes the repository, documents whose files are no longer on the synced branch are deleted, including after a force-push
 4. **Incremental Updates**: Only changed files are processed, keeping sync fast and efficient
 
 ### Webhook security
