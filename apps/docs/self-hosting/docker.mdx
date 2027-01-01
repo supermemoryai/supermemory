@@ -29,6 +29,21 @@ SUPERMEMORY_VERSION=0.0.9
 
 You can use `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY` instead of OpenAI. Keep `.env` private and don’t commit it. Docker runs non-interactively, so there’s no first-boot provider wizard.
 
+<Warning>
+The 0.0.9 Compose file doesn’t pass `OPENAI_BASE_URL` or `OPENAI_MODEL` to the container. With an [OpenAI-compatible provider](/self-hosting/providers) set only in `.env`, the server sends that provider’s key to OpenAI.
+</Warning>
+
+To use an OpenAI-compatible provider, set all three variables in `.env` and add the two missing names to the service’s `environment` block in `compose.yaml` before you start it:
+
+```yaml
+environment:
+  - OPENAI_API_KEY
+  - OPENAI_BASE_URL
+  - OPENAI_MODEL
+```
+
+Keep the other entries in that block.
+
 Protect the file, pull the image, and start the service:
 
 ```bash
