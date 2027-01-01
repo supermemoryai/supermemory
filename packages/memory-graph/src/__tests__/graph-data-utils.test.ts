@@ -7,7 +7,9 @@ import {
 	getAppendPosition,
 	getNodeBounds,
 } from "../hooks/use-graph-data.js"
+import { graphPageToDocuments } from "../graph-page.js"
 import { DEFAULT_COLORS } from "../constants.js"
+import type { GraphPage } from "../api-types.js"
 import type { GraphApiDocument, GraphApiMemory, GraphNode } from "../types.js"
 
 function makeMemory(overrides: Partial<GraphApiMemory> = {}): GraphApiMemory {
@@ -139,6 +141,102 @@ describe("cluster assignments", () => {
 		])
 
 		expect(assignments.get("a1")?.key).toBe(assignments.get("b1")?.key)
+	})
+
+	it("assigns large connected components in linear time order", () => {
+		const memories = Array.from({ length: 1000 }, (_, i) =>
+			makeMemory({
+				id: `m-${i}`,
+				...(i > 0 ? { memoryRelations: { [`m-${i - 1}`]: "extends" } } : {}),
+			}),
+		)
+		const assignments = computeClusterAssignments([
+			makeDocument("doc-large", memories),
+		])
+
+		expect(assignments.get("m-0")?.size).toBe(1000)
+		expect(assignments.get("m-999")?.key).toBe(assignments.get("m-0")?.key)
+	})
+})
+
+describe("graphPageToDocuments", () => {
+	it("folds document source edges and memory relation edges accurately", () => {
+		const page: GraphPage = {
+			nodes: [
+				{
+					kind: "document",
+					id: "doc-1",
+					customId: null,
+					title: "Notes",
+					summary: null,
+					type: "text",
+					namespaces: ["ns-1"],
+					createdAt: "2026-01-01",
+					updatedAt: "2026-01-01",
+				},
+				{
+					kind: "memory",
+					id: "mem-1",
+					memory: "First fact",
+					namespace: "ns-1",
+					isStatic: false,
+					isLatest: false,
+					isForgotten: false,
+					isInference: false,
+					forgetAfter: null,
+					forgetReason: null,
+					version: 1,
+					parentMemoryId: null,
+					rootMemoryId: null,
+					createdAt: "2026-01-01",
+					updatedAt: "2026-01-01",
+				},
+				{
+					kind: "memory",
+					id: "mem-2",
+					memory: "Updated fact",
+					namespace: "ns-1",
+					isStatic: false,
+					isLatest: true,
+					isForgotten: false,
+					isInference: false,
+					forgetAfter: null,
+					forgetReason: null,
+					version: 2,
+					parentMemoryId: "mem-1",
+					rootMemoryId: "mem-1",
+					createdAt: "2026-01-02",
+					updatedAt: "2026-01-02",
+				},
+			],
+			edges: [
+				{
+					type: "source",
+					source: "doc-1",
+					target: "mem-1",
+					sourceAddedAt: null,
+					sourceRelevanceScore: null,
+				},
+				{
+					type: "source",
+					source: "doc-1",
+					target: "mem-2",
+					sourceAddedAt: null,
+					sourceRelevanceScore: null,
+				},
+				{ type: "updates", source: "mem-1", target: "mem-2" },
+				{ type: "derives", source: "doc-1", target: "mem-2" },
+			],
+			nextCursor: null,
+		}
+
+		const docs = graphPageToDocuments(page)
+		expect(docs).toHaveLength(1)
+		expect(docs[0]?.memories.map((m) => m.id)).toEqual(["mem-1", "mem-2"])
+		expect(docs[0]?.memories[1]?.memoryRelations).toEqual({
+			"mem-1": "updates",
+			"doc-1": "derives",
+		})
 	})
 })
 

@@ -15,16 +15,20 @@ export function graphPageToDocuments(page: GraphPage): GraphApiDocument[] {
 	const sources = new Map<string, string[]>()
 	for (const edge of page.edges) {
 		if (edge.type === "source") {
-			sources.set(edge.source, [
-				...(sources.get(edge.source) ?? []),
-				edge.target,
-			])
+			let targets = sources.get(edge.source)
+			if (!targets) {
+				targets = []
+				sources.set(edge.source, targets)
+			}
+			targets.push(edge.target)
 			continue
 		}
-		relations.set(edge.target, {
-			...relations.get(edge.target),
-			[edge.source]: edge.type,
-		})
+		let edgeRelations = relations.get(edge.target)
+		if (!edgeRelations) {
+			edgeRelations = {}
+			relations.set(edge.target, edgeRelations)
+		}
+		edgeRelations[edge.source] = edge.type
 	}
 	return page.nodes.flatMap((node) => {
 		if (node.kind !== "document") return []

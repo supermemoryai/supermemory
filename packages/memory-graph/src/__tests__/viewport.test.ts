@@ -232,4 +232,46 @@ describe("ViewportState", () => {
 		// After settling, tick should return false
 		expect(vp.tick()).toBe(false)
 	})
+
+	it("ignores non-finite or non-positive inputs without poisoning state", () => {
+		const vp = new ViewportState(12, 34, 1.25)
+
+		vp.zoomImmediate(Number.NaN, 100, 100)
+		vp.zoomImmediate(0, 100, 100)
+		vp.zoomImmediate(-2, 100, 100)
+		vp.zoomImmediate(Number.POSITIVE_INFINITY, 100, 100)
+		vp.zoomImmediate(2, Number.NaN, 100)
+
+		vp.zoomTo(Number.NaN, 100, 100)
+		vp.zoomTo(0, 100, 100)
+		vp.zoomTo(2, Number.NaN, 100)
+
+		vp.pan(Number.NaN, 10)
+		vp.pan(10, Number.POSITIVE_INFINITY)
+		vp.releaseWithVelocity(Number.NaN, Number.NEGATIVE_INFINITY)
+		vp.centerOn(Number.NaN, 0, 800, 600)
+
+		expect(vp.zoom).toBe(1.25)
+		expect(vp.panX).toBe(12)
+		expect(vp.panY).toBe(34)
+		expect(vp.tick()).toBe(false)
+	})
+
+	it("fitToNodes skips nodes with non-finite coordinates", () => {
+		const vp = new ViewportState(0, 0, 0.5)
+		vp.fitToNodes(
+			[
+				makeNode("bad", Number.NaN, 0),
+				makeNode("a", 0, 0),
+				makeNode("b", 400, 300),
+			],
+			800,
+			600,
+			{ animate: false },
+		)
+
+		expect(Number.isFinite(vp.zoom)).toBe(true)
+		expect(Number.isFinite(vp.panX)).toBe(true)
+		expect(Number.isFinite(vp.panY)).toBe(true)
+	})
 })

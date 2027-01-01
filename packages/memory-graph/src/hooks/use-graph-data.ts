@@ -159,8 +159,8 @@ export function computeClusterAssignments(
 		const queue = [startId]
 		visited.add(startId)
 
-		while (queue.length > 0) {
-			const id = queue.shift() as string
+		for (let head = 0; head < queue.length; head++) {
+			const id = queue[head] as string
 			component.push(id)
 			for (const nextId of adjacency.get(id) ?? []) {
 				if (visited.has(nextId)) continue
