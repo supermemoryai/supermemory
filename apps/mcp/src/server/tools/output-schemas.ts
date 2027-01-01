@@ -195,6 +195,10 @@ export const getProfileOutputSchema = z.object({
 	profile: z.object({
 		static: z.array(z.string()),
 		dynamic: z.array(z.string()),
+		buckets: z.record(
+			z.string(),
+			z.array(z.object({ id: z.string(), memory: z.string() })),
+		),
 	}),
 })
 
