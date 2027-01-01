@@ -301,6 +301,7 @@
 							"integrations/cartesia",
 							"integrations/livekit",
 							"integrations/n8n",
+							"integrations/automatio",
 							"integrations/viasocket",
 							"integrations/zapier",
 							{

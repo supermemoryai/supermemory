@@ -1,0 +1,50 @@
+---
+title: "Automatio"
+sidebarTitle: "Automatio"
+description: "Connect Supermemory to Automatio with MCP and OAuth so its agent can save and search your memories while it works."
+icon: "/icons/hugeicons/workflow-square-01.svg"
+---
+
+[Automatio](https://automatio.ai) is one AI agent for automation, coding and research, in one chat. Connected to the Supermemory MCP server, the agent can save what it learns during a task and search your memories in a later one.
+
+## Prerequisites
+
+- A Supermemory account ([sign up here](https://console.supermemory.ai))
+- An Automatio account
+
+You do not need an API key. The connection uses OAuth.
+
+## Connect Supermemory
+
+<Steps>
+    <Step title="Open the MCP tab in Automatio">
+        Go to [**Integrations > MCP**](https://automatio.ai/integrations?tab=mcp) and click **Add by URL**.
+    </Step>
+
+    <Step title="Enter the server">
+        - **Name**: `Supermemory`
+        - **URL**: `https://mcp.supermemory.ai/mcp`
+        - **Sign-in**: **Sign in with the provider (OAuth)**
+
+        Click **Save and continue**.
+    </Step>
+
+    <Step title="Approve access">
+        Sign in to Supermemory, choose what Automatio may access, and approve. You return to Automatio, which then lists the Supermemory tools. You can switch off any tool that chats should not use.
+    </Step>
+</Steps>
+
+## Try it
+
+Start a new chat in Automatio and ask in plain words:
+
+- "Save this to Supermemory: the pottery studio fires its kiln on Tuesdays and Fridays."
+- "Search my Supermemory for when the kiln is fired."
+
+New memories are extracted in the background, so a memory you just saved can take a moment to appear in full.
+
+## Related
+
+- [Supermemory MCP overview](/supermemory-mcp/mcp)
+- [Setup and usage of the MCP server](/supermemory-mcp/setup)
+- [Connecting MCP servers in Automatio](https://automatio.ai/docs/integrations#other-mcp-servers)

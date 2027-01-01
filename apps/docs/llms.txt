@@ -209,6 +209,7 @@ Migrating code that still uses /v3, /v4 or containerTag: https://supermemory.ai/
 - [Cartesia](https://supermemory.ai/docs/integrations/cartesia.md): Integrate Supermemory with Cartesia for conversational memory in voice AI agents. supermemory-cartesia 0.2+ is on v5 and takes `namespace`.
 - [LiveKit](https://supermemory.ai/docs/integrations/livekit.md): Add persistent memory to LiveKit Agents voice sessions. supermemory-livekit 0.2+ is on v5 and takes `namespace`.
 - [n8n](https://supermemory.ai/docs/integrations/n8n.md): Call the Supermemory API from n8n with the HTTP Request node to add and search memories in workflows, with a step-by-step example that saves Gmail emails.
+- [Automatio](https://supermemory.ai/docs/integrations/automatio.md): Connect Supermemory to Automatio with MCP and OAuth so its agent can save and search your memories while it works.
 - [viaSocket](https://supermemory.ai/docs/integrations/viasocket.md): Connect Supermemory with viaSocket to build automation flows using triggers, API tokens, and actions like Gmail.
 - [Zapier](https://supermemory.ai/docs/integrations/zapier.md): Automate memory management with Supermemory in Zapier workflows
 
