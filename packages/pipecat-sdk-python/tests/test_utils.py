@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from supermemory_pipecat.utils import (
     deduplicate_memories,
     format_memories_to_text,
+    get_last_user_message,
 )
 
 
@@ -80,6 +81,29 @@ class TestSearchResultExtraction(unittest.TestCase):
         )
 
         self.assertEqual(result["search_results"], [])
+
+
+class TestLastUserMessage(unittest.TestCase):
+    """Multimodal user messages are valid chat inputs."""
+
+    def test_extracts_text_from_multimodal_user_message(self) -> None:
+        messages = [
+            {"role": "user", "content": "older question"},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "latest multimodal question"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "https://example.com/a.png"},
+                    },
+                ],
+            },
+        ]
+
+        self.assertEqual(
+            get_last_user_message(messages), "latest multimodal question"
+        )
 
 
 if __name__ == "__main__":
