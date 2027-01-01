@@ -481,6 +481,22 @@ class SupermemoryTools:
             if set(args) - set(properties) or required_names - set(args):
                 return json.dumps({"success": False, "error": "Invalid tool arguments"})
 
+            # Enforce the integer bounds advertised to the model before dispatch.
+            for name, value in args.items():
+                schema = properties[name]
+                if schema.get("type") != "integer":
+                    continue
+                if isinstance(value, float) and value.is_integer():
+                    value = args[name] = int(value)
+                if (
+                    type(value) is not int
+                    or ("minimum" in schema and value < schema["minimum"])
+                    or ("maximum" in schema and value > schema["maximum"])
+                ):
+                    return json.dumps(
+                        {"success": False, "error": "Invalid tool arguments"}
+                    )
+
             result = await handler(**args)
 
         return json.dumps(result)
