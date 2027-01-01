@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "supermemory-enola"
+version = "0.1.0"
+description = "Sync Enola codebase context to Supermemory"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["enola-cli==0.5.6", "filelock>=3.20,<5"]
+
+[project.scripts]
+supermemory-enola = "supermemory_enola.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/supermemory_enola"]

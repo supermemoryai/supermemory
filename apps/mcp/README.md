@@ -3,6 +3,8 @@
 The Supermemory MCP server gives authenticated AI clients access to a user's
 memories, profile, spaces, and interactive MCP Apps.
 
+The optional [Enola integration](../../integrations/enola/README.md) adds the read-only `code_context` tool.
+
 ## Runtime Model
 
 - MCP SDK v2 with a fresh `McpServer` for every HTTP request
