@@ -1184,7 +1184,7 @@ class SupermemoryOpenAIWrapper:
 
     async def wait_for_background_tasks(self, timeout: Optional[float] = 10.0) -> None:
         """
-        Wait for all background memory storage tasks to complete.
+        Wait for memory saves pending at entry. A timeout cancels only those saves.
 
         Args:
             timeout: Maximum time to wait in seconds. None for no timeout.
@@ -1192,30 +1192,30 @@ class SupermemoryOpenAIWrapper:
         Raises:
             asyncio.TimeoutError: If tasks don't complete within timeout
         """
-        if not self._background_tasks:
+        # New turns can schedule saves while the original tasks handle cancellation.
+        pending = tuple(self._background_tasks)
+        if not pending:
             return
 
         self._logger.debug(
-            f"Waiting for {len(self._background_tasks)} background tasks to complete"
+            f"Waiting for {len(pending)} background tasks to complete"
         )
 
         try:
             if timeout is not None:
                 await asyncio.wait_for(
-                    asyncio.gather(*self._background_tasks, return_exceptions=True),
+                    asyncio.gather(*pending, return_exceptions=True),
                     timeout=timeout,
                 )
             else:
-                await asyncio.gather(*self._background_tasks, return_exceptions=True)
+                await asyncio.gather(*pending, return_exceptions=True)
 
-            self._logger.debug("All background tasks completed")
+            self._logger.debug("All awaited background tasks completed")
         except asyncio.TimeoutError:
             self._logger.warn(
                 f"Background tasks did not complete within {timeout}s timeout"
             )
-            tasks_to_cancel = [
-                task for task in self._background_tasks if not task.done()
-            ]
+            tasks_to_cancel = [task for task in pending if not task.done()]
             for task in tasks_to_cancel:
                 task.cancel()
 
