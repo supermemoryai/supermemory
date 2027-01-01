@@ -585,7 +585,7 @@ export class SupermemoryClient {
 			})
 		if (!documentId) {
 			throw new Error(
-				`No document with ID "${id}" in space "${this.namespace}". Use a document ID from list_documents, or the document ID shown on a search_memory or list_memories result.`,
+				`No document with ID "${id}" in space "${this.namespace}". Use a document ID from list_documents, or the document ID shown on a search_memory result.`,
 			)
 		}
 		try {

@@ -52,7 +52,7 @@ Your assistant chooses these tools automatically. Use this table when you need t
 | `forget_memory` | Forget outdated information | `ids` or `content`, `namespace` | Forget confirmation, or the closest matches when nothing was forgotten |
 | `list_documents` | Browse stored source documents and their summaries | `page`, `limit`, `namespace` | Document IDs, titles, types, status, dates, and summaries |
 | `get_document` | Read the available content of one document | `documentId` (required), `offset`, `namespace` | Document metadata, summary, and one part of the content; with `offset`, also `contentLength` and `nextOffset` |
-| `list_memories` | Browse recent extracted memory entries and their source document IDs | `page`, `limit`, `namespace` | Memory IDs, text, versions, and source document IDs |
+| `list_memories` | Browse recent extracted memory entries | `page`, `limit`, `namespace` | Memory IDs, text, versions, and update dates |
 | `list_spaces` | List accessible spaces and resolve a space name to its key | `page`, `limit` | Formatted list plus structured `spaces` and `count` fields; with `page` or `limit`, also `pagination` |
 | `who_am_i` | Inspect the authenticated account, permissions, scope, and active space | None | Account and access context |
 
@@ -73,7 +73,7 @@ Use the retrieval tools for different questions:
 - Use `search_memory` to find a remembered fact or a relevant passage from a source.
 - Use `get_profile` for who-the-user-is, preferences, and recent context.
 - Use `list_documents` to discover stored sources, then `get_document` to read one source in full.
-- Use `list_memories` to inspect the extracted memory entries themselves, including their IDs and source document IDs.
+- Use `list_memories` to inspect the extracted memory entries themselves, including their IDs. To read where a memory came from, find its document with `search_memory` or `list_documents`.
 
 `list_documents` and `list_memories` default to 10 results per page and accept up to 50. `list_spaces` returns 50 spaces per page by default, which is also its maximum. Pass `page: 1` on the first call to get `pagination`, then call again with `page` increased by one and the same `limit` until `currentPage` reaches `totalPages`.
 

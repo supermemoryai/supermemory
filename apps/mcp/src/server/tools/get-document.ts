@@ -36,7 +36,7 @@ export function register(deps: ToolDeps) {
 			.min(1, "Document ID is required")
 			.max(255, "Document ID exceeds maximum length")
 			.describe(
-				"Document ID from list_documents, or the document ID shown on a search_memory or list_memories result. Memory IDs are not document IDs.",
+				"Document ID from list_documents, or the document ID shown on a search_memory result. Memory IDs are not document IDs.",
 			),
 		offset: z
 			.number()
