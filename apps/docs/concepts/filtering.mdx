@@ -342,6 +342,26 @@ const results = await supermemory.search("user_123", { // Scopes results to this
 - Keys are literal: `customer.plan` is one key named `customer.plan`, not a nested path
 - Don't filter on your own `id`, `type`, `version`, `position`, `createdAt`, `documentId` or `filepath` key. In search, these names refer to Supermemory's built-in fields. For example, `type` is the document type, such as `text` or `pdf`. Use another name, such as `kind`
 
+### Metadata key limit
+
+A namespace can hold 1,024 different metadata keys, across all its documents and memories. Supermemory uses a few of them, which leaves about 1,000 for yours. There is no limit on how many documents use the same key. Self-hosted Supermemory has no such limit.
+
+When a namespace is full, a request that brings new keys returns `422` and nothing is saved:
+
+```json
+{
+  "error": "metadata_key_limit",
+  "details": "This namespace has reached its limit of 1,024 different metadata keys. These new keys don't fit: invoice_8841, invoice_8842. Reuse existing keys or use another namespace."
+}
+```
+
+- Requests that only use existing keys, or send no metadata, still work.
+- In a batch, only the documents that don't fit fail. The others are saved.
+- If the limit is reached while a document is processing, or a connector brings it in, the document ends as `failed` with the same message.
+- Deleting documents doesn't free their keys.
+
+Keep key names fixed and put what changes in the value. For example, use `{ "invoice_id": "8841" }`, not `{ "invoice_8841": true }`.
+
 ### Metadata value types
 
 In search, each metadata key has one type per namespace: string, number, boolean, or list of strings. The first value stored for the key sets it.
