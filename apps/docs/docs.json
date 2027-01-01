@@ -1297,6 +1297,26 @@
 			"source": "/api-reference/introduction",
 			"destination": "/api-reference/overview",
 			"permanent": true
+		},
+		{
+			"source": "/api-reference/manage-memories/add-memory",
+			"destination": "/api-reference/ingest/add-document",
+			"permanent": true
+		},
+		{
+			"source": "/api-reference/documents/add-document",
+			"destination": "/api-reference/ingest/add-document",
+			"permanent": true
+		},
+		{
+			"source": "/infinite-chat",
+			"destination": "/integrations/ai-sdk",
+			"permanent": true
+		},
+		{
+			"source": "/features/reranking",
+			"destination": "/recall/search",
+			"permanent": true
 		}
 	],
 	"styling": {
