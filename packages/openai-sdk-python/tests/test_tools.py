@@ -302,7 +302,37 @@ class TestMemoryOperationsUnit:
         )
 
     @pytest.mark.asyncio
-    async def test_document_delete_scopes_to_namespace(self):
+    async def test_document_list_serializes_model_dates_in_tool_result(self):
+        """Generated SDK models containing datetime values must not survive model_dump()."""
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        class DocumentModel:
+            def model_dump(self, mode="python"):
+                if mode == "json":
+                    return {"id": "doc_1", "created_at": "2026-12-30T12:00:00Z"}
+                return {"id": "doc_1", "created_at": datetime(2026, 12, 30, tzinfo=timezone.utc)}
+
+        tools = SupermemoryTools("test-key", {"namespace": "unit-ns"})
+        tools.client.list = AsyncMock(
+            return_value=SimpleNamespace(
+                documents=[DocumentModel()],
+                pagination=SimpleNamespace(model_dump=lambda mode="python": {"currentPage": 1}),
+            )
+        )
+
+        call = ChatCompletionMessageToolCall(
+            id="call_1",
+            type="function",
+            function={"name": "document_list", "arguments": '{"limit": 5, "page": 1}'},
+        )
+
+        result_json = await tools.execute_tool_call(call)
+        result = json.loads(result_json)
+
+        assert result["success"] is True
+        assert result["documents"][0]["created_at"] == "2026-12-30T12:00:00Z"
         """document_delete resolves the document inside the namespace before deleting it."""
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
