@@ -36,6 +36,7 @@ except ImportError:
 # XML tags for memory injection
 MEMORY_TAG_START = "<user_memories>"
 MEMORY_TAG_END = "</user_memories>"
+RECALL_TIMEOUT_SECONDS = 10.0
 
 _container_tag_warned = False
 _container_tags_warned = False
@@ -181,64 +182,81 @@ class SupermemoryCartesiaAgent:
         if self._supermemory_client is None:
             raise MemoryRetrievalError("Supermemory client not initialized")
 
-        try:
-            logger.info(f"[Supermemory] Retrieving memories for query: {query[:50]}...")
+        logger.info(f"[Supermemory] Retrieving memories for query: {query[:50]}...")
 
-            calls = [self._supermemory_client.profile(self.namespace)]
-            if self.config.mode != "profile" and query.strip():
-                calls.append(
-                    self._supermemory_client.search(
-                        self.namespace,
-                        query=query,
-                        search_mode="memories",
-                        limit=min(self.config.search_limit, 100),
-                        threshold=self.config.search_threshold,
-                    )
-                )
-
-            responses = await asyncio.wait_for(
-                asyncio.gather(*calls, return_exceptions=True), timeout=10.0
-            )
-            for result in responses:
-                if isinstance(result, BaseException):
-                    raise result
-            response = responses[0]
-            search_response = responses[1] if len(responses) > 1 else None
-
-            profile = _field(response, "profile")
-            profile_static = [
-                text
-                for item in _field(profile, "static", default=[]) or []
-                if (text := _memory_text(item))
-            ]
-            profile_dynamic = [
-                text
-                for item in _field(profile, "dynamic", default=[]) or []
-                if (text := _memory_text(item))
-            ]
-
-            raw_search_results = _field(search_response, "results", default=[]) or []
-            search_results = list(raw_search_results)[: self.config.search_limit]
-
-            logger.info(
-                f"[Supermemory] Retrieved memories - static: {len(profile_static)}, "
-                f"dynamic: {len(profile_dynamic)}, search: {len(search_results)}"
+        calls: Dict[str, Any] = {}
+        if self.config.mode != "query":
+            calls["profile"] = self._supermemory_client.profile(self.namespace)
+        if self.config.mode != "profile" and query.strip():
+            calls["search"] = self._supermemory_client.search(
+                self.namespace,
+                query=query,
+                search_mode="memories",
+                limit=min(self.config.search_limit, 100),
+                threshold=self.config.search_threshold,
             )
 
+        if not calls:
             return {
-                "profile": {
-                    "static": profile_static,
-                    "dynamic": profile_dynamic,
-                },
-                "search_results": search_results,
+                "profile": {"static": [], "dynamic": []},
+                "search_results": [],
             }
 
-        except asyncio.TimeoutError:
-            logger.warning("[Supermemory] Profile API timed out after 10s")
-            raise MemoryRetrievalError("Profile API timed out")
-        except Exception as e:
-            logger.error(f"[Supermemory] Error retrieving memories: {e}")
-            raise MemoryRetrievalError("Failed to retrieve memories", e)
+        results = await asyncio.gather(
+            *(asyncio.wait_for(call, RECALL_TIMEOUT_SECONDS) for call in calls.values()),
+            return_exceptions=True,
+        )
+
+        responses: Dict[str, Any] = {}
+        first_error: Optional[Exception] = None
+        for name, result in zip(calls, results):
+            if isinstance(result, Exception):
+                if first_error is None:
+                    first_error = result
+                logger.warning(
+                    f"[Supermemory] {name} request failed: {type(result).__name__}: {result}"
+                )
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                responses[name] = result
+
+        if not responses:
+            if isinstance(first_error, asyncio.TimeoutError):
+                logger.warning(
+                    f"[Supermemory] Memory retrieval timed out after {RECALL_TIMEOUT_SECONDS}s"
+                )
+                raise MemoryRetrievalError("Memory retrieval timed out") from first_error
+            logger.error(f"[Supermemory] Error retrieving memories: {first_error}")
+            raise MemoryRetrievalError("Failed to retrieve memories", first_error) from first_error
+
+        profile = _field(responses.get("profile"), "profile")
+        profile_static = [
+            text
+            for item in _field(profile, "static", default=[]) or []
+            if (text := _memory_text(item))
+        ]
+        profile_dynamic = [
+            text
+            for item in _field(profile, "dynamic", default=[]) or []
+            if (text := _memory_text(item))
+        ]
+
+        raw_search_results = _field(responses.get("search"), "results", default=[]) or []
+        search_results = list(raw_search_results)[: self.config.search_limit]
+
+        logger.info(
+            f"[Supermemory] Retrieved memories - static: {len(profile_static)}, "
+            f"dynamic: {len(profile_dynamic)}, search: {len(search_results)}"
+        )
+
+        return {
+            "profile": {
+                "static": profile_static,
+                "dynamic": profile_dynamic,
+            },
+            "search_results": search_results,
+        }
 
     async def _store_messages(self, messages: List[Dict[str, Any]]) -> None:
         """Store messages in Supermemory."""
