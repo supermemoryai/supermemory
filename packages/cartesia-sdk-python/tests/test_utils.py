@@ -175,6 +175,31 @@ class TestSearchResultExtraction(unittest.TestCase):
         self.assertIn("Memory body", rendered)
         self.assertNotIn("Chunk body", rendered)
 
+    def test_reads_updated_at_from_the_v5_system_field(self) -> None:
+        result = deduplicate_memories(
+            static=[],
+            dynamic=[],
+            search_results=[
+                {"memory": "Plans a trip", "system": {"updatedAt": "2020-01-01T00:00:00Z"}}
+            ],
+        )
+
+        self.assertIn("- [1 Jan, 2020] Plans a trip", format_memories_to_text(result))
+
+    def test_reads_updated_at_from_the_v5_system_field_on_models(self) -> None:
+        result = deduplicate_memories(
+            static=[],
+            dynamic=[],
+            search_results=[
+                SimpleNamespace(
+                    memory="Plans a trip",
+                    system=SimpleNamespace(updated_at="2020-01-01T00:00:00Z"),
+                )
+            ],
+        )
+
+        self.assertIn("- [1 Jan, 2020] Plans a trip", format_memories_to_text(result))
+
     def test_entry_with_no_usable_text_is_still_dropped(self) -> None:
         result = deduplicate_memories(
             static=[],

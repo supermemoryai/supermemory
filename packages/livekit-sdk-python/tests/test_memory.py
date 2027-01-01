@@ -180,6 +180,25 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(client.searches[0]["search_mode"], "memories")
         self.assertEqual(client.profile.calls[0]["namespace"], "user_1")
 
+    def test_recall_labels_v5_results_with_their_system_updated_at(self):
+        client = FakeClient(
+            FakeProfile(
+                results=[
+                    SimpleNamespace(
+                        memory="Prefers concise replies",
+                        system=SimpleNamespace(updated_at="2020-01-01T00:00:00Z"),
+                    )
+                ]
+            )
+        )
+        plugin = memory(client, namespace="user_1")
+        ctx = ChatCtx()
+        user = SimpleNamespace(text_content="what do you remember?", created_at=20.0)
+
+        asyncio.run(plugin.on_user_turn_completed(ctx, user))
+
+        self.assertIn("- [1 Jan, 2020] Prefers concise replies", ctx.items[0].content)
+
     def test_query_mode_skips_profile_sections(self):
         client = FakeClient(
             FakeProfile(static=["Name is Ada"], results=[SimpleNamespace(memory="Lives in Lisbon")])

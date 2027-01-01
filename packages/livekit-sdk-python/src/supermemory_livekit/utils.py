@@ -183,7 +183,9 @@ def format_memories_to_text(
                 lines.append(f"- {item}")
                 continue
             memory = _field(item, "memory", "chunk", "content", default="")
-            updated_at = _field(item, "updatedAt", "updated_at", default="")
+            updated_at = _field(item, "updatedAt", "updated_at") or _field(
+                _field(item, "system"), "updatedAt", "updated_at", default=""
+            )
             time_str = format_relative_time(updated_at) if isinstance(updated_at, str) else ""
             prefix = f"[{time_str}] " if time_str else ""
             if isinstance(memory, str) and memory.strip():
