@@ -405,6 +405,15 @@ class SupermemoryContextProvider(BaseContextProvider):
             elif isinstance(msg, dict):
                 content = msg.get("content", "") or msg.get("text", "")
 
+            if isinstance(content, list):
+                text_parts = []
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "text":
+                        text_parts.append(part.get("text", ""))
+                    elif isinstance(part, str):
+                        text_parts.append(part)
+                content = " ".join(text_parts)
+
             if isinstance(content, str):
                 content = strip_memory_injection(content).strip()
             if isinstance(content, str) and content:

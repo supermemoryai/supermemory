@@ -1,5 +1,11 @@
 """Tests for Supermemory tools."""
 
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
 from supermemory_agent_framework import AgentSupermemory, SupermemoryTools
 
 
@@ -45,3 +51,45 @@ class TestSupermemoryTools:
         conn = _make_conn(conversation_id="conv-123")
         tools = SupermemoryTools(conn)
         assert tools._connection.custom_id == "conversation_conv-123"
+
+    @pytest.mark.asyncio
+    async def test_get_profile_skips_search_for_blank_query(self) -> None:
+        conn = _make_conn()
+        conn.client = SimpleNamespace(
+            profile=AsyncMock(
+                return_value=SimpleNamespace(
+                    profile=SimpleNamespace(static=[], dynamic=[], buckets={})
+                )
+            ),
+            search=AsyncMock(),
+        )
+        tools = SupermemoryTools(conn)
+
+        payload = json.loads(await tools.get_profile(query="   \n\t "))
+        assert payload["success"] is True
+        assert payload["search_results"] is None
+        conn.client.profile.assert_awaited_once_with("msft_agent_chat")
+        conn.client.search.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_get_profile_strips_padded_query(self) -> None:
+        conn = _make_conn()
+        conn.client = SimpleNamespace(
+            profile=AsyncMock(
+                return_value=SimpleNamespace(
+                    profile=SimpleNamespace(static=[], dynamic=[], buckets={})
+                )
+            ),
+            search=AsyncMock(return_value=SimpleNamespace(results=[], search_time=1)),
+        )
+        tools = SupermemoryTools(conn)
+
+        payload = json.loads(await tools.get_profile(query="  favorite drink  "))
+        assert payload["success"] is True
+        assert payload["search_results"] is not None
+        conn.client.search.assert_awaited_once_with(
+            "msft_agent_chat",
+            query="favorite drink",
+            threshold=0.6,
+            search_mode="memories",
+        )
