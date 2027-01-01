@@ -86,9 +86,10 @@ memory = SupermemoryPipecatService(
 
 - **Profile:** fetched once per conversation, on the first context frame (even
   before the first user message), and appended as a `<user_memories>` block to the
-  first system message, or sent as a new leading system message when there is
-  none. It is never refreshed, so it stays byte-identical on every later request,
-  and it never appears in a user message.
+  first system message. When the context has none, because your prompt is the LLM
+  service's `system_instruction`, it is sent as a new leading developer message (a
+  system message before Pipecat 1.0). It is never refreshed, so it stays
+  byte-identical on every later request, and it is never added to a user message.
 - **Search results:** each user turn is searched once, and the results are
   appended as a `<user_memories>` block to the user message they were retrieved
   for. Earlier user messages keep the block they first received. Results the
@@ -119,9 +120,13 @@ Pipecat (0.0.98 through 1.7.0): apart from reconnects, later context frames only
 forward new tool results, so neither a changed system message nor a new text user message reaches
 the model mid-session, in any `inject_mode`. The default still gives these models
 the profile, because it is fetched on the first context frame and is part of the
-system instruction they start with. Per-turn search results do not reach them.
-If you pass `system_instruction=` to `GeminiLiveLLMService`, Pipecat 1.x uses that
-instead of the context's system message, so the profile is not included.
+system message or history they start with. Per-turn search results do not reach them.
+
+### Keep the prompt in one place
+
+If the service has a `system_instruction` and the context also starts with a system
+message, Pipecat 1.x drops that message for Anthropic, Google, AWS Bedrock and most
+speech-to-speech services, and the profile in it. Use one or the other.
 
 ### Timeouts and failures
 

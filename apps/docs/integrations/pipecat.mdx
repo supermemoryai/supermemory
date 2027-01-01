@@ -82,7 +82,7 @@ results are enabled:
 
 Retrieved memories are added to the LLM context before generation, each inside a `<user_memories>` block:
 
-- **Profile**: appended to the first system message (or sent as a new leading system message when there is none). It is fetched once and never refreshed, so it stays byte-identical on every later request and never appears in a user message.
+- **Profile**: appended to the first system message. When the context has none, because your prompt is the LLM service's `system_instruction`, it is sent as a new leading developer message (a system message before Pipecat 1.0). It is fetched once and never refreshed, so it stays byte-identical on every later request and is never added to a user message.
 - **Search results**: appended to the user message they were retrieved for. Earlier user messages keep the block they first received, tool-call steps reuse their turn's block without searching again, and results the profile already covers are skipped.
 
 Because the system prompt and earlier turns never change, provider prompt caching keeps working. A turn is identified by its text plus the assistant reply before it, so a repeated question after a new reply gets its own search, and trimming old history from the front keeps every kept message's block. Search results carry absolute dates (`[2026-03-04]`), never relative times.
@@ -97,7 +97,7 @@ Recall waits at most 3 seconds and makes no retries. If Supermemory is slow or u
 | `"query"`   | No             | No              | Yes            | Finding relevant past context  |
 | `"full"`    | Yes            | Yes             | Yes            | Complete memory (default)      |
 
-The profile (static and dynamic) goes in the system message; search results go on the user message.
+The profile (static and dynamic) goes in the system message, or in a leading developer message when the context has none; search results go on the user message.
 
 ## Configuration options
 
@@ -122,12 +122,12 @@ InputParams(
 | `search_threshold` | float | 0.1                                    | Minimum similarity threshold for memory retrieval            |
 | `mode`             | str   | "full"                                 | Memory retrieval mode: `"profile"`, `"query"`, or `"full"`   |
 | `system_prompt`    | str   | "Based on previous conversations, I recall:\n\n" | Prefix text for memory context                    |
-| `inject_mode`      | str   | "auto"                                 | Where search results go: `"auto"` or `"user"` append them to the user message, `"system"` rewrites them into the system prompt. The profile always goes in the system prompt |
+| `inject_mode`      | str   | "auto"                                 | Where search results go: `"auto"` or `"user"` append them to the user message, `"system"` rewrites them into the system prompt, next to the profile |
 | `storage_drain_timeout` | float | 3.0                               | Seconds cleanup waits for pending conversation writes        |
 
 ## Injection modes
 
-The `inject_mode` parameter controls where per-turn search results are added. The profile block always goes in the system message.
+The `inject_mode` parameter controls where per-turn search results are added. The profile block stays in the same place in every mode.
 
 | Mode       | Behavior |
 | ---------- | -------- |
@@ -139,17 +139,11 @@ The `inject_mode` parameter controls where per-turn search results are added. Th
 
 Pipecat's Gemini Live and OpenAI Realtime services read only the first context they receive (Pipecat 0.0.98 through 1.7.0). Apart from reconnects, later context frames only forward new tool results, so neither a changed system message nor a new text user message reaches the model mid-session, whichever `inject_mode` you use.
 
-The default configuration still gives these models the user profile: it is fetched on the first context frame, before the first user message, and is part of the system instruction the session starts with. Per-turn search results do not reach them. If you pass `system_instruction=` to `GeminiLiveLLMService`, Pipecat 1.x uses it instead of the context's system message, so put your prompt in the `LLMContext` instead:
+The default configuration still gives these models the user profile: it is fetched on the first context frame, before the first user message, and is part of the system message or history the session starts with. Per-turn search results do not reach them.
 
-```python
-from supermemory_pipecat import SupermemoryPipecatService
+## Keep the prompt in one place
 
-memory = SupermemoryPipecatService(
-    api_key=os.getenv("SUPERMEMORY_API_KEY"),
-    user_id="unique_user_id",
-)
-context = LLMContext([{"role": "system", "content": "You are a helpful assistant."}])
-```
+Set your prompt either as `system_instruction` on the LLM service or as the system message in the `LLMContext`. With both, Pipecat 1.x drops the context's system message for Anthropic, Google, AWS Bedrock and most speech-to-speech services, and the profile in it.
 
 ## Example: Voice agent with memory
 
