@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
+import type { Simulation } from "d3-force"
 import { ForceSimulation } from "../canvas/simulation.js"
+import { FORCE_CONFIG } from "../constants.js"
 import type { GraphNode, GraphEdge } from "../types.js"
 
 function makeNode(id: string, x: number, y: number): GraphNode {
@@ -122,6 +124,38 @@ describe("ForceSimulation", () => {
 		const edges = [makeEdge("a", "nonexistent")]
 		// Should not throw even with dangling edge
 		expect(() => sim.init(nodes, edges)).not.toThrow()
+		sim.destroy()
+	})
+
+	async function coolingTicks(viewZoom: number): Promise<number> {
+		const sim = new ForceSimulation()
+		sim.init([makeNode("a", 0, 0), makeNode("b", 100, 100)], [])
+		sim.viewZoom = viewZoom
+		sim.coolDown()
+		let ticks = 0
+		const inner: Simulation<GraphNode, GraphEdge> = Reflect.get(sim, "sim")
+		inner.on("tick.count", () => ticks++)
+		await vi.waitFor(() => expect(sim.isActive()).toBe(false), 8000)
+		sim.destroy()
+		return ticks
+	}
+
+	it("stops cooling once movement is too small to see at the current zoom", async () => {
+		expect(await coolingTicks(0)).toBe(FORCE_CONFIG.settleStableTicks)
+	})
+
+	it("cools all the way down while movement stays visible", async () => {
+		expect(await coolingTicks(1e9)).toBeGreaterThan(100)
+	}, 10_000)
+
+	it("does not stop while a drag holds the heat", async () => {
+		const sim = new ForceSimulation()
+		sim.init([makeNode("a", 0, 0), makeNode("b", 100, 100)], [])
+		sim.viewZoom = 0
+		sim.coolDown()
+		sim.reheat()
+		await new Promise((resolve) => setTimeout(resolve, 600))
+		expect(sim.isActive()).toBe(true)
 		sim.destroy()
 	})
 })

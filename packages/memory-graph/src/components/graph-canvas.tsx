@@ -245,7 +245,9 @@ export const GraphCanvas = memo<ExtendedGraphCanvasProps>(function GraphCanvas({
 			}
 
 			// 3. Simulation physics
-			const simActive = cb.current.simulation?.isActive() ?? false
+			const sim = cb.current.simulation
+			if (sim) sim.viewZoom = vp.zoom
+			const simActive = sim?.isActive() ?? false
 
 			// 4. Spatial index rebuild (only when positions actually move)
 			const spatialChanged =

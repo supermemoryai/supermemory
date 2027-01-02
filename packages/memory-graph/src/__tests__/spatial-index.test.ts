@@ -129,4 +129,42 @@ describe("SpatialIndex", () => {
 		const found = idx.queryPoint(nodes[0]!.x, nodes[0]!.y)
 		expect(found).not.toBeNull()
 	})
+
+	it("queryPoint misses just outside a node unless slack covers the gap", () => {
+		const idx = new SpatialIndex()
+		idx.rebuild([makeNode("m1", 100, 100, "memory", 36)])
+		expect(idx.queryPoint(123, 100)).toBeNull()
+		expect(idx.queryPoint(123, 100, 4)).toBeNull()
+		expect(idx.queryPoint(123, 100, 6)?.id).toBe("m1")
+	})
+
+	it("queryPoint returns the nearest node when slack reaches two", () => {
+		const idx = new SpatialIndex()
+		const left = makeNode("left", 0, 0, "memory", 36)
+		const right = makeNode("right", 100, 0, "memory", 36)
+		for (const nodes of [
+			[left, right],
+			[right, left],
+		]) {
+			idx.rebuild(nodes)
+			expect(idx.queryPoint(45, 0, 100)?.id).toBe("left")
+			expect(idx.queryPoint(55, 0, 100)?.id).toBe("right")
+		}
+	})
+
+	it("queryPoint prefers the node under the point over a neighbour in reach", () => {
+		const idx = new SpatialIndex()
+		idx.rebuild([
+			makeNode("doc", 0, 0, "document", 50),
+			makeNode("mem", 44, 0, "memory", 36),
+		])
+		expect(idx.queryPoint(24, 0, 50)?.id).toBe("doc")
+	})
+
+	it("queryPoint reaches nodes several cells away when slack is large", () => {
+		const idx = new SpatialIndex()
+		idx.rebuild([makeNode("far", 1000, 0, "memory", 36)])
+		expect(idx.queryPoint(0, 0, 900)).toBeNull()
+		expect(idx.queryPoint(0, 0, 1000)?.id).toBe("far")
+	})
 })

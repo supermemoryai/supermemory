@@ -7,6 +7,7 @@ export const DENSE_GRAPH_STATIC_THRESHOLD = 6000
 export class ForceSimulation {
 	private sim: d3.Simulation<GraphNode, GraphEdge> | null = null
 	private holdingHeat = false
+	viewZoom = 1
 
 	init(nodes: GraphNode[], edges: GraphEdge[]): void {
 		this.destroy()
@@ -41,7 +42,10 @@ export class ForceSimulation {
 
 			this.sim.force(
 				"charge",
-				d3.forceManyBody<GraphNode>().strength(FORCE_CONFIG.chargeStrength),
+				d3
+					.forceManyBody<GraphNode>()
+					.strength(FORCE_CONFIG.chargeStrength)
+					.theta(FORCE_CONFIG.chargeTheta),
 			)
 
 			this.sim.force(
@@ -100,38 +104,40 @@ export class ForceSimulation {
 		sim
 			.alphaTarget(FORCE_CONFIG.alphaTarget)
 			.on("tick.settle", () => {
-				let squaredVelocity = 0
-				let maxSquaredVelocity = 0
-				const nodes = sim.nodes()
-				for (const node of nodes) {
-					const velocity = (node.vx ?? 0) ** 2 + (node.vy ?? 0) ** 2
-					squaredVelocity += velocity
-					maxSquaredVelocity = Math.max(maxSquaredVelocity, velocity)
-				}
+				const { meanSquare, maxSquare } = measureVelocity(sim.nodes())
 				const settled =
 					sim.alpha() >= FORCE_CONFIG.alphaTarget * 0.9 &&
-					squaredVelocity / Math.max(1, nodes.length) <=
-						FORCE_CONFIG.settleMeanVelocity ** 2 &&
-					maxSquaredVelocity <= FORCE_CONFIG.settleMaxVelocity ** 2
+					meanSquare <= FORCE_CONFIG.settleMeanVelocity ** 2 &&
+					maxSquare <= FORCE_CONFIG.settleMaxVelocity ** 2
 				stableTicks = settled ? stableTicks + 1 : 0
 				if (
 					++ticks >= FORCE_CONFIG.settleMaxTicks ||
 					stableTicks >= FORCE_CONFIG.settleStableTicks
 				) {
-					sim.alphaTarget(0).on("tick.settle", null)
+					this.coolDown()
 				}
 			})
 			.restart()
 	}
 
+	// Cooling lasts about 230 ticks, and the last ones move nodes too little to see.
 	coolDown(): void {
 		this.holdingHeat = false
-		this.sim?.alphaTarget(0).on("tick.settle", null)
+		const sim = this.sim
+		if (!sim) return
+		let stillTicks = 0
+		sim.alphaTarget(0).on("tick.settle", () => {
+			const { maxSquare } = measureVelocity(sim.nodes())
+			const still =
+				Math.sqrt(maxSquare) * this.viewZoom <= FORCE_CONFIG.stillPixelsPerTick
+			stillTicks = still ? stillTicks + 1 : 0
+			if (stillTicks >= FORCE_CONFIG.settleStableTicks) this.stop()
+		})
 	}
 
 	stop(): void {
-		this.coolDown()
-		this.sim?.alpha(0).stop()
+		this.holdingHeat = false
+		this.sim?.alphaTarget(0).alpha(0).on("tick.settle", null).stop()
 	}
 
 	isActive(): boolean {
@@ -148,6 +154,20 @@ export class ForceSimulation {
 			this.sim = null
 		}
 	}
+}
+
+function measureVelocity(nodes: GraphNode[]): {
+	meanSquare: number
+	maxSquare: number
+} {
+	let sum = 0
+	let maxSquare = 0
+	for (const node of nodes) {
+		const square = (node.vx ?? 0) ** 2 + (node.vy ?? 0) ** 2
+		sum += square
+		maxSquare = Math.max(maxSquare, square)
+	}
+	return { meanSquare: sum / Math.max(1, nodes.length), maxSquare }
 }
 
 function getDocMemoryDistance(link: GraphEdge): number {
