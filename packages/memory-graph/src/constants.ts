@@ -38,6 +38,7 @@ export const FORCE_CONFIG = {
 	docMemoryDistanceScale: 36,
 	docMemoryDistanceMax: 560,
 	chargeStrength: -2400,
+	chargeTheta: 1.2,
 	collisionRadius: { document: 80, memory: 48 },
 	collisionStrength: 0.82,
 	centeringStrength: 0.06,
@@ -49,8 +50,17 @@ export const FORCE_CONFIG = {
 	settleMaxVelocity: 3,
 	settleStableTicks: 12,
 	settleMaxTicks: 360,
+	stillPixelsPerTick: 0.05,
 	preSettleTicks: 150,
 	densePreSettleTicks: 12,
+}
+
+export const WHEEL_ZOOM = {
+	scrollRate: 0.003,
+	pinchRate: 0.01,
+	pinchMaxStep: 0.3,
+	linePixels: 33,
+	pagePixels: 800,
 }
 
 export const GRAPH_SETTINGS = {

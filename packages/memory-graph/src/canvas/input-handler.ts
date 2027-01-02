@@ -1,3 +1,4 @@
+import { WHEEL_ZOOM } from "../constants.js"
 import type { GraphNode } from "../types.js"
 import type { SpatialIndex } from "./hit-test.js"
 import type { ViewportState } from "./viewport.js"
@@ -39,6 +40,8 @@ export class InputHandler {
 	// Tap detection: touch browsers never fire the synthesized click because
 	// onTouchStart calls preventDefault(), so taps are detected manually.
 	private static readonly TAP_MOVE_THRESHOLD = 10
+	private static readonly CLICK_MOVE_THRESHOLD = 4
+	private static readonly CLICK_SLACK = 6
 	private tapCandidate = false
 	private touchStartX = 0
 	private touchStartY = 0
@@ -149,6 +152,19 @@ export class InputHandler {
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 	}
 
+	// For clicks only: with this reach, drags and hover popovers would cover a zoomed-out graph and block panning.
+	private nodeNear(worldX: number, worldY: number): GraphNode | null {
+		const slack = InputHandler.CLICK_SLACK / this.viewport.zoom
+		return this.spatialIndex.queryPoint(worldX, worldY, slack)
+	}
+
+	private movedPastClick(x: number, y: number): boolean {
+		return (
+			Math.hypot(x - this.pressX, y - this.pressY) >=
+			InputHandler.CLICK_MOVE_THRESHOLD
+		)
+	}
+
 	private onMouseDown(e: MouseEvent): void {
 		if (e.button !== 0) return
 		this.endMouseGesture(false)
@@ -180,7 +196,7 @@ export class InputHandler {
 	private onMouseMove(e: MouseEvent): void {
 		const { x, y } = this.canvasXY(e)
 		if (this.pressedNode) {
-			if (Math.hypot(x - this.pressX, y - this.pressY) < 4) return
+			if (!this.movedPastClick(x, y)) return
 			this.draggingNode = this.pressedNode
 			this.pressedNode = null
 			this.callbacks.onNodeDragStart(this.draggingNode.id, this.draggingNode)
@@ -202,7 +218,7 @@ export class InputHandler {
 			this.viewport.pan(dx, dy)
 			this.lastMouseX = x
 			this.lastMouseY = y
-			this.didDrag = true
+			this.didDrag ||= this.movedPastClick(x, y)
 
 			const now = performance.now()
 			this.posHistory.push({ x, y, t: now })
@@ -213,12 +229,13 @@ export class InputHandler {
 		}
 
 		const world = this.viewport.screenToWorld(x, y)
-		const node = this.spatialIndex.queryPoint(world.x, world.y)
-		const id = node?.id ?? null
+		this.canvas.style.cursor = this.nodeNear(world.x, world.y)
+			? "grab"
+			: "default"
+		const id = this.spatialIndex.queryPoint(world.x, world.y)?.id ?? null
 		if (id !== this.currentHoveredId) {
 			this.currentHoveredId = id
 			this.callbacks.onNodeHover(id)
-			this.canvas.style.cursor = id ? "grab" : "default"
 			this.callbacks.onRequestRender()
 		}
 	}
@@ -245,7 +262,7 @@ export class InputHandler {
 		if (this.isPanning) {
 			this.isPanning = false
 
-			if (withInertia && this.posHistory.length >= 2) {
+			if (withInertia && this.didDrag && this.posHistory.length >= 2) {
 				const newest = this.posHistory[this.posHistory.length - 1]
 				const oldest = this.posHistory[0]
 				if (!newest || !oldest) return
@@ -267,8 +284,7 @@ export class InputHandler {
 
 		const { x, y } = this.canvasXY(e)
 		const world = this.viewport.screenToWorld(x, y)
-		const node = this.spatialIndex.queryPoint(world.x, world.y)
-		this.callbacks.onNodeClick(node?.id ?? null)
+		this.callbacks.onNodeClick(this.nodeNear(world.x, world.y)?.id ?? null)
 	}
 
 	private onDblClick(e: MouseEvent): void {
@@ -288,8 +304,7 @@ export class InputHandler {
 			return
 		}
 
-		const factor = e.deltaY > 0 ? 0.97 : 1.03
-		this.viewport.zoomImmediate(factor, x, y)
+		this.viewport.zoomImmediate(wheelZoomFactor(e), x, y)
 		this.callbacks.onRequestRender()
 	}
 
@@ -391,12 +406,24 @@ export class InputHandler {
 				this.tapCandidate = false
 				// Use the world point captured at touchstart, not the start screen
 				// point re-projected through the (possibly panned) current viewport.
-				const node = this.spatialIndex.queryPoint(
-					this.touchStartWorldX,
-					this.touchStartWorldY,
-				)
+				const node = this.nodeNear(this.touchStartWorldX, this.touchStartWorldY)
 				this.callbacks.onNodeClick(node?.id ?? null)
 			}
 		}
 	}
+}
+
+// A trackpad pinch arrives as ctrl + wheel, with 100 units per factor of e between the fingers.
+function wheelZoomFactor(e: WheelEvent): number {
+	const { scrollRate, pinchRate, pinchMaxStep } = WHEEL_ZOOM
+	const distance = -e.deltaY * wheelUnit(e.deltaMode)
+	if (!e.ctrlKey) return Math.exp(distance * scrollRate)
+	const step = distance * pinchRate
+	return Math.exp(Math.max(-pinchMaxStep, Math.min(pinchMaxStep, step)))
+}
+
+function wheelUnit(deltaMode: number): number {
+	if (deltaMode === 1) return WHEEL_ZOOM.linePixels
+	if (deltaMode === 2) return WHEEL_ZOOM.pagePixels
+	return 1
 }
