@@ -96,9 +96,13 @@ describe("InputHandler click target, with 4 px nodes at (100, 100) and (110, 100
 		expect(clicks).toEqual(["a", null])
 	})
 
-	it("hovers the node a click would select", () => {
+	it("shows a grab cursor in reach but hovers only the node itself", () => {
 		mouse("mousemove", 94, 100)
+		expect(canvas.style.cursor).toBe("grab")
+		expect(hovers).toEqual([])
+		mouse("mousemove", 100, 100)
 		mouse("mousemove", 50, 50)
+		expect(canvas.style.cursor).toBe("default")
 		expect(hovers).toEqual(["a", null])
 	})
 

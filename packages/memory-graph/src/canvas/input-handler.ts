@@ -152,7 +152,7 @@ export class InputHandler {
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 	}
 
-	// Selecting is forgiving; dragging still needs an exact hit, or a zoomed-out graph could not be panned.
+	// For clicks only: with this reach, drags and hover popovers would cover a zoomed-out graph and block panning.
 	private nodeNear(worldX: number, worldY: number): GraphNode | null {
 		const slack = InputHandler.CLICK_SLACK / this.viewport.zoom
 		return this.spatialIndex.queryPoint(worldX, worldY, slack)
@@ -229,11 +229,13 @@ export class InputHandler {
 		}
 
 		const world = this.viewport.screenToWorld(x, y)
-		const id = this.nodeNear(world.x, world.y)?.id ?? null
+		this.canvas.style.cursor = this.nodeNear(world.x, world.y)
+			? "grab"
+			: "default"
+		const id = this.spatialIndex.queryPoint(world.x, world.y)?.id ?? null
 		if (id !== this.currentHoveredId) {
 			this.currentHoveredId = id
 			this.callbacks.onNodeHover(id)
-			this.canvas.style.cursor = id ? "grab" : "default"
 			this.callbacks.onRequestRender()
 		}
 	}
